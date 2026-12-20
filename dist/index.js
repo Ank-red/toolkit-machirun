@@ -1,0 +1,56 @@
+export {
+  boundsIntersect,
+  computeGeoBoundsFromFeatures,
+  computeVisibleXyzTiles,
+  DEFAULT_HIT_THRESHOLD_PX,
+  DEFAULT_MAX_XYZ_TILES,
+  DEFAULT_TILE_SIZE,
+  geoToWorld,
+  hitTestMapFeatures,
+  lonLatToWebMercatorTile,
+  MAX_MERCATOR_LAT,
+  projectGeoToScreen,
+  unprojectScreenToGeo,
+  webMercatorTileToGeoBounds,
+  worldToGeo,
+} from "./core/geo.js";
+export {
+  DEFAULT_MAX_FEATURES,
+  isMapLayerCategory,
+  MAP_CATEGORY_SPECS,
+  normalizeMapManifest,
+  parseSafeGeoJson,
+  resolveCategorySpec,
+  validateMapAssetUrl,
+} from "./core/layers.js";
+export {
+  DEFAULT_HEADING_SMOOTHING_ALPHA,
+  DEFAULT_MIN_HEADING_SPEED_MPS,
+  DEFAULT_SPEED_SMOOTHING_ALPHA,
+  PositionTracker,
+} from "./core/position.js";
+export {
+  buildRoadGraphFromGeoJson,
+  classifyTurnManeuver,
+  computeHeadingDeg,
+  DEFAULT_ARRIVAL_THRESHOLD_M,
+  DEFAULT_GRADE_SEPARATION_M,
+  DEFAULT_OFF_ROUTE_THRESHOLD_M,
+  DEFAULT_SNAP_TOLERANCE_M,
+  evaluateRouteProgress,
+  findRoute,
+  snapPositionToRoadGraph,
+} from "./core/routing.js";
+export {
+  decryptTelemetryBatch,
+  DEFAULT_BUCKET_DURATION_MS,
+  DEFAULT_MAX_BUFFER_SIZE,
+  DEFAULT_MIN_DISTANCE_M,
+  DEFAULT_SAMPLE_TIME_STEP_MS,
+  encryptTelemetryBatch,
+  generateTelemetryKeyPair,
+  TELEMETRY_AAD_PREFIX,
+  TELEMETRY_ALGORITHM,
+  TELEMETRY_HKDF_INFO,
+  TelemetryCollector,
+} from "./core/telemetry.js";

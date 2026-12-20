@@ -1,0 +1,330 @@
+import { geoToWorld } from "./geo.js";
+export const DEFAULT_SNAP_TOLERANCE_M = 1.5;
+export const DEFAULT_GRADE_SEPARATION_M = 2.5;
+export const ROUTING_EPSILON = 0.000001;
+export function buildRoadGraphFromGeoJson(inputs, options = {}) {
+  const snapToleranceM = Math.max(
+    0.01,
+    options.snapToleranceM ?? DEFAULT_SNAP_TOLERANCE_M,
+  );
+  const gradeSeparationM = Math.max(
+    0.01,
+    options.gradeSeparationM ?? DEFAULT_GRADE_SEPARATION_M,
+  );
+  const defaultOneWay = options.defaultOneWay ?? false;
+  const polylines = extractPolylines(inputs, options, defaultOneWay);
+  const nodes = [];
+  const getOrCreateNode = (p, layerId) => {
+    let best = null;
+    let bestDist = snapToleranceM;
+    for (const node of nodes) {
+      if (Math.abs(node.y - p.y) > gradeSeparationM) continue;
+      const d = Math.hypot(node.x - p.x, node.z - p.z);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = node;
+      }
+    }
+    if (best) return best;
+    const created = {
+      id: `n${nodes.length}`,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      layerId,
+    };
+    nodes.push(created);
+    return created;
+  };
+  const polylineSplits = new Map();
+  const addSplit = (polyIdx, segIndex, t, nodeId) => {
+    const list = polylineSplits.get(polyIdx) ?? [];
+    if (
+      !list.some(
+        (item) =>
+          item.segIndex === segIndex &&
+          (item.nodeId === nodeId || Math.abs(item.t - t) < ROUTING_EPSILON),
+      )
+    ) {
+      list.push({ segIndex, t, nodeId });
+      polylineSplits.set(polyIdx, list);
+    }
+  };
+  const endpointNodeIds = polylines.map((poly) => ({
+    start: getOrCreateNode(poly.points[0], poly.layerId).id,
+    end: getOrCreateNode(poly.points[poly.points.length - 1], poly.layerId).id,
+  }));
+  collectTJunctionSplits(
+    polylines,
+    nodes,
+    snapToleranceM,
+    gradeSeparationM,
+    addSplit,
+  );
+  collectCrossingSplits(polylines, gradeSeparationM, getOrCreateNode, addSplit);
+  const nodeMap = new Map();
+  for (const n of nodes) nodeMap.set(n.id, n);
+  const edges = buildEdgesFromPolylines(
+    polylines,
+    endpointNodeIds,
+    polylineSplits,
+    nodeMap,
+  );
+  return {
+    schemaVersion: 1,
+    nodes: nodes.map((n) => ({
+      id: n.id,
+      x: n.x,
+      z: n.z,
+      y: n.y,
+      layerId: n.layerId,
+    })),
+    edges,
+  };
+}
+export function distance3D(a, b) {
+  return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+}
+export function computePolylineLength3D(points) {
+  let len = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    len += distance3D(points[i - 1], points[i]);
+  }
+  return len;
+}
+export function nodeToPoint(node) {
+  return { x: node.x, y: node.y, z: node.z };
+}
+export function getEdgePoints(edge, nodeMap) {
+  if (edge.points && edge.points.length >= 2) {
+    return edge.points;
+  }
+  const from = nodeMap.get(edge.from);
+  const to = nodeMap.get(edge.to);
+  if (!from || !to) return [];
+  return [nodeToPoint(from), nodeToPoint(to)];
+}
+export function projectPointToSegment2D(p, a, b) {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq <= ROUTING_EPSILON) {
+    return {
+      x: a.x,
+      z: a.z,
+      t: 0,
+      distanceM: Math.hypot(p.x - a.x, p.z - a.z),
+    };
+  }
+  const rawT = ((p.x - a.x) * dx + (p.z - a.z) * dz) / lenSq;
+  const t = Math.min(1, Math.max(0, rawT));
+  const x = a.x + t * dx;
+  const z = a.z + t * dz;
+  return { x, z, t, distanceM: Math.hypot(p.x - x, p.z - z) };
+}
+function collectTJunctionSplits(
+  polylines,
+  nodes,
+  snapToleranceM,
+  gradeSeparationM,
+  addSplit,
+) {
+  for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
+    const poly = polylines[pIdx];
+    for (let s = 0; s < poly.points.length - 1; s += 1) {
+      const a = poly.points[s];
+      const b = poly.points[s + 1];
+      for (const node of nodes) {
+        const proj = projectPointToSegment2D(node, a, b);
+        if (proj.t <= ROUTING_EPSILON || proj.t >= 1 - ROUTING_EPSILON) {
+          continue;
+        }
+        const interpY = a.y + (b.y - a.y) * proj.t;
+        if (
+          Math.abs(node.y - interpY) <= gradeSeparationM &&
+          proj.distanceM <= snapToleranceM
+        ) {
+          addSplit(pIdx, s, proj.t, node.id);
+        }
+      }
+    }
+  }
+}
+function collectCrossingSplits(
+  polylines,
+  gradeSeparationM,
+  getOrCreateNode,
+  addSplit,
+) {
+  for (let i = 0; i < polylines.length; i += 1) {
+    const polyA = polylines[i];
+    for (let j = i + 1; j < polylines.length; j += 1) {
+      const polyB = polylines[j];
+      for (let sa = 0; sa < polyA.points.length - 1; sa += 1) {
+        const a1 = polyA.points[sa];
+        const a2 = polyA.points[sa + 1];
+        for (let sb = 0; sb < polyB.points.length - 1; sb += 1) {
+          const b1 = polyB.points[sb];
+          const b2 = polyB.points[sb + 1];
+          const hit = intersectSegments2D(a1, a2, b1, b2);
+          if (!hit) continue;
+          const yA = a1.y + (a2.y - a1.y) * hit.ta;
+          const yB = b1.y + (b2.y - b1.y) * hit.tb;
+          if (Math.abs(yA - yB) > gradeSeparationM) {
+            continue;
+          }
+          const node = getOrCreateNode(
+            { x: hit.x, y: (yA + yB) * 0.5, z: hit.z },
+            polyA.layerId,
+          );
+          if (hit.ta > ROUTING_EPSILON && hit.ta < 1 - ROUTING_EPSILON) {
+            addSplit(i, sa, hit.ta, node.id);
+          }
+          if (hit.tb > ROUTING_EPSILON && hit.tb < 1 - ROUTING_EPSILON) {
+            addSplit(j, sb, hit.tb, node.id);
+          }
+        }
+      }
+    }
+  }
+}
+function buildEdgesFromPolylines(
+  polylines,
+  endpointNodeIds,
+  polylineSplits,
+  nodeMap,
+) {
+  const edges = [];
+  for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
+    const poly = polylines[pIdx];
+    const endpoints = endpointNodeIds[pIdx];
+    const splits = (polylineSplits.get(pIdx) ?? []).sort((a, b) =>
+      a.segIndex !== b.segIndex ? a.segIndex - b.segIndex : a.t - b.t,
+    );
+    const startNode = nodeMap.get(endpoints.start);
+    let currentFromId = startNode.id;
+    let currentPoints = [nodeToPoint(startNode)];
+    let splitCursor = 0;
+    for (let s = 0; s < poly.points.length - 1; s += 1) {
+      const a = poly.points[s];
+      const b = poly.points[s + 1];
+      while (
+        splitCursor < splits.length &&
+        splits[splitCursor].segIndex === s
+      ) {
+        const split = splits[splitCursor];
+        splitCursor += 1;
+        if (split.nodeId === currentFromId) continue;
+        const targetNode = nodeMap.get(split.nodeId);
+        const targetPt = nodeToPoint(targetNode);
+        currentPoints.push(targetPt);
+        pushEdgeIfValid(
+          edges,
+          currentFromId,
+          targetNode.id,
+          currentPoints,
+          poly,
+        );
+        currentFromId = targetNode.id;
+        currentPoints = [targetPt];
+      }
+      if (s < poly.points.length - 2) {
+        currentPoints.push(b);
+      } else {
+        const endNode = nodeMap.get(endpoints.end);
+        const endPt = nodeToPoint(endNode);
+        if (
+          distance3D(currentPoints[currentPoints.length - 1], endPt) >
+          ROUTING_EPSILON
+        ) {
+          currentPoints.push(endPt);
+        } else if (
+          currentPoints.length === 1 &&
+          distance3D(a, b) > ROUTING_EPSILON
+        ) {
+          currentPoints.push(endPt);
+        }
+        pushEdgeIfValid(edges, currentFromId, endNode.id, currentPoints, poly);
+      }
+    }
+  }
+  return edges;
+}
+function extractPolylines(inputs, options, defaultOneWay) {
+  const result = [];
+  for (const input of inputs) {
+    for (const feature of input.collection.features) {
+      const { geometry, properties } = feature;
+      const oneWay =
+        typeof properties.oneWay === "boolean"
+          ? properties.oneWay
+          : defaultOneWay;
+      const widthM =
+        typeof properties.widthM === "number" &&
+        Number.isFinite(properties.widthM)
+          ? properties.widthM
+          : undefined;
+      const name =
+        typeof properties.name === "string" && properties.name.length > 0
+          ? properties.name
+          : undefined;
+      const lineLists =
+        geometry.type === "LineString"
+          ? [geometry.coordinates]
+          : geometry.type === "MultiLineString"
+            ? geometry.coordinates
+            : [];
+      for (const line of lineLists) {
+        const pts = convertPositionsToWorld(line, options.coordinateTransform);
+        if (pts.length >= 2) {
+          result.push({
+            layerId: input.layerId,
+            points: pts,
+            oneWay,
+            ...(widthM !== undefined ? { widthM } : {}),
+            ...(name ? { name } : {}),
+          });
+        }
+      }
+    }
+  }
+  return result;
+}
+function convertPositionsToWorld(positions, transform) {
+  if (!transform) {
+    return positions.map((pos) => ({ x: pos[0], z: pos[1], y: pos[2] ?? 0 }));
+  }
+  return positions.map((pos) =>
+    geoToWorld({ lon: pos[0], lat: pos[1], alt: pos[2] ?? 0 }, transform),
+  );
+}
+function pushEdgeIfValid(edges, fromId, toId, points, poly) {
+  if (fromId === toId || points.length < 2) return;
+  const lengthM = computePolylineLength3D(points);
+  if (lengthM <= ROUTING_EPSILON) return;
+  edges.push({
+    id: `e${edges.length}`,
+    from: fromId,
+    to: toId,
+    oneWay: poly.oneWay,
+    lengthM,
+    layerId: poly.layerId,
+    points: [...points],
+    ...(poly.widthM !== undefined ? { widthM: poly.widthM } : {}),
+    ...(poly.name ? { name: poly.name } : {}),
+  });
+}
+function intersectSegments2D(a1, a2, b1, b2) {
+  const dax = a2.x - a1.x;
+  const daz = a2.z - a1.z;
+  const dbx = b2.x - b1.x;
+  const dbz = b2.z - b1.z;
+  const denom = dax * dbz - daz * dbx;
+  if (Math.abs(denom) <= ROUTING_EPSILON) return null;
+  const rx = b1.x - a1.x;
+  const rz = b1.z - a1.z;
+  const ta = (rx * dbz - rz * dbx) / denom;
+  const tb = (rx * daz - rz * dax) / denom;
+  if (ta < 0 || ta > 1 || tb < 0 || tb > 1) return null;
+  return { x: a1.x + ta * dax, z: a1.z + ta * daz, ta, tb };
+}

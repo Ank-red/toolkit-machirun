@@ -1,0 +1,137 @@
+/**
+ * オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール
+ *
+ * 設計方針:
+ * - **Fail-Closed**: 既定 `optedIn = false`。未同意時は `recordSample()` も `flush()` も完全 No-Op。
+ * - **最小収集**: プレイヤー名・ワールド ID を保持せず、揮発ランダムセッション ID と丸め時刻のみ保持。
+ * - **WebCrypto 標準のみ**: Ephemeral ECDH P-256 → HKDF-SHA256 → AES-256-GCM で封筒化する。
+ */
+import type {
+  EncryptedTelemetryEnvelope,
+  PositionSample,
+  TelemetryBatchPayload,
+  TelemetryPublicKeyConfig,
+} from "./types.js";
+/** 暗号方式識別子 */
+export declare const TELEMETRY_ALGORITHM: "ECDH-P256-HKDF-SHA256-AES-256-GCM";
+/** HKDF-SHA256 の info 文字列 */
+export declare const TELEMETRY_HKDF_INFO = "ankred-machirun-telemetry-v1";
+/** AES-GCM AAD プレフィックス */
+export declare const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
+/** 既定の時刻丸めバケット幅（ミリ秒 = 60 秒） */
+export declare const DEFAULT_BUCKET_DURATION_MS = 60000;
+/** 既定のオフセット丸め粒度（ミリ秒 = 1 秒） */
+export declare const DEFAULT_SAMPLE_TIME_STEP_MS = 1000;
+/** 既定の最小移動距離間引き（メートル） */
+export declare const DEFAULT_MIN_DISTANCE_M = 5;
+/** 既定のメモリバッファ最大件数 */
+export declare const DEFAULT_MAX_BUFFER_SIZE = 500;
+/** `generateTelemetryKeyPair` の返り値 */
+export interface GeneratedTelemetryKeyPair {
+  /** クライアントへ配布する公開鍵設定 */
+  readonly publicKeyConfig: TelemetryPublicKeyConfig;
+  /** サーバー側でのみ保持する ECDH 復号秘密鍵 */
+  readonly privateKey: CryptoKey;
+}
+/** `encryptTelemetryBatch` のオプション */
+export interface EncryptTelemetryOptions {
+  /** `createdAtBucket` 丸め幅（ミリ秒、既定 `60_000`） */
+  readonly bucketDurationMs?: number;
+  /** 現在時刻上書き（テスト用、Unix ミリ秒） */
+  readonly nowMs?: number;
+}
+/** `TelemetryCollector` の設定オプション */
+export interface TelemetryCollectorOptions {
+  /** 初期同意フラグ（**既定 `false`、Fail-Closed**） */
+  readonly optedIn?: boolean;
+  /** 受信側公開鍵設定（未設定時は `flush()` が `null` を返す） */
+  readonly recipientKey?: TelemetryPublicKeyConfig;
+  /** 記録対象とする最小移動距離（メートル、既定 `5`） */
+  readonly minDistanceM?: number;
+  /** 時刻バケット幅（ミリ秒、既定 `60_000`） */
+  readonly bucketDurationMs?: number;
+  /** バケット内オフセットの丸め粒度（ミリ秒、既定 `1_000`） */
+  readonly sampleTimeStepMs?: number;
+  /** 座標の丸め小数桁数（既定 `1` = 0.1m 単位） */
+  readonly coordPrecisionDecimals?: number;
+  /** メモリバッファ上限件数（既定 `500`） */
+  readonly maxBufferSize?: number;
+  /** 暗号化済み封筒の送信コールバック（任意） */
+  readonly onFlush?: (
+    envelope: EncryptedTelemetryEnvelope,
+  ) => void | Promise<void>;
+}
+/**
+ * テレメトリ受信用の ECDH P-256 鍵ペアを WebCrypto で生成する
+ *
+ * @param keyId 鍵識別子（空文字不可）
+ * @returns 公開鍵設定（65B 非圧縮 Base64URL）と秘密鍵
+ */
+export declare function generateTelemetryKeyPair(
+  keyId: string,
+): Promise<GeneratedTelemetryKeyPair>;
+/**
+ * テレメトリバッチを Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM で暗号化する
+ *
+ * @param payload 暗号化する匿名化バッチ
+ * @param recipientKey 受信側 P-256 公開鍵設定
+ * @param options 時刻丸め設定
+ * @returns 暗号化封筒 `EncryptedTelemetryEnvelope`
+ */
+export declare function encryptTelemetryBatch(
+  payload: TelemetryBatchPayload,
+  recipientKey: TelemetryPublicKeyConfig,
+  options?: EncryptTelemetryOptions,
+): Promise<EncryptedTelemetryEnvelope>;
+/**
+ * 暗号化済みテレメトリ封筒を ECDH 秘密鍵で復号する
+ *
+ * @param envelope 復号対象の封筒
+ * @param privateKey 受信側 ECDH P-256 秘密鍵
+ * @param expectedKeyId 期待する鍵 ID（指定時は不一致を拒否）
+ * @returns 復号された `TelemetryBatchPayload`
+ */
+export declare function decryptTelemetryBatch(
+  envelope: EncryptedTelemetryEnvelope,
+  privateKey: CryptoKey,
+  expectedKeyId?: string,
+): Promise<TelemetryBatchPayload>;
+/**
+ * オプトイン式テレメトリ収集器（既定 `optedIn = false` の Fail-Closed 設計）
+ *
+ * プレイヤー名やワールド ID を保持せず、最小移動距離で間引いた位置サンプルのみを
+ * 時刻丸め・揮発セッション ID 付きでバッファリングし、`flush()` 時に E2EE 封筒化する。
+ */
+export declare class TelemetryCollector {
+  #private;
+  constructor(options?: TelemetryCollectorOptions);
+  /** 現在のオプトイン同意状態 */
+  get optedIn(): boolean;
+  /** バッファ内の未送信サンプル数 */
+  get bufferedCount(): number;
+  /**
+   * 同意状態を切り替える。`false` に戻した時点で未送信バッファとセッション ID を即破棄する
+   */
+  setOptedIn(enabled: boolean): void;
+  /**
+   * 受信側公開鍵設定を更新する
+   */
+  setRecipientKey(key: TelemetryPublicKeyConfig | undefined): void;
+  /**
+   * 位置サンプルを記録する。未同意時は完全 No-Op として `false` を返す
+   *
+   * @param sample 記録候補の位置サンプル
+   * @returns バッファへ採用された場合 `true`、未同意または間引き時 `false`
+   */
+  recordSample(sample: PositionSample): boolean;
+  /**
+   * バッファ内のサンプルを暗号化封筒化して出力する
+   *
+   * 未同意・バッファ空・公開鍵未設定の場合は完全 No-Op として `null` を返す。
+   */
+  flush(): Promise<EncryptedTelemetryEnvelope | null>;
+  /**
+   * バッファ・前回座標・揮発セッション ID を即時破棄する
+   */
+  clear(): void;
+}

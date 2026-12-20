@@ -1,0 +1,10 @@
+node_modules/
+dist-playground/
+.worktrees/
+*.local.json
+.env
+.env.*
+context*.md
+/context/
+.DS_Store
+Thumbs.db

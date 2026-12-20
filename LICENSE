@@ -1,0 +1,13 @@
+@ankred/toolkit-machirun
+Copyright (c) ANKRED
+
+This package is dual-licensed under either of the following licenses, at your option:
+（本パッケージは利用者の選択により、以下のいずれかのライセンスの下で提供されるデュアルライセンスを採用しています）
+
+  - Mozilla Public License Version 2.0 (MPL-2.0):
+    See LICENSE-MPL-2.0 in this repository or https://mozilla.org/MPL/2.0/
+
+  - GNU General Public License Version 3.0 only (GPL-3.0-only):
+    See LICENSE-GPL-3.0 in this repository or https://www.gnu.org/licenses/gpl-3.0.html
+
+SPDX-License-Identifier: MPL-2.0 OR GPL-3.0-only
