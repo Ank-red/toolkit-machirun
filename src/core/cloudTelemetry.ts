@@ -3,6 +3,7 @@
  *
  * `enabled === false`（既定）の間はサンプル記録も通信も一切行わず、
  * 無効化・破棄時に定期タイマー停止と未送信バッファ破棄を即時実施する。
+ * プレイヤー名・ワールド ID は保持・送信しない。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
@@ -22,26 +23,15 @@ import type {
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
-/** 既定のクラウドテレメトリ送信エンドポイント URL */
-export const DEFAULT_TELEMETRY_ENDPOINT_URL =
-  "https://maps.machirun.ank.red/v1/telemetry";
-
-/** 既定のクラウドテレメトリ公開鍵取得 URL */
-export const DEFAULT_TELEMETRY_PUBKEY_URL =
-  "https://maps.machirun.ank.red/v1/telemetry/public-key";
-
-const DEFAULT_WORLD_ID = "machibayashi";
 const DEFAULT_FLUSH_INTERVAL_MS = 60_000;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
-/** `CloudTelemetrySender` の設定オプション */
+/** `CloudTelemetrySender` の設定オプション（送信先 URL は外部注入） */
 export interface CloudTelemetrySenderOptions {
-  /** 送信対象ワールド識別子（既定 `"machibayashi"`） */
-  readonly worldId?: string;
-  /** テレメトリ送信先 HTTPS URL（既定 `DEFAULT_TELEMETRY_ENDPOINT_URL`） */
+  /** テレメトリ送信先 HTTPS URL（外部注入、`postBatchFn` 未指定時は必須） */
   readonly endpointUrl?: string;
-  /** 公開鍵取得 HTTPS URL（既定 `DEFAULT_TELEMETRY_PUBKEY_URL`） */
+  /** 公開鍵取得 HTTPS URL（外部注入、`fetchPubKeyFn` 未指定時は必須） */
   readonly publicKeyUrl?: string;
   /** 定期フラッシュ間隔（ミリ秒、既定 `60_000`） */
   readonly flushIntervalMs?: number;
@@ -67,17 +57,19 @@ export interface CloudTelemetrySenderOptions {
  *
  * `enabled === false` の間はサンプル収集も通信も一切行わず、
  * `setEnabled(false)` 時点で定期タイマー停止と未送信バッファ破棄を即時実施する。
+ * プレイヤー名およびワールド ID は一切保持・送信しない。
  */
 export class CloudTelemetrySender {
-  readonly #worldId: string;
-  readonly #endpointUrl: string;
-  readonly #publicKeyUrl: string;
+  readonly #endpointUrl: string | undefined;
+  readonly #publicKeyUrl: string | undefined;
   readonly #flushIntervalMs: number;
   readonly #collector: TelemetryCollector;
   readonly #fetchPubKeyFn: (
     url: string,
   ) => Promise<CloudTelemetryPublicKeyResponse | null>;
   readonly #postBatchFn: (url: string, bodyJson: string) => Promise<void>;
+  readonly #hasCustomFetchPubKey: boolean;
+  readonly #hasCustomPostBatch: boolean;
   readonly #onError: ((err: unknown) => void) | undefined;
 
   #enabled = false;
@@ -86,12 +78,16 @@ export class CloudTelemetrySender {
   #timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: CloudTelemetrySenderOptions = {}) {
-    this.#worldId =
-      typeof options.worldId === "string" && options.worldId.trim().length > 0
-        ? options.worldId.trim()
-        : DEFAULT_WORLD_ID;
-    this.#endpointUrl = options.endpointUrl ?? DEFAULT_TELEMETRY_ENDPOINT_URL;
-    this.#publicKeyUrl = options.publicKeyUrl ?? DEFAULT_TELEMETRY_PUBKEY_URL;
+    this.#endpointUrl =
+      typeof options.endpointUrl === "string" &&
+      options.endpointUrl.trim().length > 0
+        ? options.endpointUrl.trim()
+        : undefined;
+    this.#publicKeyUrl =
+      typeof options.publicKeyUrl === "string" &&
+      options.publicKeyUrl.trim().length > 0
+        ? options.publicKeyUrl.trim()
+        : undefined;
     this.#flushIntervalMs = Math.max(
       1_000,
       Math.floor(options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS),
@@ -100,6 +96,8 @@ export class CloudTelemetrySender {
       ...options.collectorOptions,
       optedIn: false,
     });
+    this.#hasCustomFetchPubKey = options.fetchPubKeyFn !== undefined;
+    this.#hasCustomPostBatch = options.postBatchFn !== undefined;
     this.#fetchPubKeyFn = options.fetchPubKeyFn ?? defaultFetchPublicKey;
     this.#postBatchFn = options.postBatchFn ?? defaultPostBatch;
     this.#onError = options.onError;
@@ -157,14 +155,20 @@ export class CloudTelemetrySender {
     ) {
       return false;
     }
-    const safeEndpoint = validateHttpsUrl(this.#endpointUrl);
-    const safePubKeyUrl = validateHttpsUrl(this.#publicKeyUrl);
-    if (!safeEndpoint || !safePubKeyUrl) {
-      this.#onError?.(
-        new Error("テレメトリ URL は有効な https: である必要があります。"),
-      );
-      return false;
-    }
+
+    const safeEndpoint = this.#resolveTargetUrl(
+      this.#endpointUrl,
+      this.#hasCustomPostBatch,
+      "テレメトリ送信先 endpointUrl",
+    );
+    if (safeEndpoint === null) return false;
+
+    const safePubKeyUrl = this.#resolveTargetUrl(
+      this.#publicKeyUrl,
+      this.#hasCustomFetchPubKey,
+      "公開鍵取得先 publicKeyUrl",
+    );
+    if (safePubKeyUrl === null) return false;
 
     this.#flushing = true;
     try {
@@ -185,7 +189,6 @@ export class CloudTelemetrySender {
         : JSON.stringify({
             schemaVersion: 1,
             mode: "plain-v1",
-            worldId: this.#worldId,
             payload,
           } satisfies PlainTelemetryBatchV1);
 
@@ -209,6 +212,26 @@ export class CloudTelemetrySender {
     this.#stopTimer();
     this.#collector.setOptedIn(false);
     this.#collector.clear();
+  }
+
+  #resolveTargetUrl(
+    rawUrl: string | undefined,
+    allowEmptyForCustomFn: boolean,
+    label: string,
+  ): string | null {
+    if (rawUrl === undefined) {
+      if (allowEmptyForCustomFn) return "";
+      this.#onError?.(new Error(`${label} が指定されていません。`));
+      return null;
+    }
+    const safe = validateHttpsUrl(rawUrl);
+    if (!safe) {
+      this.#onError?.(
+        new Error(`${label} は有効な https: である必要があります。`),
+      );
+      return null;
+    }
+    return safe;
   }
 
   #startTimer(): void {
@@ -271,7 +294,6 @@ async function defaultFetchPublicKey(
     : null;
   return {
     enabled: data.enabled,
-    ...(typeof data.worldId === "string" ? { worldId: data.worldId } : {}),
     recipientKey: key,
   };
 }

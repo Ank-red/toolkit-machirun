@@ -4,8 +4,8 @@
 
 ## 1. 戦区サマリー & レイヤー別モジュール一覧
 
-- 解析対象モジュール数: **16**
-- 総行数: **6,686** 行
+- 解析対象モジュール数: **17**
+- 総行数: **6,689** 行
 - 800 行超ファイル数: **0**
 - doc 未記載の公開要素数: **0**
 
@@ -13,17 +13,18 @@
 | :--- | :--- | ---: | :--- |
 | `scripts` | `scripts/buildExports.ts` | 564 | node_modules/@ankred/toolkit-machirun 配下が Vite 6/7/8 (Rolldown)・Astro・ |
 | `src` | `src/app.d.ts` | 3 | — |
-| `src/core` | `src/core/cloud.ts` | 678 | クラウド地図カタログ・バンドル取得モジュール |
-| `src/core` | `src/core/cloudTelemetry.ts` | 289 | オプトイン式クラウドテレメトリ送信アダプタ（./cloud.ts から再エクスポート） |
-| `src/core` | `src/core/geo.ts` | 792 | 座標変換・Web Mercator タイル算出・地物当たり判定モジュール |
-| `src/core` | `src/core/layers.ts` | 800 | 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール |
+| `src/core` | `src/core/assetUrl.ts` | 177 | 地図アセット・マニフェスト相対 URL の安全検証・解決モジュール（./layers.ts から再エクスポート） |
+| `src/core` | `src/core/cloud.ts` | 665 | クラウド地図カタログ・バンドル取得モジュール |
+| `src/core` | `src/core/cloudTelemetry.ts` | 311 | オプトイン式クラウドテレメトリ送信アダプタ（./cloud.ts から再エクスポート） |
+| `src/core` | `src/core/geo.ts` | 771 | 座標変換・Web Mercator タイル算出・地物当たり判定モジュール |
+| `src/core` | `src/core/layers.ts` | 649 | 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール |
 | `src/core` | `src/core/mapCanvasRenderer.ts` | 647 | HTML5 2D Canvas 地図描画ヘルパー（MapCanvas.svelte 内部用） |
 | `src/core` | `src/core/position.ts` | 216 | 位置追跡・平滑化モジュール |
 | `src/core` | `src/core/roadGraph.ts` | 505 | 道路グラフ自動構築モジュール（内部共通・./routing から再エクスポート） |
 | `src/core` | `src/core/routing.ts` | 632 | 道路グラフスナップ・A* 経路探索・ターンバイターン案内モジュール |
 | `src/core` | `src/core/telemetry.ts` | 577 | オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール |
-| `src/core` | `src/core/types.ts` | 678 | 特定ワールド・アプリ固有の名称を持たない汎用地図・経路探索・位置追跡・ |
-| `src` | `src/index.ts` | 152 | Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・ |
+| `src/core` | `src/core/types.ts` | 674 | 特定ワールド・アプリ固有の名称を持たない汎用地図・経路探索・位置追跡・ |
+| `src` | `src/index.ts` | 145 | Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・ |
 | `src` | `src/main.ts` | 9 | — |
 | `src` | `src/svelte.ts` | 133 | BeerCSS v5 + Svelte 5 ベースの地図・パネル・詳細シートコンポーネントと |
 | `root` | `vite.config.ts` | 11 | — |
@@ -36,6 +37,7 @@
 flowchart LR
   n_scripts_buildExports_ts["scripts/buildExports.ts"]
   n_src_app_d_ts["src/app.d.ts"]
+  n_src_core_assetUrl_ts["src/core/assetUrl.ts"]
   n_src_core_cloud_ts["src/core/cloud.ts"]
   n_src_core_cloudTelemetry_ts["src/core/cloudTelemetry.ts"]
   n_src_core_geo_ts["src/core/geo.ts"]
@@ -59,6 +61,7 @@ flowchart LR
   n_src_core_cloud_ts --> n_src_core_routing_ts
   n_src_core_cloud_ts --> n_src_core_types_ts
   n_src_core_geo_ts --> n_src_core_types_ts
+  n_src_core_layers_ts --> n_src_core_assetUrl_ts
   n_src_core_layers_ts --> n_src_core_types_ts
   n_src_core_mapCanvasRenderer_ts --> n_src_core_geo_ts
   n_src_core_mapCanvasRenderer_ts --> n_src_core_layers_ts
@@ -91,7 +94,7 @@ flowchart LR
 | `interface` | `BuildExportsOptions` | `scripts/buildExports.ts` | buildToolkitMachirunExports のオプション |
 | `interface` | `FetchCloudMapOptions` | `src/core/cloud.ts` | fetchCloudMapBundle の取得設定オプション |
 | `interface` | `CloudMapBundle` | `src/core/cloud.ts` | クラウドから一括読込・正規化済みの地図バンドル |
-| `interface` | `CloudTelemetrySenderOptions` | `src/core/cloudTelemetry.ts` | CloudTelemetrySender の設定オプション |
+| `interface` | `CloudTelemetrySenderOptions` | `src/core/cloudTelemetry.ts` | CloudTelemetrySender の設定オプション（送信先 URL は外部注入） |
 | `interface` | `TileCoord` | `src/core/geo.ts` | XYZ タイル座標（整数） |
 | `interface` | `XyzTileQueryConfig` | `src/core/geo.ts` | 可視 XYZ タイル列算出のオプション |
 | `interface` | `HitTestOptions` | `src/core/geo.ts` | 地物当たり判定のオプション |
@@ -157,8 +160,8 @@ flowchart LR
 | `interface` | `RouteEndpointOption` | `src/core/types.ts` | 経路パネル用の出発地／目的地選択肢 |
 | `interface` | `MapCatalogWorldEntry` | `src/core/types.ts` | クラウド地図カタログ内の単一ワールド定義 |
 | `interface` | `MapCatalogV1` | `src/core/types.ts` | クラウド地図カタログ（スキーマ版 1） |
-| `interface` | `PlainTelemetryBatchV1` | `src/core/types.ts` | 受信側公開鍵未設定時に用いる平文テレメトリ送信バッチ（スキーマ版 1） |
-| `interface` | `CloudTelemetryPublicKeyResponse` | `src/core/types.ts` | クラウドテレメトリ公開鍵取得 API のレスポンス |
+| `interface` | `PlainTelemetryBatchV1` | `src/core/types.ts` | 受信側公開鍵未設定時に用いる平文テレメトリ送信バッチ（スキーマ版 1、ワールド ID 非保持） |
+| `interface` | `CloudTelemetryPublicKeyResponse` | `src/core/types.ts` | クラウドテレメトリ公開鍵取得 API のレスポンス（ワールド ID 非保持） |
 | `interface` | `EntranceCandidateProperties` | `src/core/types.ts` | 観測データから推定された建物入口候補地物の属性 |
 | `interface` | `MapCanvasProps` | `src/svelte.ts` | MapCanvas コンポーネントが受け取る Props |
 | `interface` | `MapLayerPanelProps` | `src/svelte.ts` | MapLayerPanel コンポーネントが受け取る Props |
@@ -170,6 +173,9 @@ flowchart LR
 | 種別 | シグネチャ | ファイル | 説明 |
 | :--- | :--- | :--- | :--- |
 | `function` | `export async function buildToolkitMachirunExports( rootDir: string = path.resolve(import.meta.dir, ".."), options: BuildExportsOptions =` | `scripts/buildExports.ts` | src/ から公開用 dist/（純粋 ESM JS・TS 除去済み .svelte・.d.ts）を生成する |
+| `function` | `export function validateMapAssetUrl(rawUrl: string): string \| null` | `src/core/assetUrl.ts` | 地図アセット・タイル・GeoJSON の URL を安全検証する |
+| `function` | `export function resolveManifestAssetUrl( rawUrl: string, manifestUrl?: string, ): string \| null` | `src/core/assetUrl.ts` | マニフェスト内のアセット URL を安全に検証・解決する |
+| `function` | `export function assertSafeMapAssetUrl( rawUrl: string, label: string, manifestUrl?: string, ): string` | `src/core/assetUrl.ts` | URL を解決・検証し、不正な場合はラベル付きの例外を送出する |
 | `function` | `export function normalizeMapCatalog( raw: unknown, catalogUrl?: string, ): MapCatalogV1` | `src/core/cloud.ts` | クラウド地図カタログ JSON を Fail-Closed で検証・正規化する |
 | `function` | `export function extractNamedRouteEndpoints( layers: readonly MapLayerSource[], roadGraph: RoadGraph, transform: WorldCoordinateTransform, maxSnapDistanceM: number = DEFAULT_MAX_SNAP_DISTANCE_M,` | `src/core/cloud.ts` | 名前付き地物を最寄り道路ノードへ対応付け、ID 一意の経路端点候補一覧を生成する |
 | `function` | `export function resolveFeatureNearestRoadNodeId( feature: MapFeature, roadGraph: RoadGraph, transform: WorldCoordinateTransform, maxSnapDistanceM: number = DEFAULT_MAX_SNAP_DISTANCE_M,` | `src/core/cloud.ts` | 指定地物の代表座標をワールド空間へ変換し、最寄りの道路ノード ID を返す |
@@ -185,9 +191,7 @@ flowchart LR
 | `function` | `export function boundsIntersect(a: GeoBounds, b: GeoBounds): boolean` | `src/core/geo.ts` | 2 つの地理境界が重なるか判定する |
 | `function` | `export function hitTestMapFeatures( screen: ScreenPoint, layers: readonly MapLayerSource[], viewport: MapViewport, options: HitTestOptions =` | `src/core/geo.ts` | スクリーン座標に対してレイヤー群の地物当たり判定を行う |
 | `function` | `export function isPlanarWorldGeoJson( collection: MapFeatureCollection, ): boolean` | `src/core/geo.ts` | GeoJSON コレクションが平面ワールド座標（\|x\| > 180 または \|y\| > 90）を含むか判定する |
-| `function` | `export function convertWorldGeoJsonToCrs84( collection: MapFeatureCollection, transform?: WorldCoordinateTransform, ): MapFeatureCollection` | `src/core/geo.ts` | 平面ワールド座標 [x, z, y?] の GeoJSON を CRS84 [lon, lat, alt?] へ純粋変換する |
-| `function` | `export function validateMapAssetUrl(rawUrl: string): string \| null` | `src/core/layers.ts` | 地図アセット・タイル・GeoJSON の URL を安全検証する |
-| `function` | `export function resolveManifestAssetUrl( rawUrl: string, manifestUrl?: string, ): string \| null` | `src/core/layers.ts` | マニフェスト内のアセット URL を安全に検証・解決する |
+| `function` | `export function convertWorldGeoJsonToCrs84( collection: MapFeatureCollection, transform: WorldCoordinateTransform = DEFAULT_WORLD_COORDINATE_TRANSFORM, ): MapFeatureCollection` | `src/core/geo.ts` | 平面ワールド座標 [x, z, y?] の GeoJSON を CRS84 [lon, lat, alt?] へ純粋変換する |
 | `function` | `export function isMapLayerCategory(value: unknown): value is MapLayerCategory` | `src/core/layers.ts` | 指定文字列が有効な MapLayerCategory か判定する |
 | `function` | `export function parseSafeGeoJson( input: unknown, options: ParseGeoJsonOptions =` | `src/core/layers.ts` | GeoJSON をプロトタイプ汚染防御・有限値検査付きで安全に解析する |
 | `function` | `export function normalizeMapManifest( raw: unknown, options: NormalizeManifestOptions =` | `src/core/layers.ts` | v1 / v2 形式の地図マニフェストを統一 MapManifestV2 へ正規化する |

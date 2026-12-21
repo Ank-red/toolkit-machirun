@@ -36,36 +36,19 @@ export const DEFAULT_MAX_XYZ_TILES = 64;
 /** 当たり判定の既定許容距離（CSS px） */
 export const DEFAULT_HIT_THRESHOLD_PX = 12;
 
-/** 標準クラウドワールドの平面⇔CRS84 座標変換パラメータ */
-export const MACHIBAYASHI_COORDINATE_TRANSFORM: WorldCoordinateTransform =
+/** 既定の汎用中立ワールド⇔CRS84 座標変換パラメータ（赤道・本初子午線基準） */
+export const DEFAULT_WORLD_COORDINATE_TRANSFORM: WorldCoordinateTransform =
   Object.freeze({
     originX: 0,
     originZ: 0,
     originY: 0,
-    originLon: 136.0,
-    originLat: 36.0,
-    metersPerDegreeLon: 90157.2757,
-    metersPerDegreeLat: 110945.2622,
+    originLon: 0,
+    originLat: 0,
+    metersPerDegreeLon: 111_319.49,
+    metersPerDegreeLat: 110_574.27,
     rotationDeg: 0,
     invertZ: false,
   });
-
-/** 標準クラウドワールドの既定中心地理座標 */
-export const MACHIBAYASHI_DEFAULT_CENTER: GeoPoint = Object.freeze({
-  lon: 135.9886,
-  lat: 35.9918,
-});
-
-/** 標準クラウドワールドの既定ズームレベル */
-export const MACHIBAYASHI_DEFAULT_ZOOM = 14.5;
-
-/** 標準クラウドワールドの地理境界矩形 */
-export const MACHIBAYASHI_GEO_BOUNDS: GeoBounds = Object.freeze({
-  minLon: 135.968,
-  minLat: 35.975,
-  maxLon: 136.01,
-  maxLat: 36.01,
-});
 
 const MIN_ZOOM = 0;
 const MAX_ZOOM = 22;
@@ -502,19 +485,15 @@ export function isPlanarWorldGeoJson(
  * 平面ワールド座標 `[x, z, y?]` の GeoJSON を CRS84 `[lon, lat, alt?]` へ純粋変換する
  *
  * @param collection 変換元の GeoJSON コレクション
- * @param transform 座標変換パラメータ（省略時は `MACHIBAYASHI_COORDINATE_TRANSFORM`）
+ * @param transform 座標変換パラメータ（省略時は `DEFAULT_WORLD_COORDINATE_TRANSFORM`）
  * @returns CRS84 座標へ変換された新しい `MapFeatureCollection`
  */
 export function convertWorldGeoJsonToCrs84(
   collection: MapFeatureCollection,
-  transform?: WorldCoordinateTransform,
+  transform: WorldCoordinateTransform = DEFAULT_WORLD_COORDINATE_TRANSFORM,
 ): MapFeatureCollection {
-  const activeTransform = transform ?? MACHIBAYASHI_COORDINATE_TRANSFORM;
   const convertPos = (pos: GeoPosition): GeoPosition => {
-    const geo = worldToGeo(
-      { x: pos[0], y: pos[2] ?? 0, z: pos[1] },
-      activeTransform,
-    );
+    const geo = worldToGeo({ x: pos[0], y: pos[2] ?? 0, z: pos[1] }, transform);
     return pos.length >= 3
       ? [geo.lon, geo.lat, geo.alt ?? 0]
       : [geo.lon, geo.lat];

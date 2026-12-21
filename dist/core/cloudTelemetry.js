@@ -1,32 +1,32 @@
 import { validateMapAssetUrl } from "./layers.js";
 import { encryptTelemetryBatch, TelemetryCollector } from "./telemetry.js";
-export const DEFAULT_TELEMETRY_ENDPOINT_URL =
-  "https://maps.machirun.ank.red/v1/telemetry";
-export const DEFAULT_TELEMETRY_PUBKEY_URL =
-  "https://maps.machirun.ank.red/v1/telemetry/public-key";
-const DEFAULT_WORLD_ID = "machibayashi";
 const DEFAULT_FLUSH_INTERVAL_MS = 60000;
 
 export class CloudTelemetrySender {
-  #worldId;
   #endpointUrl;
   #publicKeyUrl;
   #flushIntervalMs;
   #collector;
   #fetchPubKeyFn;
   #postBatchFn;
+  #hasCustomFetchPubKey;
+  #hasCustomPostBatch;
   #onError;
   #enabled = false;
   #disposed = false;
   #flushing = false;
   #timer = null;
   constructor(options = {}) {
-    this.#worldId =
-      typeof options.worldId === "string" && options.worldId.trim().length > 0
-        ? options.worldId.trim()
-        : DEFAULT_WORLD_ID;
-    this.#endpointUrl = options.endpointUrl ?? DEFAULT_TELEMETRY_ENDPOINT_URL;
-    this.#publicKeyUrl = options.publicKeyUrl ?? DEFAULT_TELEMETRY_PUBKEY_URL;
+    this.#endpointUrl =
+      typeof options.endpointUrl === "string" &&
+      options.endpointUrl.trim().length > 0
+        ? options.endpointUrl.trim()
+        : undefined;
+    this.#publicKeyUrl =
+      typeof options.publicKeyUrl === "string" &&
+      options.publicKeyUrl.trim().length > 0
+        ? options.publicKeyUrl.trim()
+        : undefined;
     this.#flushIntervalMs = Math.max(
       1000,
       Math.floor(options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS),
@@ -35,6 +35,8 @@ export class CloudTelemetrySender {
       ...options.collectorOptions,
       optedIn: false,
     });
+    this.#hasCustomFetchPubKey = options.fetchPubKeyFn !== undefined;
+    this.#hasCustomPostBatch = options.postBatchFn !== undefined;
     this.#fetchPubKeyFn = options.fetchPubKeyFn ?? defaultFetchPublicKey;
     this.#postBatchFn = options.postBatchFn ?? defaultPostBatch;
     this.#onError = options.onError;
@@ -74,14 +76,18 @@ export class CloudTelemetrySender {
     ) {
       return false;
     }
-    const safeEndpoint = validateHttpsUrl(this.#endpointUrl);
-    const safePubKeyUrl = validateHttpsUrl(this.#publicKeyUrl);
-    if (!safeEndpoint || !safePubKeyUrl) {
-      this.#onError?.(
-        new Error("テレメトリ URL は有効な https: である必要があります。"),
-      );
-      return false;
-    }
+    const safeEndpoint = this.#resolveTargetUrl(
+      this.#endpointUrl,
+      this.#hasCustomPostBatch,
+      "テレメトリ送信先 endpointUrl",
+    );
+    if (safeEndpoint === null) return false;
+    const safePubKeyUrl = this.#resolveTargetUrl(
+      this.#publicKeyUrl,
+      this.#hasCustomFetchPubKey,
+      "公開鍵取得先 publicKeyUrl",
+    );
+    if (safePubKeyUrl === null) return false;
     this.#flushing = true;
     try {
       const payload = this.#collector.drainPayload();
@@ -99,7 +105,6 @@ export class CloudTelemetrySender {
         : JSON.stringify({
             schemaVersion: 1,
             mode: "plain-v1",
-            worldId: this.#worldId,
             payload,
           });
       if (!this.#enabled || this.#disposed) return false;
@@ -118,6 +123,21 @@ export class CloudTelemetrySender {
     this.#stopTimer();
     this.#collector.setOptedIn(false);
     this.#collector.clear();
+  }
+  #resolveTargetUrl(rawUrl, allowEmptyForCustomFn, label) {
+    if (rawUrl === undefined) {
+      if (allowEmptyForCustomFn) return "";
+      this.#onError?.(new Error(`${label} が指定されていません。`));
+      return null;
+    }
+    const safe = validateHttpsUrl(rawUrl);
+    if (!safe) {
+      this.#onError?.(
+        new Error(`${label} は有効な https: である必要があります。`),
+      );
+      return null;
+    }
+    return safe;
   }
   #startTimer() {
     this.#stopTimer();
@@ -166,7 +186,6 @@ async function defaultFetchPublicKey(url) {
     : null;
   return {
     enabled: data.enabled,
-    ...(typeof data.worldId === "string" ? { worldId: data.worldId } : {}),
     recipientKey: key,
   };
 }

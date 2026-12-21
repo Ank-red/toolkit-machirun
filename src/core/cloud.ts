@@ -8,19 +8,13 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
-import {
-  CloudTelemetrySender,
-  DEFAULT_TELEMETRY_ENDPOINT_URL,
-  DEFAULT_TELEMETRY_PUBKEY_URL,
-} from "./cloudTelemetry.ts";
+import { CloudTelemetrySender } from "./cloudTelemetry.ts";
 import {
   computeGeoBoundsFromFeatures,
   convertWorldGeoJsonToCrs84,
+  DEFAULT_WORLD_COORDINATE_TRANSFORM,
   geoToWorld,
   isPlanarWorldGeoJson,
-  MACHIBAYASHI_COORDINATE_TRANSFORM,
-  MACHIBAYASHI_DEFAULT_CENTER,
-  MACHIBAYASHI_DEFAULT_ZOOM,
 } from "./geo.ts";
 import {
   isMapLayerCategory,
@@ -55,20 +49,11 @@ import type {
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
-export {
-  CloudTelemetrySender,
-  DEFAULT_TELEMETRY_ENDPOINT_URL,
-  DEFAULT_TELEMETRY_PUBKEY_URL,
-};
+export { CloudTelemetrySender };
 export type { CloudTelemetrySenderOptions };
 
-/** 既定のクラウド地図配信ベース URL */
-export const DEFAULT_CLOUD_MAP_BASE_URL = "https://maps.machirun.ank.red";
-
-/** 既定のクラウド地図カタログ URL */
-export const DEFAULT_CLOUD_MAP_CATALOG_URL =
-  "https://maps.machirun.ank.red/catalog.json";
-
+const DEFAULT_MAP_CENTER: GeoPoint = Object.freeze({ lon: 0, lat: 0 });
+const DEFAULT_MAP_ZOOM = 14.5;
 const DEFAULT_MAX_SNAP_DISTANCE_M = 200;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -88,9 +73,9 @@ const ROAD_GRAPH_CATEGORIES = new Set<MapLayerCategory>(["road", "bus-route"]);
 
 /** `fetchCloudMapBundle` の取得設定オプション */
 export interface FetchCloudMapOptions {
-  /** クラウド地図カタログ URL（既定 `DEFAULT_CLOUD_MAP_CATALOG_URL`） */
+  /** クラウド地図カタログ URL（`manifestUrl` 未指定時は必須） */
   readonly catalogUrl?: string;
-  /** マニフェスト URL を直接指定する場合に使用（指定時はカタログ取得を省略） */
+  /** マニフェスト URL を直接指定する場合に使用（`catalogUrl` 未指定時は必須） */
   readonly manifestUrl?: string;
   /** カタログから選択するワールド ID（既定 `catalog.defaultWorldId`） */
   readonly worldId?: string;
@@ -337,10 +322,8 @@ export async function fetchCloudMapBundle(
       throw new Error("manifestUrl が許可されない URL 形式です。");
     }
     targetManifestUrl = safeUrl;
-  } else {
-    const catalogUrl = validateMapAssetUrl(
-      options.catalogUrl ?? DEFAULT_CLOUD_MAP_CATALOG_URL,
-    );
+  } else if (options.catalogUrl) {
+    const catalogUrl = validateMapAssetUrl(options.catalogUrl);
     if (!catalogUrl) {
       throw new Error("catalogUrl が許可されない URL 形式です。");
     }
@@ -354,6 +337,10 @@ export async function fetchCloudMapBundle(
       );
     }
     targetManifestUrl = world.manifestUrl;
+  } else {
+    throw new Error(
+      "catalogUrl または manifestUrl のいずれかを指定してください。",
+    );
   }
 
   const rawManifest = await fetchJson(
@@ -368,7 +355,7 @@ export async function fetchCloudMapBundle(
   const coordinateTransform =
     manifest.coordinateTransform ??
     options.defaultCoordinateTransform ??
-    MACHIBAYASHI_COORDINATE_TRANSFORM;
+    DEFAULT_WORLD_COORDINATE_TRANSFORM;
 
   const layers = await Promise.all(
     manifest.layers.map(async (entry): Promise<MapLayerSource> => {
@@ -426,11 +413,11 @@ export async function fetchCloudMapBundle(
           lon: (bounds.minLon + bounds.maxLon) * 0.5,
           lat: (bounds.minLat + bounds.maxLat) * 0.5,
         }
-      : MACHIBAYASHI_DEFAULT_CENTER);
+      : DEFAULT_MAP_CENTER);
   const zoom =
     world?.defaultZoom !== undefined && Number.isFinite(world.defaultZoom)
       ? Math.max(0, Math.min(22, world.defaultZoom))
-      : MACHIBAYASHI_DEFAULT_ZOOM;
+      : DEFAULT_MAP_ZOOM;
 
   return {
     catalog,

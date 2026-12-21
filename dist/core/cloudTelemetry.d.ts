@@ -3,25 +3,18 @@
  *
  * `enabled === false`（既定）の間はサンプル記録も通信も一切行わず、
  * 無効化・破棄時に定期タイマー停止と未送信バッファ破棄を即時実施する。
+ * プレイヤー名・ワールド ID は保持・送信しない。
  */
 import type { TelemetryCollectorOptions } from "./telemetry.js";
 import type {
   CloudTelemetryPublicKeyResponse,
   PositionSample,
 } from "./types.js";
-/** 既定のクラウドテレメトリ送信エンドポイント URL */
-export declare const DEFAULT_TELEMETRY_ENDPOINT_URL =
-  "https://maps.machirun.ank.red/v1/telemetry";
-/** 既定のクラウドテレメトリ公開鍵取得 URL */
-export declare const DEFAULT_TELEMETRY_PUBKEY_URL =
-  "https://maps.machirun.ank.red/v1/telemetry/public-key";
-/** `CloudTelemetrySender` の設定オプション */
+/** `CloudTelemetrySender` の設定オプション（送信先 URL は外部注入） */
 export interface CloudTelemetrySenderOptions {
-  /** 送信対象ワールド識別子（既定 `"machibayashi"`） */
-  readonly worldId?: string;
-  /** テレメトリ送信先 HTTPS URL（既定 `DEFAULT_TELEMETRY_ENDPOINT_URL`） */
+  /** テレメトリ送信先 HTTPS URL（外部注入、`postBatchFn` 未指定時は必須） */
   readonly endpointUrl?: string;
-  /** 公開鍵取得 HTTPS URL（既定 `DEFAULT_TELEMETRY_PUBKEY_URL`） */
+  /** 公開鍵取得 HTTPS URL（外部注入、`fetchPubKeyFn` 未指定時は必須） */
   readonly publicKeyUrl?: string;
   /** 定期フラッシュ間隔（ミリ秒、既定 `60_000`） */
   readonly flushIntervalMs?: number;
@@ -44,6 +37,7 @@ export interface CloudTelemetrySenderOptions {
  *
  * `enabled === false` の間はサンプル収集も通信も一切行わず、
  * `setEnabled(false)` 時点で定期タイマー停止と未送信バッファ破棄を即時実施する。
+ * プレイヤー名およびワールド ID は一切保持・送信しない。
  */
 export declare class CloudTelemetrySender {
   #private;

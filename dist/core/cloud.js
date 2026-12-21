@@ -1,16 +1,10 @@
-import {
-  CloudTelemetrySender,
-  DEFAULT_TELEMETRY_ENDPOINT_URL,
-  DEFAULT_TELEMETRY_PUBKEY_URL,
-} from "./cloudTelemetry.js";
+import { CloudTelemetrySender } from "./cloudTelemetry.js";
 import {
   computeGeoBoundsFromFeatures,
   convertWorldGeoJsonToCrs84,
+  DEFAULT_WORLD_COORDINATE_TRANSFORM,
   geoToWorld,
   isPlanarWorldGeoJson,
-  MACHIBAYASHI_COORDINATE_TRANSFORM,
-  MACHIBAYASHI_DEFAULT_CENTER,
-  MACHIBAYASHI_DEFAULT_ZOOM,
 } from "./geo.js";
 import {
   isMapLayerCategory,
@@ -22,14 +16,9 @@ import {
 } from "./layers.js";
 import { buildRoadGraphFromGeoJson } from "./routing.js";
 
-export {
-  CloudTelemetrySender,
-  DEFAULT_TELEMETRY_ENDPOINT_URL,
-  DEFAULT_TELEMETRY_PUBKEY_URL,
-};
-export const DEFAULT_CLOUD_MAP_BASE_URL = "https://maps.machirun.ank.red";
-export const DEFAULT_CLOUD_MAP_CATALOG_URL =
-  "https://maps.machirun.ank.red/catalog.json";
+export { CloudTelemetrySender };
+const DEFAULT_MAP_CENTER = Object.freeze({ lon: 0, lat: 0 });
+const DEFAULT_MAP_ZOOM = 14.5;
 const DEFAULT_MAX_SNAP_DISTANCE_M = 200;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const ENDPOINT_CATEGORY_PRIORITY = {
@@ -180,10 +169,8 @@ export async function fetchCloudMapBundle(options = {}) {
       throw new Error("manifestUrl が許可されない URL 形式です。");
     }
     targetManifestUrl = safeUrl;
-  } else {
-    const catalogUrl = validateMapAssetUrl(
-      options.catalogUrl ?? DEFAULT_CLOUD_MAP_CATALOG_URL,
-    );
+  } else if (options.catalogUrl) {
+    const catalogUrl = validateMapAssetUrl(options.catalogUrl);
     if (!catalogUrl) {
       throw new Error("catalogUrl が許可されない URL 形式です。");
     }
@@ -197,6 +184,10 @@ export async function fetchCloudMapBundle(options = {}) {
       );
     }
     targetManifestUrl = world.manifestUrl;
+  } else {
+    throw new Error(
+      "catalogUrl または manifestUrl のいずれかを指定してください。",
+    );
   }
   const rawManifest = await fetchJson(
     fetchFn,
@@ -209,7 +200,7 @@ export async function fetchCloudMapBundle(options = {}) {
   const coordinateTransform =
     manifest.coordinateTransform ??
     options.defaultCoordinateTransform ??
-    MACHIBAYASHI_COORDINATE_TRANSFORM;
+    DEFAULT_WORLD_COORDINATE_TRANSFORM;
   const layers = await Promise.all(
     manifest.layers.map(async (entry) => {
       const rawGeo = await fetchJson(fetchFn, entry.url, options.signal);
@@ -262,11 +253,11 @@ export async function fetchCloudMapBundle(options = {}) {
           lon: (bounds.minLon + bounds.maxLon) * 0.5,
           lat: (bounds.minLat + bounds.maxLat) * 0.5,
         }
-      : MACHIBAYASHI_DEFAULT_CENTER);
+      : DEFAULT_MAP_CENTER);
   const zoom =
     world?.defaultZoom !== undefined && Number.isFinite(world.defaultZoom)
       ? Math.max(0, Math.min(22, world.defaultZoom))
-      : MACHIBAYASHI_DEFAULT_ZOOM;
+      : DEFAULT_MAP_ZOOM;
   return {
     catalog,
     world,

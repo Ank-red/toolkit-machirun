@@ -2,27 +2,16 @@ export const MAX_MERCATOR_LAT = 85.0511287798066;
 export const DEFAULT_TILE_SIZE = 256;
 export const DEFAULT_MAX_XYZ_TILES = 64;
 export const DEFAULT_HIT_THRESHOLD_PX = 12;
-export const MACHIBAYASHI_COORDINATE_TRANSFORM = Object.freeze({
+export const DEFAULT_WORLD_COORDINATE_TRANSFORM = Object.freeze({
   originX: 0,
   originZ: 0,
   originY: 0,
-  originLon: 136,
-  originLat: 36,
-  metersPerDegreeLon: 90157.2757,
-  metersPerDegreeLat: 110945.2622,
+  originLon: 0,
+  originLat: 0,
+  metersPerDegreeLon: 111319.49,
+  metersPerDegreeLat: 110574.27,
   rotationDeg: 0,
   invertZ: false,
-});
-export const MACHIBAYASHI_DEFAULT_CENTER = Object.freeze({
-  lon: 135.9886,
-  lat: 35.9918,
-});
-export const MACHIBAYASHI_DEFAULT_ZOOM = 14.5;
-export const MACHIBAYASHI_GEO_BOUNDS = Object.freeze({
-  minLon: 135.968,
-  minLat: 35.975,
-  maxLon: 136.01,
-  maxLat: 36.01,
 });
 const MIN_ZOOM = 0;
 const MAX_ZOOM = 22;
@@ -270,13 +259,12 @@ export function isPlanarWorldGeoJson(collection) {
   }
   return false;
 }
-export function convertWorldGeoJsonToCrs84(collection, transform) {
-  const activeTransform = transform ?? MACHIBAYASHI_COORDINATE_TRANSFORM;
+export function convertWorldGeoJsonToCrs84(
+  collection,
+  transform = DEFAULT_WORLD_COORDINATE_TRANSFORM,
+) {
   const convertPos = (pos) => {
-    const geo = worldToGeo(
-      { x: pos[0], y: pos[2] ?? 0, z: pos[1] },
-      activeTransform,
-    );
+    const geo = worldToGeo({ x: pos[0], y: pos[2] ?? 0, z: pos[1] }, transform);
     return pos.length >= 3
       ? [geo.lon, geo.lat, geo.alt ?? 0]
       : [geo.lon, geo.lat];

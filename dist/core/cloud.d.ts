@@ -5,11 +5,7 @@
  * テレメトリ送信器（`CloudTelemetrySender` 等）は `./cloudTelemetry.ts` から
  * 再エクスポートし、`@ankred/toolkit-machirun/cloud` の単一窓口を提供する。
  */
-import {
-  CloudTelemetrySender,
-  DEFAULT_TELEMETRY_ENDPOINT_URL,
-  DEFAULT_TELEMETRY_PUBKEY_URL,
-} from "./cloudTelemetry.js";
+import { CloudTelemetrySender } from "./cloudTelemetry.js";
 import type { CloudTelemetrySenderOptions } from "./cloudTelemetry.js";
 import type {
   GeoPoint,
@@ -22,23 +18,13 @@ import type {
   RouteEndpointOption,
   WorldCoordinateTransform,
 } from "./types.js";
-export {
-  CloudTelemetrySender,
-  DEFAULT_TELEMETRY_ENDPOINT_URL,
-  DEFAULT_TELEMETRY_PUBKEY_URL,
-};
+export { CloudTelemetrySender };
 export type { CloudTelemetrySenderOptions };
-/** 既定のクラウド地図配信ベース URL */
-export declare const DEFAULT_CLOUD_MAP_BASE_URL =
-  "https://maps.machirun.ank.red";
-/** 既定のクラウド地図カタログ URL */
-export declare const DEFAULT_CLOUD_MAP_CATALOG_URL =
-  "https://maps.machirun.ank.red/catalog.json";
 /** `fetchCloudMapBundle` の取得設定オプション */
 export interface FetchCloudMapOptions {
-  /** クラウド地図カタログ URL（既定 `DEFAULT_CLOUD_MAP_CATALOG_URL`） */
+  /** クラウド地図カタログ URL（`manifestUrl` 未指定時は必須） */
   readonly catalogUrl?: string;
-  /** マニフェスト URL を直接指定する場合に使用（指定時はカタログ取得を省略） */
+  /** マニフェスト URL を直接指定する場合に使用（`catalogUrl` 未指定時は必須） */
   readonly manifestUrl?: string;
   /** カタログから選択するワールド ID（既定 `catalog.defaultWorldId`） */
   readonly worldId?: string;

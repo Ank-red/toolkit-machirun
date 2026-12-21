@@ -636,24 +636,20 @@ export interface MapCatalogV1 {
   readonly worlds: readonly MapCatalogWorldEntry[];
 }
 
-/** 受信側公開鍵未設定時に用いる平文テレメトリ送信バッチ（スキーマ版 1） */
+/** 受信側公開鍵未設定時に用いる平文テレメトリ送信バッチ（スキーマ版 1、ワールド ID 非保持） */
 export interface PlainTelemetryBatchV1 {
   /** スキーマ版（固定値 `1`） */
   readonly schemaVersion: 1;
   /** 送信モード識別子（固定値 `"plain-v1"`） */
   readonly mode: "plain-v1";
-  /** 送信対象のワールド識別子 */
-  readonly worldId: string;
   /** 匿名化・時刻丸め済みテレメトリ本体 */
   readonly payload: TelemetryBatchPayload;
 }
 
-/** クラウドテレメトリ公開鍵取得 API のレスポンス */
+/** クラウドテレメトリ公開鍵取得 API のレスポンス（ワールド ID 非保持） */
 export interface CloudTelemetryPublicKeyResponse {
   /** テレメトリ受信がサーバー側で有効か */
   readonly enabled: boolean;
-  /** 対象ワールド識別子（省略可） */
-  readonly worldId?: string;
   /** 暗号化に用いる受信側公開鍵設定（平文受付時または無効時は `null`） */
   readonly recipientKey: TelemetryPublicKeyConfig | null;
 }
