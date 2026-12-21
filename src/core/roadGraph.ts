@@ -17,6 +17,7 @@ import type {
   RoadEdge,
   RoadGraph,
   RoadNode,
+  RoadStructure,
   TravelMode,
   WorldCoordinateTransform,
   WorldPoint,
@@ -80,6 +81,9 @@ interface RawPolyline {
   supportCount?: number;
   routeId?: string;
   routeColor?: string;
+  structure?: RoadStructure;
+  isTunnel: boolean;
+  isTunnelOutput?: boolean;
 }
 
 interface SplitCandidate {
@@ -159,14 +163,25 @@ export function buildRoadGraphFromGeoJson(
     }
   };
 
-  const endpointNodeIds = polylines.map((poly) => ({
-    start: getOrCreateNode(poly.points[0]!, poly.layerId).id,
-    end: getOrCreateNode(poly.points[poly.points.length - 1]!, poly.layerId).id,
-  }));
+  const tunnelNodeIds = new Set<string>();
+  const nonTunnelNodeIds = new Set<string>();
+  const endpointNodeIds = polylines.map((poly) => {
+    const start = getOrCreateNode(poly.points[0]!, poly.layerId).id;
+    const end = getOrCreateNode(
+      poly.points[poly.points.length - 1]!,
+      poly.layerId,
+    ).id;
+    const bucket = poly.isTunnel ? tunnelNodeIds : nonTunnelNodeIds;
+    bucket.add(start);
+    bucket.add(end);
+    return { start, end };
+  });
 
   collectTJunctionSplits(
     polylines,
     nodes,
+    tunnelNodeIds,
+    nonTunnelNodeIds,
     snapToleranceM,
     gradeSeparationM,
     addSplit,
@@ -262,6 +277,8 @@ export function projectPointToSegment2D(
 function collectTJunctionSplits(
   polylines: readonly RawPolyline[],
   nodes: readonly MutableNode[],
+  tunnelNodeIds: ReadonlySet<string>,
+  nonTunnelNodeIds: ReadonlySet<string>,
   snapToleranceM: number,
   gradeSeparationM: number,
   addSplit: (
@@ -273,10 +290,13 @@ function collectTJunctionSplits(
 ): void {
   for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
     const poly = polylines[pIdx]!;
+    const allowedNodeIds = poly.isTunnel ? tunnelNodeIds : nonTunnelNodeIds;
     for (let s = 0; s < poly.points.length - 1; s += 1) {
       const a = poly.points[s]!;
       const b = poly.points[s + 1]!;
       for (const node of nodes) {
+        // トンネルと非トンネル間の途中 T 字スナップを防止（共有坑口端点のみ許可）
+        if (!allowedNodeIds.has(node.id)) continue;
         const proj = projectPointToSegment2D(node, a, b);
         if (proj.t <= ROUTING_EPSILON || proj.t >= 1 - ROUTING_EPSILON) {
           continue;
@@ -308,6 +328,8 @@ function collectCrossingSplits(
     const polyA = polylines[i]!;
     for (let j = i + 1; j < polylines.length; j += 1) {
       const polyB = polylines[j]!;
+      // トンネルと非トンネルの途中交差分割を防止（共有坑口端点は事前統合済み）
+      if (polyA.isTunnel !== polyB.isTunnel) continue;
       for (let sa = 0; sa < polyA.points.length - 1; sa += 1) {
         const a1 = polyA.points[sa]!;
         const a2 = polyA.points[sa + 1]!;
@@ -460,6 +482,10 @@ function extractPolylines(
           : typeof properties.color === "string" && properties.color.length > 0
             ? properties.color
             : undefined;
+      const structureInfo = parseRoadStructure(
+        properties.structure,
+        properties.isTunnel,
+      );
       const lineLists =
         geometry.type === "LineString"
           ? [geometry.coordinates]
@@ -473,6 +499,13 @@ function extractPolylines(
             layerId: input.layerId,
             points: pts,
             oneWay,
+            isTunnel: structureInfo.isTunnel,
+            ...(structureInfo.structure
+              ? { structure: structureInfo.structure }
+              : {}),
+            ...(structureInfo.isTunnelOutput !== undefined
+              ? { isTunnelOutput: structureInfo.isTunnelOutput }
+              : {}),
             ...(widthM !== undefined ? { widthM } : {}),
             ...(name ? { name } : {}),
             ...(roadClass ? { roadClass } : {}),
@@ -531,7 +564,41 @@ function pushEdgeIfValid(
       : {}),
     ...(poly.routeId ? { routeId: poly.routeId } : {}),
     ...(poly.routeColor ? { routeColor: poly.routeColor } : {}),
+    ...(poly.structure ? { structure: poly.structure } : {}),
+    ...(poly.isTunnelOutput !== undefined
+      ? { isTunnel: poly.isTunnelOutput }
+      : {}),
   });
+}
+
+function parseRoadStructure(
+  rawStructure: unknown,
+  rawIsTunnel: unknown,
+): { structure?: RoadStructure; isTunnel: boolean; isTunnelOutput?: boolean } {
+  const parsed: RoadStructure | undefined =
+    rawStructure === "surface" ||
+    rawStructure === "bridge" ||
+    rawStructure === "tunnel"
+      ? rawStructure
+      : undefined;
+  if (parsed === "tunnel") {
+    return { structure: "tunnel", isTunnel: true, isTunnelOutput: true };
+  }
+  if (rawIsTunnel === true) {
+    return {
+      structure: parsed ?? "tunnel",
+      isTunnel: true,
+      isTunnelOutput: true,
+    };
+  }
+  if (rawIsTunnel === false) {
+    return {
+      ...(parsed ? { structure: parsed } : {}),
+      isTunnel: false,
+      isTunnelOutput: false,
+    };
+  }
+  return { ...(parsed ? { structure: parsed } : {}), isTunnel: false };
 }
 
 function parseRoadClass(

@@ -424,18 +424,22 @@ function validateRoadGraph(raw) {
   }
   return { schemaVersion: 1, nodes, edges };
 }
+function parseNonEmptyString(raw) {
+  return typeof raw === "string" && raw.length > 0 ? raw : undefined;
+}
+function parseFiniteMin(raw, min, inclusive) {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return;
+  return (inclusive ? raw >= min : raw > min) ? raw : undefined;
+}
+function parseRoadStructure(raw) {
+  return raw === "surface" || raw === "bridge" || raw === "tunnel"
+    ? raw
+    : undefined;
+}
 function sanitizeRoadEdge(item) {
   const oneWay = typeof item.oneWay === "boolean" ? item.oneWay : undefined;
-  const widthM =
-    typeof item.widthM === "number" &&
-    Number.isFinite(item.widthM) &&
-    item.widthM >= 0
-      ? item.widthM
-      : undefined;
-  const name =
-    typeof item.name === "string" && item.name.length > 0
-      ? item.name
-      : undefined;
+  const widthM = parseFiniteMin(item.widthM, 0, true);
+  const name = parseNonEmptyString(item.name);
   const roadClass =
     item.roadClass === "arterial" ||
     item.roadClass === "street" ||
@@ -448,26 +452,13 @@ function sanitizeRoadEdge(item) {
         (m) => m === "driving" || m === "transit" || m === "walking",
       )
     : undefined;
-  const speedLimitKmh =
-    typeof item.speedLimitKmh === "number" &&
-    Number.isFinite(item.speedLimitKmh) &&
-    item.speedLimitKmh > 0
-      ? item.speedLimitKmh
-      : undefined;
-  const supportCount =
-    typeof item.supportCount === "number" &&
-    Number.isFinite(item.supportCount) &&
-    item.supportCount >= 0
-      ? item.supportCount
-      : undefined;
-  const routeId =
-    typeof item.routeId === "string" && item.routeId.length > 0
-      ? item.routeId
-      : undefined;
-  const routeColor =
-    typeof item.routeColor === "string" && item.routeColor.length > 0
-      ? item.routeColor
-      : undefined;
+  const speedLimitKmh = parseFiniteMin(item.speedLimitKmh, 0, false);
+  const supportCount = parseFiniteMin(item.supportCount, 0, true);
+  const routeId = parseNonEmptyString(item.routeId);
+  const routeColor = parseNonEmptyString(item.routeColor);
+  const structure = parseRoadStructure(item.structure);
+  const isTunnel =
+    typeof item.isTunnel === "boolean" ? item.isTunnel : undefined;
   const points = parseEdgePoints(item.points);
   return {
     id: item.id,
@@ -485,6 +476,8 @@ function sanitizeRoadEdge(item) {
     ...(supportCount !== undefined ? { supportCount } : {}),
     ...(routeId ? { routeId } : {}),
     ...(routeColor ? { routeColor } : {}),
+    ...(structure ? { structure } : {}),
+    ...(isTunnel !== undefined ? { isTunnel } : {}),
   };
 }
 function parseEdgePoints(raw) {

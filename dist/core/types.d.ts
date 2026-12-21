@@ -161,6 +161,10 @@ export interface MapFeatureProperties {
   readonly oneWay?: boolean;
   /** 幅員（メートル、道路構築用） */
   readonly widthM?: number;
+  /** 道路区間の構造種別（地上・橋梁・トンネル、省略時は `"surface"` 相当） */
+  readonly structure?: RoadStructure;
+  /** トンネル区間フラグ（`true` のときは立体分離・地下破線描画の対象） */
+  readonly isTunnel?: boolean;
   /** 拡張属性 */
   readonly [key: string]: unknown;
 }
@@ -346,6 +350,8 @@ export interface MapFeatureHit {
   /** ヒットしたジオメトリ種別 */
   readonly geometryType: MapGeometry["type"];
 }
+/** 道路区間の構造種別（地上・橋梁・トンネル） */
+export type RoadStructure = "surface" | "bridge" | "tunnel";
 /** 道路ネットワークのノード（交差点・端点・中間接続点） */
 export interface RoadNode {
   /** ノード一意 ID */
@@ -391,6 +397,10 @@ export interface RoadEdge {
   readonly routeId?: string;
   /** 所属路線の表示色（CSS 色文字列、省略可） */
   readonly routeColor?: string;
+  /** 道路区間の構造種別（省略時は `"surface"` 相当扱い） */
+  readonly structure?: RoadStructure;
+  /** トンネル区間か（`structure === "tunnel"` と整合、省略時は `false` 扱い） */
+  readonly isTunnel?: boolean;
 }
 /** 経路探索用道路グラフ */
 export interface RoadGraph {
