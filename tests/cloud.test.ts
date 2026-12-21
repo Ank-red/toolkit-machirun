@@ -499,8 +499,10 @@ describe("cloud: カタログ検証・経路端点抽出・バンドル取得", 
     ).toBe("n1");
   });
 
-  test("fetchCloudMapBundle が平面 GeoJSON 正規化と道路グラフ失敗時自動構築を行う", async () => {
+  test("fetchCloudMapBundle が平面 GeoJSON 正規化・?v= 自動付与・bustCache 回避を行う", async () => {
+    const requestedUrls: string[] = [];
     const requestedCacheModes: Array<RequestCache | undefined> = [];
+    const requestedHeaders: Array<HeadersInit | undefined> = [];
     const responses = new Map<string, { status: number; body: unknown }>([
       [
         "https://maps.example.test/catalog.json",
@@ -528,6 +530,7 @@ describe("cloud: カタログ検証・経路端点抽出・バンドル取得", 
           body: {
             schemaVersion: 2,
             generatedAt: "2026-01-01T00:00:00Z",
+            dataVersion: "2026.12.22-r1",
             roadGraphUrl: "./missing-graph.json",
             layers: [
               {
@@ -540,7 +543,7 @@ describe("cloud: カタログ検証・経路端点抽出・バンドル取得", 
                 id: "stops",
                 name: "停留所",
                 category: "bus-stop",
-                url: "./stops.geojson",
+                url: "./stops.geojson?lang=ja",
               },
             ],
           },
@@ -594,9 +597,13 @@ describe("cloud: カタログ検証・経路端点抽出・バンドル取得", 
       input: string | URL | Request,
       init?: RequestInit,
     ) => {
-      requestedCacheModes.push(init?.cache);
       const url = typeof input === "string" ? input : input.toString();
-      const entry = responses.get(url);
+      requestedUrls.push(url);
+      requestedCacheModes.push(init?.cache);
+      requestedHeaders.push(init?.headers);
+      const parsedUrl = new URL(url);
+      const baseKey = `${parsedUrl.origin}${parsedUrl.pathname}`;
+      const entry = responses.get(baseKey);
       if (!entry) return new Response("not found", { status: 404 });
       return new Response(JSON.stringify(entry.body), {
         status: entry.status,
@@ -611,6 +618,20 @@ describe("cloud: カタログ検証・経路端点抽出・バンドル取得", 
     });
 
     expect(requestedCacheModes.every((mode) => mode !== "no-store")).toBe(true);
+    expect(requestedHeaders.every((h) => h === undefined)).toBe(true);
+    expect(requestedUrls[0]).toBe("https://maps.example.test/catalog.json");
+    expect(requestedUrls[1]).toBe(
+      "https://maps.example.test/sample-city/manifest.json",
+    );
+    expect(requestedUrls.find((u) => u.includes("/roads.geojson"))).toBe(
+      "https://maps.example.test/sample-city/roads.geojson?v=2026.12.22-r1",
+    );
+    expect(requestedUrls.find((u) => u.includes("/stops.geojson"))).toBe(
+      "https://maps.example.test/sample-city/stops.geojson?lang=ja&v=2026.12.22-r1",
+    );
+    expect(requestedUrls.find((u) => u.includes("/missing-graph.json"))).toBe(
+      "https://maps.example.test/sample-city/missing-graph.json?v=2026.12.22-r1",
+    );
     expect(bundle.world?.id).toBe("sample-city");
     expect(bundle.zoom).toBe(15);
     expect(isPlanarWorldGeoJson(bundle.layers[0]!.collection)).toBe(false);
@@ -618,6 +639,25 @@ describe("cloud: カタログ検証・経路端点抽出・バンドル取得", 
     expect(bundle.roadGraph.edges[0]?.lengthM).toBeCloseTo(100, 3);
     expect(bundle.routeEndpoints.length).toBe(1);
     expect(bundle.routeEndpoints[0]?.label).toBe("西口停留所");
+
+    // bustCache: true 時は全 fetch に no-store と _cb= が付き、カスタムヘッダーなし
+    requestedUrls.length = 0;
+    requestedCacheModes.length = 0;
+    requestedHeaders.length = 0;
+    await fetchCloudMapBundle({
+      catalogUrl: "https://maps.example.test/catalog.json",
+      defaultCoordinateTransform: SAMPLE_TRANSFORM,
+      bustCache: true,
+      fetchFn: mockFetch,
+    });
+
+    expect(requestedUrls.length).toBe(5);
+    expect(requestedCacheModes.every((mode) => mode === "no-store")).toBe(true);
+    expect(requestedHeaders.every((h) => h === undefined)).toBe(true);
+    expect(requestedUrls.every((u) => /[?&]_cb=\d+/.test(u))).toBe(true);
+    expect(requestedUrls.find((u) => u.includes("/stops.geojson"))).toContain(
+      "?lang=ja&v=2026.12.22-r1&_cb=",
+    );
   });
 });
 
@@ -772,6 +812,7 @@ describe("cloud: CloudTelemetrySender オプトイン・URL 注入・E2EE／平�
       source: "simulator",
     });
     expect(await sender.flush()).toBe(false);
+    expect(sender.bufferedCount).toBe(1);
     expect(posted).toBe(0);
     sender.dispose();
   });

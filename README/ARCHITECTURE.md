@@ -5,7 +5,7 @@
 ## 1. 戦区サマリー & レイヤー別モジュール一覧
 
 - 解析対象モジュール数: **29**
-- 総行数: **11,471** 行
+- 総行数: **11,769** 行
 - 800 行超ファイル数: **0**
 - doc 未記載の公開要素数: **0**
 
@@ -14,8 +14,8 @@
 | `scripts`        | `scripts/buildExports.ts`         |  592 | node_modules/@ankred/toolkit-machirun 配下が Vite 6/7/8 (Rolldown)・Astro・                     |
 | `src`            | `src/app.d.ts`                    |    3 | —                                                                                               |
 | `src/core`       | `src/core/assetUrl.ts`            |  177 | 地図アセット・マニフェスト相対 URL の安全検証・解決モジュール（./layers.ts から再エクスポート） |
-| `src/core`       | `src/core/cloud.ts`               |  753 | クラウド地図カタログ・バンドル取得モジュール                                                    |
-| `src/core`       | `src/core/cloudTelemetry.ts`      |  311 | オプトイン式クラウドテレメトリ送信アダプタ（./cloud.ts から再エクスポート）                     |
+| `src/core`       | `src/core/cloud.ts`               |  793 | クラウド地図カタログ・バンドル取得モジュール                                                    |
+| `src/core`       | `src/core/cloudTelemetry.ts`      |  374 | オプトイン式クラウドテレメトリ送信アダプタ（./cloud.ts から再エクスポート）                     |
 | `src/core`       | `src/core/geo.ts`                 |  789 | 座標変換・Web Mercator タイル算出・地物当たり判定モジュール                                     |
 | `src/core`       | `src/core/layers.ts`              |  711 | 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール                                 |
 | `src/core`       | `src/core/mapCanvasBackground.ts` |  312 | 地図背景（グリッド／画像／XYZ タイル）およびスケールバー描画モジュール                          |
@@ -29,12 +29,12 @@
 | `src/core`       | `src/core/routing.ts`             |  646 | 道路グラフスナップ・マルチモーダル時間最適 A* 経路探索モジュール                                |
 | `src/core`       | `src/core/search.ts`              |  416 | 地図地物の横断検索・建物ポリゴンからの非表示 POI 逆引きモジュール                               |
 | `src/core`       | `src/core/stopMatching.ts`        |  553 | 停留所名正規化・複数標柱照合モジュール                                                          |
-| `src/core`       | `src/core/telemetry.ts`           |  577 | オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール                                   |
+| `src/core`       | `src/core/telemetry.ts`           |  771 | オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール                                   |
 | `src/core`       | `src/core/transitGraphData.ts`    |  470 | 公共交通（transit）データ抽出・路線停留所紐付け・案内生成ヘルパー                               |
 | `src/core`       | `src/core/transitRouting.ts`      |  459 | 公共交通（transit）動的マルチモーダル経路探索モジュール（routing.ts 内部用）                    |
 | `src/core`       | `src/core/types.ts`               |  762 | 特定ワールド・アプリ固有の名称を持たない汎用地図・経路探索・位置追跡・                          |
 | `src/core`       | `src/core/vrMiniMap.ts`           |  742 | VR ミニマップ用自動ズームビューポート算出・オフスクリーン描画モジュール                         |
-| `src`            | `src/index.ts`                    |  191 | Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・                           |
+| `src`            | `src/index.ts`                    |  192 | Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・                           |
 | `src`            | `src/main.ts`                     |    9 | —                                                                                               |
 | `src/routing`    | `src/routing/index.ts`            |   43 | 道路グラフ自動構築・スナップ・マルチモーダル時間最適 A* 経路探索・                              |
 | `src`            | `src/svelte.ts`                   |  160 | BeerCSS v5 + Svelte 5 ベースの地図・パネル・詳細シートコンポーネントと                          |
@@ -195,6 +195,7 @@ flowchart LR
 | `interface`           | `GeneratedTelemetryKeyPair`          | `src/core/telemetry.ts`           | generateTelemetryKeyPair の返り値                                                        |
 | `interface`           | `EncryptTelemetryOptions`            | `src/core/telemetry.ts`           | encryptTelemetryBatch のオプション                                                       |
 | `interface`           | `TelemetryCollectorOptions`          | `src/core/telemetry.ts`           | TelemetryCollector の設定オプション                                                      |
+| `interface`           | `PendingTelemetryBatch`              | `src/core/telemetry.ts`           | peekPendingBatches() が返す未送信バケットと消費件数の組                                  |
 | `interface`           | `TransitStop`                        | `src/core/transitGraphData.ts`    | 抽出済み停留所データ                                                                     |
 | `interface`           | `TransitLine`                        | `src/core/transitGraphData.ts`    | 抽出済み路線データ                                                                       |
 | `interface`           | `AttachedStop`                       | `src/core/transitGraphData.ts`    | 路線へ紐付けられた停留所                                                                 |

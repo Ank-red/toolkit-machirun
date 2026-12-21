@@ -749,8 +749,8 @@ describe("routing/cloud: マルチモーダル経路探索・仮想分割・正�
       ],
     ]);
     const mockFetch = (async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
-      const body = responses.get(url);
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      const body = responses.get(`${url.origin}${url.pathname}`);
       if (!body) return new Response("not found", { status: 404 });
       return new Response(JSON.stringify(body), {
         status: 200,
@@ -892,8 +892,8 @@ describe("routing/cloud: マルチモーダル経路探索・仮想分割・正�
     ]);
 
     const mockFetch = (async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
-      const body = responses.get(url);
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      const body = responses.get(`${url.origin}${url.pathname}`);
       if (!body) return new Response("not found", { status: 404 });
       return new Response(JSON.stringify(body), {
         status: 200,
