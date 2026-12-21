@@ -426,21 +426,19 @@ export class TelemetryCollector {
   }
 
   /**
-   * バッファ内のサンプルを暗号化封筒化して出力する
+   * バッファ内の未送信バッチを取り出して内部バッファを空にする
    *
-   * 未同意・バッファ空・公開鍵未設定の場合は完全 No-Op として `null` を返す。
+   * 未同意・バッファ空の場合は完全 No-Op として `null` を返す。
    */
-  async flush(): Promise<EncryptedTelemetryEnvelope | null> {
+  drainPayload(): TelemetryBatchPayload | null {
     if (
       !this.#optedIn ||
       this.#buffer.length === 0 ||
-      !this.#recipientKey ||
       this.#sessionId === null ||
       this.#bucketStartMs === null
     ) {
       return null;
     }
-
     const payload: TelemetryBatchPayload = {
       schemaVersion: 1,
       sessionId: this.#sessionId,
@@ -448,10 +446,24 @@ export class TelemetryCollector {
       bucketDurationMs: this.#bucketDurationMs,
       samples: [...this.#buffer],
     };
-
-    // 二重送信を防ぐため暗号化前にスナップショットを確定してバッファを空にする
     this.#buffer = [];
     this.#bucketStartMs = null;
+    return payload;
+  }
+
+  /**
+   * バッファ内のサンプルを暗号化封筒化して出力する
+   *
+   * 未同意・バッファ空・公開鍵未設定の場合は完全 No-Op として `null` を返す。
+   */
+  async flush(): Promise<EncryptedTelemetryEnvelope | null> {
+    if (!this.#optedIn || !this.#recipientKey) {
+      return null;
+    }
+    const payload = this.drainPayload();
+    if (!payload) {
+      return null;
+    }
 
     const envelope = await encryptTelemetryBatch(payload, this.#recipientKey, {
       bucketDurationMs: this.#bucketDurationMs,

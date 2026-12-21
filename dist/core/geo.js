@@ -2,6 +2,17 @@ export const MAX_MERCATOR_LAT = 85.0511287798066;
 export const DEFAULT_TILE_SIZE = 256;
 export const DEFAULT_MAX_XYZ_TILES = 64;
 export const DEFAULT_HIT_THRESHOLD_PX = 12;
+export const DEFAULT_WORLD_COORDINATE_TRANSFORM = Object.freeze({
+  originX: 0,
+  originZ: 0,
+  originY: 0,
+  originLon: 0,
+  originLat: 0,
+  metersPerDegreeLon: 111319.49,
+  metersPerDegreeLat: 110574.27,
+  rotationDeg: 0,
+  invertZ: false,
+});
 const MIN_ZOOM = 0;
 const MAX_ZOOM = 22;
 const DEG_TO_RAD = Math.PI / 180;
@@ -231,6 +242,41 @@ export function hitTestMapFeatures(screen, layers, viewport, options = {}) {
   }
   return bestPoint ?? bestLine ?? bestPolygon;
 }
+export function isPlanarWorldGeoJson(collection) {
+  let foundPlanar = false;
+  for (const feature of collection.features) {
+    visitGeometryPositions(feature.geometry, (pos) => {
+      if (foundPlanar) return;
+      if (
+        Number.isFinite(pos[0]) &&
+        Number.isFinite(pos[1]) &&
+        (Math.abs(pos[0]) > 180 || Math.abs(pos[1]) > 90)
+      ) {
+        foundPlanar = true;
+      }
+    });
+    if (foundPlanar) return true;
+  }
+  return false;
+}
+export function convertWorldGeoJsonToCrs84(
+  collection,
+  transform = DEFAULT_WORLD_COORDINATE_TRANSFORM,
+) {
+  const convertPos = (pos) => {
+    const geo = worldToGeo({ x: pos[0], y: pos[2] ?? 0, z: pos[1] }, transform);
+    return pos.length >= 3
+      ? [geo.lon, geo.lat, geo.alt ?? 0]
+      : [geo.lon, geo.lat];
+  };
+  return {
+    type: "FeatureCollection",
+    features: collection.features.map((feature) => ({
+      ...feature,
+      geometry: convertGeometryPositions(feature.geometry, convertPos),
+    })),
+  };
+}
 function assertValidTransform(transform) {
   if (
     !Number.isFinite(transform.originX) ||
@@ -305,6 +351,27 @@ function visitGeometryPositions(geometry, visit) {
         for (const pos of ring) visit(pos);
       }
       break;
+  }
+}
+function convertGeometryPositions(geometry, convert) {
+  switch (geometry.type) {
+    case "Point":
+      return { type: "Point", coordinates: convert(geometry.coordinates) };
+    case "LineString":
+      return {
+        type: "LineString",
+        coordinates: geometry.coordinates.map(convert),
+      };
+    case "MultiLineString":
+      return {
+        type: "MultiLineString",
+        coordinates: geometry.coordinates.map((line) => line.map(convert)),
+      };
+    case "Polygon":
+      return {
+        type: "Polygon",
+        coordinates: geometry.coordinates.map((ring) => ring.map(convert)),
+      };
   }
 }
 function hitTestSingleFeature(screen, layerId, feature, viewport, thresholdPx) {

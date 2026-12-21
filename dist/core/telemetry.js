@@ -269,11 +269,10 @@ export class TelemetryCollector {
     this.#lastRecorded = { x: sample.x, y: sample.y, z: sample.z };
     return true;
   }
-  async flush() {
+  drainPayload() {
     if (
       !this.#optedIn ||
       this.#buffer.length === 0 ||
-      !this.#recipientKey ||
       this.#sessionId === null ||
       this.#bucketStartMs === null
     ) {
@@ -288,6 +287,16 @@ export class TelemetryCollector {
     };
     this.#buffer = [];
     this.#bucketStartMs = null;
+    return payload;
+  }
+  async flush() {
+    if (!this.#optedIn || !this.#recipientKey) {
+      return null;
+    }
+    const payload = this.drainPayload();
+    if (!payload) {
+      return null;
+    }
     const envelope = await encryptTelemetryBatch(payload, this.#recipientKey, {
       bucketDurationMs: this.#bucketDurationMs,
     });

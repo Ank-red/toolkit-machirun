@@ -1,7 +1,11 @@
+import {
+  assertSafeMapAssetUrl,
+  resolveManifestAssetUrl,
+  validateMapAssetUrl,
+} from "./assetUrl.js";
+
+export { resolveManifestAssetUrl, validateMapAssetUrl };
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const SAFE_DATA_IMAGE_PATTERN =
-  /^data:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp);base64,[A-Za-z0-9+/=]+$/i;
-const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/;
 export const DEFAULT_MAX_FEATURES = 50000;
 export const MAP_CATEGORY_SPECS = {
   "bus-route": {
@@ -85,40 +89,6 @@ export const MAP_CATEGORY_SPECS = {
     defaultVisible: true,
   },
 };
-export function validateMapAssetUrl(rawUrl) {
-  if (typeof rawUrl !== "string") return null;
-  const trimmed = rawUrl.trim();
-  if (trimmed.length === 0 || CONTROL_CHAR_PATTERN.test(trimmed)) {
-    return null;
-  }
-  if (trimmed.startsWith("//")) {
-    return null;
-  }
-  if (trimmed.startsWith("/")) {
-    if (trimmed.includes("\\")) return null;
-    return trimmed;
-  }
-  if (trimmed.toLowerCase().startsWith("data:")) {
-    return SAFE_DATA_IMAGE_PATTERN.test(trimmed) ? trimmed : null;
-  }
-  if (trimmed.toLowerCase().startsWith("blob:")) {
-    try {
-      const parsed = new URL(trimmed);
-      return parsed.protocol === "blob:" ? trimmed : null;
-    } catch {
-      return null;
-    }
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:") {
-      return trimmed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 export function isMapLayerCategory(value) {
   return typeof value === "string" && Object.hasOwn(MAP_CATEGORY_SPECS, value);
 }
@@ -171,7 +141,7 @@ export function normalizeMapManifest(raw, options = {}) {
     throw new Error("マニフェストに layers 配列が存在しません。");
   }
   if (parsed.schemaVersion === 2) {
-    return normalizeManifestV2(parsed);
+    return normalizeManifestV2(parsed, options.manifestUrl);
   }
   return normalizeManifestV1(parsed, options);
 }
@@ -327,9 +297,11 @@ function parsePosition(raw, enforceLonLatBounds) {
   }
   return [lon, lat];
 }
-function normalizeManifestV2(raw) {
+function normalizeManifestV2(raw, manifestUrl) {
   const layersRaw = raw.layers;
-  const layers = layersRaw.map((entry, idx) => parseLayerEntry(entry, idx));
+  const layers = layersRaw.map((entry, idx) =>
+    parseLayerEntry(entry, idx, manifestUrl),
+  );
   const generatedAt =
     typeof raw.generatedAt === "string" && raw.generatedAt.length > 0
       ? raw.generatedAt
@@ -347,7 +319,13 @@ function normalizeManifestV2(raw) {
     ...(isValidGeoBounds(raw.bounds) ? { bounds: raw.bounds } : {}),
     ...(Array.isArray(raw.tiles) ? { tiles: parseTileEntries(raw.tiles) } : {}),
     ...(typeof raw.roadGraphUrl === "string"
-      ? { roadGraphUrl: assertSafeUrl(raw.roadGraphUrl, "roadGraphUrl") }
+      ? {
+          roadGraphUrl: assertSafeMapAssetUrl(
+            raw.roadGraphUrl,
+            "roadGraphUrl",
+            manifestUrl,
+          ),
+        }
       : {}),
   };
   return result;
@@ -371,9 +349,16 @@ function normalizeManifestV1(raw, options) {
         ? meta.category
         : "custom";
     const spec = MAP_CATEGORY_SPECS[category];
-    const fallbackUrl = `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(legacy.id)}.geojson`;
+    const fallbackUrl =
+      options.legacyBaseUrl === undefined && options.manifestUrl
+        ? `./${encodeURIComponent(legacy.id)}.geojson`
+        : `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(legacy.id)}.geojson`;
     const candidateUrl = legacy.url ?? legacy.file ?? meta?.url ?? fallbackUrl;
-    const url = assertSafeUrl(candidateUrl, `layers[${idx}].url`);
+    const url = assertSafeMapAssetUrl(
+      candidateUrl,
+      `layers[${idx}].url`,
+      options.manifestUrl,
+    );
     return {
       id: legacy.id,
       name: legacy.name ?? meta?.name ?? legacy.id,
@@ -398,7 +383,7 @@ function normalizeManifestV1(raw, options) {
     layers,
   };
 }
-function parseLayerEntry(raw, idx) {
+function parseLayerEntry(raw, idx, manifestUrl) {
   if (!isPlainRecord(raw)) {
     throw new Error(`layers[${idx}] がオブジェクトではありません。`);
   }
@@ -411,7 +396,7 @@ function parseLayerEntry(raw, idx) {
   if (typeof raw.url !== "string") {
     throw new Error(`layers[${idx}].url が不正です。`);
   }
-  const url = assertSafeUrl(raw.url, `layers[${idx}].url`);
+  const url = assertSafeMapAssetUrl(raw.url, `layers[${idx}].url`, manifestUrl);
   const category = isMapLayerCategory(raw.category) ? raw.category : "custom";
   const spec = MAP_CATEGORY_SPECS[category];
   return {
@@ -451,10 +436,11 @@ function parseTileEntries(rawTiles) {
     ) {
       throw new Error(`tiles[${idx}] の必須フィールドが不足しています。`);
     }
-    const safeTemplate = assertSafeUrl(
+    const safeTemplate = assertSafeMapAssetUrl(
       item.tileUrlTemplate
         .replaceAll("{z}", "0")
         .replaceAll("{x}", "0")
+        .replaceAll("{-y}", "0")
         .replaceAll("{y}", "0"),
       `tiles[${idx}].tileUrlTemplate`,
     );
@@ -470,15 +456,6 @@ function parseTileEntries(rawTiles) {
         : {}),
     };
   });
-}
-function assertSafeUrl(rawUrl, label) {
-  const safe = validateMapAssetUrl(rawUrl);
-  if (!safe) {
-    throw new Error(
-      `${label} に許可されない URL スキームまたは不正な値があります。`,
-    );
-  }
-  return safe;
 }
 function isValidGeoBounds(raw) {
   if (!isPlainRecord(raw)) return false;

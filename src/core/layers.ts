@@ -5,6 +5,14 @@
  * v1 / v2 マニフェストを統一された `MapManifestV2` へ正規化する。
  */
 
+// ─── ① 外部・標準モジュール import ───────────────────────────
+
+import {
+  assertSafeMapAssetUrl,
+  resolveManifestAssetUrl,
+  validateMapAssetUrl,
+} from "./assetUrl.ts";
+
 // ─── ② 型インポート ─────────────────────────────────────────
 
 import type {
@@ -25,15 +33,10 @@ import type {
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
+export { resolveManifestAssetUrl, validateMapAssetUrl };
+
 /** プロトタイプ汚染防止のために拒否する危険なオブジェクトキー */
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-/** `data:image/` で許可する安全な非スクリプト系ラスター画像 MIME */
-const SAFE_DATA_IMAGE_PATTERN =
-  /^data:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp);base64,[A-Za-z0-9+/=]+$/i;
-
-/** 制御文字検出パターン */
-const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/;
 
 /** 既定の安全上限地物数 */
 export const DEFAULT_MAX_FEATURES = 50_000;
@@ -141,62 +144,11 @@ export interface NormalizeManifestOptions {
   ) => Partial<MapLayerManifestEntry> | undefined;
   /** URL が欠落したレガシーレイヤーに適用するベースディレクトリ（例: `"/data/"`） */
   readonly legacyBaseUrl?: string;
+  /** 相対パス解決の基準となるマニフェスト URL（`https:` 絶対 URL または `/` 始まり） */
+  readonly manifestUrl?: string;
 }
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
-
-/**
- * 地図アセット・タイル・GeoJSON の URL を安全検証する
- *
- * 許可スキーム:
- * - `https:`（完全 URL）
- * - 同一オリジン相対パス（先頭 `/`、ただしプロトコル相対 `//` は拒否）
- * - `blob:`
- * - `data:image/`（非 SVG ラスター画像の Base64 のみ）
- *
- * @param rawUrl 検証対象の URL 文字列
- * @returns 正規化済み安全 URL（不許可・不正な場合は `null`）
- */
-export function validateMapAssetUrl(rawUrl: string): string | null {
-  if (typeof rawUrl !== "string") return null;
-  const trimmed = rawUrl.trim();
-  if (trimmed.length === 0 || CONTROL_CHAR_PATTERN.test(trimmed)) {
-    return null;
-  }
-
-  // プロトコル相対 URL (`//evil.example`) は同一オリジン外への誘導になり得るため拒否
-  if (trimmed.startsWith("//")) {
-    return null;
-  }
-
-  if (trimmed.startsWith("/")) {
-    if (trimmed.includes("\\")) return null;
-    return trimmed;
-  }
-
-  if (trimmed.toLowerCase().startsWith("data:")) {
-    return SAFE_DATA_IMAGE_PATTERN.test(trimmed) ? trimmed : null;
-  }
-
-  if (trimmed.toLowerCase().startsWith("blob:")) {
-    try {
-      const parsed = new URL(trimmed);
-      return parsed.protocol === "blob:" ? trimmed : null;
-    } catch {
-      return null;
-    }
-  }
-
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:") {
-      return trimmed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * 指定文字列が有効な `MapLayerCategory` か判定する
@@ -286,7 +238,7 @@ export function normalizeMapManifest(
   }
 
   if (parsed.schemaVersion === 2) {
-    return normalizeManifestV2(parsed);
+    return normalizeManifestV2(parsed, options.manifestUrl);
   }
 
   return normalizeManifestV1(parsed, options);
@@ -477,9 +429,14 @@ function parsePosition(
   return [lon, lat];
 }
 
-function normalizeManifestV2(raw: Record<string, unknown>): MapManifestV2 {
+function normalizeManifestV2(
+  raw: Record<string, unknown>,
+  manifestUrl?: string,
+): MapManifestV2 {
   const layersRaw = raw.layers as unknown[];
-  const layers = layersRaw.map((entry, idx) => parseLayerEntry(entry, idx));
+  const layers = layersRaw.map((entry, idx) =>
+    parseLayerEntry(entry, idx, manifestUrl),
+  );
   const generatedAt =
     typeof raw.generatedAt === "string" && raw.generatedAt.length > 0
       ? raw.generatedAt
@@ -498,7 +455,13 @@ function normalizeManifestV2(raw: Record<string, unknown>): MapManifestV2 {
     ...(isValidGeoBounds(raw.bounds) ? { bounds: raw.bounds } : {}),
     ...(Array.isArray(raw.tiles) ? { tiles: parseTileEntries(raw.tiles) } : {}),
     ...(typeof raw.roadGraphUrl === "string"
-      ? { roadGraphUrl: assertSafeUrl(raw.roadGraphUrl, "roadGraphUrl") }
+      ? {
+          roadGraphUrl: assertSafeMapAssetUrl(
+            raw.roadGraphUrl,
+            "roadGraphUrl",
+            manifestUrl,
+          ),
+        }
       : {}),
   };
   return result;
@@ -527,9 +490,16 @@ function normalizeManifestV1(
         ? meta.category
         : "custom";
     const spec = MAP_CATEGORY_SPECS[category];
-    const fallbackUrl = `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(legacy.id)}.geojson`;
+    const fallbackUrl =
+      options.legacyBaseUrl === undefined && options.manifestUrl
+        ? `./${encodeURIComponent(legacy.id)}.geojson`
+        : `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(legacy.id)}.geojson`;
     const candidateUrl = legacy.url ?? legacy.file ?? meta?.url ?? fallbackUrl;
-    const url = assertSafeUrl(candidateUrl, `layers[${idx}].url`);
+    const url = assertSafeMapAssetUrl(
+      candidateUrl,
+      `layers[${idx}].url`,
+      options.manifestUrl,
+    );
 
     return {
       id: legacy.id,
@@ -557,7 +527,11 @@ function normalizeManifestV1(
   };
 }
 
-function parseLayerEntry(raw: unknown, idx: number): MapLayerManifestEntry {
+function parseLayerEntry(
+  raw: unknown,
+  idx: number,
+  manifestUrl?: string,
+): MapLayerManifestEntry {
   if (!isPlainRecord(raw)) {
     throw new Error(`layers[${idx}] がオブジェクトではありません。`);
   }
@@ -570,7 +544,7 @@ function parseLayerEntry(raw: unknown, idx: number): MapLayerManifestEntry {
   if (typeof raw.url !== "string") {
     throw new Error(`layers[${idx}].url が不正です。`);
   }
-  const url = assertSafeUrl(raw.url, `layers[${idx}].url`);
+  const url = assertSafeMapAssetUrl(raw.url, `layers[${idx}].url`, manifestUrl);
   const category = isMapLayerCategory(raw.category) ? raw.category : "custom";
   const spec = MAP_CATEGORY_SPECS[category];
 
@@ -614,10 +588,11 @@ function parseTileEntries(
     ) {
       throw new Error(`tiles[${idx}] の必須フィールドが不足しています。`);
     }
-    const safeTemplate = assertSafeUrl(
+    const safeTemplate = assertSafeMapAssetUrl(
       item.tileUrlTemplate
         .replaceAll("{z}", "0")
         .replaceAll("{x}", "0")
+        .replaceAll("{-y}", "0")
         .replaceAll("{y}", "0"),
       `tiles[${idx}].tileUrlTemplate`,
     );
@@ -634,16 +609,6 @@ function parseTileEntries(
         : {}),
     };
   });
-}
-
-function assertSafeUrl(rawUrl: string, label: string): string {
-  const safe = validateMapAssetUrl(rawUrl);
-  if (!safe) {
-    throw new Error(
-      `${label} に許可されない URL スキームまたは不正な値があります。`,
-    );
-  }
-  return safe;
 }
 
 function isValidGeoBounds(raw: unknown): raw is GeoBounds {

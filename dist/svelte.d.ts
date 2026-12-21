@@ -64,6 +64,8 @@ export interface MapLayerPanelProps {
   readonly onBackgroundChange?: (next: MapBackgroundConfig) => void;
   /** データソース切替時のコールバック */
   readonly onDataSourceChange?: (id: string) => void;
+  /** 背景切替・単一データソース選択等の詳細設定を表示するか（既定 `false`） */
+  readonly showAdvancedControls?: boolean;
 }
 
 /** `MapFeatureSheet` コンポーネントが受け取る Props */
@@ -76,6 +78,8 @@ export interface MapFeatureSheetProps {
   readonly onSetRouteStart?: (hit: MapFeatureHit) => void;
   /** 選択地物を目的地へ設定する時のコールバック */
   readonly onSetRouteGoal?: (hit: MapFeatureHit) => void;
+  /** ジオメトリ種別・レイヤー ID 等の技術メタ情報を表示するか（既定 `false`） */
+  readonly showTechnicalMeta?: boolean;
 }
 
 /** `MapRoutePanel` コンポーネントが受け取る Props */

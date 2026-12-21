@@ -34,6 +34,8 @@ export interface MapLayerPanelProps {
   readonly onBackgroundChange?: (next: MapBackgroundConfig) => void;
   /** データソース切替時のコールバック */
   readonly onDataSourceChange?: (id: string) => void;
+  /** 背景切替・単一データソース選択等の詳細設定を表示するか（既定 `false`） */
+  readonly showAdvancedControls?: boolean;
 }
 
 /** レイヤー表示切替・検索・背景（なし／画像／XYZ タイル）・データソース切替パネル */

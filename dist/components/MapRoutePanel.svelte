@@ -1,4 +1,5 @@
 <script>
+  import { resolveCategorySpec } from "../core/layers.js";
   let {
     nodes = [],
     startId = $bindable(""),
@@ -10,6 +11,7 @@
     onSelectStep = undefined,
   } = $props();
   const uid = $props.id();
+  let endpointQuery = $state("");
   const MANEUVER_ICONS = {
     depart: "trip_origin",
     straight: "straight",
@@ -33,6 +35,31 @@
     const minutes = Math.max(1, Math.round(sec / 60));
     return `約 ${minutes} 分`;
   }
+  const showFilter = $derived(nodes.length > 12);
+  const hasCategories = $derived(nodes.some((n) => n.category !== undefined));
+  const filteredNodes = $derived.by(() => {
+    const q = endpointQuery.trim().toLowerCase();
+    if (!showFilter || !q) return nodes;
+    return nodes.filter(
+      (n) =>
+        n.label.toLowerCase().includes(q) ||
+        n.id === startId ||
+        n.id === goalId,
+    );
+  });
+  const groupedNodes = $derived.by(() => {
+    if (!hasCategories) {
+      return [];
+    }
+    const groups = new Map();
+    for (const node of filteredNodes) {
+      const label = resolveCategorySpec(node.category).label;
+      const list = groups.get(label);
+      if (list) list.push(node);
+      else groups.set(label, [node]);
+    }
+    return [...groups.entries()].map(([label, items]) => ({ label, items }));
+  });
   const canSearch = $derived(
     startId.trim().length > 0 && goalId.trim().length > 0 && startId !== goalId,
   );
@@ -41,12 +68,33 @@
 <article class="border no-elevate">
   <h6 class="small">経路探索</h6>
 
+  {#if showFilter}
+    <div class="field prefix border small">
+      <i>search</i>
+      <input
+        type="search"
+        placeholder="スポット名で絞り込み"
+        bind:value={endpointQuery}
+      />
+    </div>
+  {/if}
+
   <div class="field label suffix border small">
     <select id={`${uid}-start`} bind:value={startId}>
       <option value="">出発地を選択</option>
-      {#each nodes as node (node.id)}
-        <option value={node.id}>{node.label}</option>
-      {/each}
+      {#if hasCategories}
+        {#each groupedNodes as group (group.label)}
+          <optgroup label={group.label}>
+            {#each group.items as node (node.id)}
+              <option value={node.id}>{node.label}</option>
+            {/each}
+          </optgroup>
+        {/each}
+      {:else}
+        {#each filteredNodes as node (node.id)}
+          <option value={node.id}>{node.label}</option>
+        {/each}
+      {/if}
     </select>
     <label for={`${uid}-start`}>出発地</label>
     <i>arrow_drop_down</i>
@@ -55,9 +103,19 @@
   <div class="field label suffix border small">
     <select id={`${uid}-goal`} bind:value={goalId}>
       <option value="">目的地を選択</option>
-      {#each nodes as node (node.id)}
-        <option value={node.id}>{node.label}</option>
-      {/each}
+      {#if hasCategories}
+        {#each groupedNodes as group (group.label)}
+          <optgroup label={group.label}>
+            {#each group.items as node (node.id)}
+              <option value={node.id}>{node.label}</option>
+            {/each}
+          </optgroup>
+        {/each}
+      {:else}
+        {#each filteredNodes as node (node.id)}
+          <option value={node.id}>{node.label}</option>
+        {/each}
+      {/if}
     </select>
     <label for={`${uid}-goal`}>目的地</label>
     <i>arrow_drop_down</i>

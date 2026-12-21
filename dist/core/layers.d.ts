@@ -4,6 +4,7 @@
  * プロトタイプ汚染キーや危険なアセット URL を入り口で遮断し、
  * v1 / v2 マニフェストを統一された `MapManifestV2` へ正規化する。
  */
+import { resolveManifestAssetUrl, validateMapAssetUrl } from "./assetUrl.js";
 import type {
   CategoryVisualSpec,
   MapFeatureCollection,
@@ -11,6 +12,7 @@ import type {
   MapLayerManifestEntry,
   MapManifestV2,
 } from "./types.js";
+export { resolveManifestAssetUrl, validateMapAssetUrl };
 /** 既定の安全上限地物数 */
 export declare const DEFAULT_MAX_FEATURES = 50000;
 /** 既定のカテゴリ描画仕様レジストリ */
@@ -33,20 +35,9 @@ export interface NormalizeManifestOptions {
   ) => Partial<MapLayerManifestEntry> | undefined;
   /** URL が欠落したレガシーレイヤーに適用するベースディレクトリ（例: `"/data/"`） */
   readonly legacyBaseUrl?: string;
+  /** 相対パス解決の基準となるマニフェスト URL（`https:` 絶対 URL または `/` 始まり） */
+  readonly manifestUrl?: string;
 }
-/**
- * 地図アセット・タイル・GeoJSON の URL を安全検証する
- *
- * 許可スキーム:
- * - `https:`（完全 URL）
- * - 同一オリジン相対パス（先頭 `/`、ただしプロトコル相対 `//` は拒否）
- * - `blob:`
- * - `data:image/`（非 SVG ラスター画像の Base64 のみ）
- *
- * @param rawUrl 検証対象の URL 文字列
- * @returns 正規化済み安全 URL（不許可・不正な場合は `null`）
- */
-export declare function validateMapAssetUrl(rawUrl: string): string | null;
 /**
  * 指定文字列が有効な `MapLayerCategory` か判定する
  *

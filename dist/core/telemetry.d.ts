@@ -125,6 +125,12 @@ export declare class TelemetryCollector {
    */
   recordSample(sample: PositionSample): boolean;
   /**
+   * バッファ内の未送信バッチを取り出して内部バッファを空にする
+   *
+   * 未同意・バッファ空の場合は完全 No-Op として `null` を返す。
+   */
+  drainPayload(): TelemetryBatchPayload | null;
+  /**
    * バッファ内のサンプルを暗号化封筒化して出力する
    *
    * 未同意・バッファ空・公開鍵未設定の場合は完全 No-Op として `null` を返す。
