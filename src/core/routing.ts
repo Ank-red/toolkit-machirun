@@ -1,8 +1,9 @@
 /**
- * 道路グラフスナップ・A* 経路探索・ターンバイターン案内モジュール
+ * 道路グラフスナップ・マルチモーダル時間最適 A* 経路探索モジュール
  *
- * 道路グラフ構築 API（`buildRoadGraphFromGeoJson` 等）も `./roadGraph.ts` から
- * 再エクスポートし、`@ankred/toolkit-machirun/routing` サブパスの単一窓口を提供する。
+ * 道路グラフ構築 API（`buildRoadGraphFromGeoJson` 等）および案内・進捗 API
+ * （`evaluateRouteProgress` 等）を再エクスポートし、`@ankred/toolkit-machirun/routing`
+ * サブパスの単一窓口を提供する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
@@ -18,6 +19,22 @@ import {
   projectPointToSegment2D,
   ROUTING_EPSILON,
 } from "./roadGraph.ts";
+import {
+  buildGuidanceStepsFromHops,
+  classifyTurnManeuver,
+  computeHeadingDeg,
+  DEFAULT_ARRIVAL_THRESHOLD_M,
+  DEFAULT_OFF_ROUTE_THRESHOLD_M,
+  evaluateRouteProgress,
+  MANEUVER_LABELS,
+  PLAN_SEGMENT_EDGE_IDS,
+  shortestAngleDiffDeg,
+} from "./routeGuidance.ts";
+import {
+  findTransitRoute,
+  TRANSIT_LINE_SPEED_MPS,
+  TRANSIT_WALKING_SPEED_MPS,
+} from "./transitRouting.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
@@ -26,13 +43,17 @@ import type {
   RoadGraphInputLayer,
 } from "./roadGraph.ts";
 import type {
+  EvaluateRouteProgressOptions,
+  GuidanceHop,
+} from "./routeGuidance.ts";
+import type {
+  MapLayerSource,
   RoadEdge,
   RoadGraph,
   RoadNode,
-  RouteGuidanceManeuver,
-  RouteGuidanceStep,
   RoutePlan,
-  RouteProgress,
+  TravelMode,
+  WorldCoordinateTransform,
   WorldPoint,
 } from "./types.ts";
 
@@ -40,32 +61,22 @@ import type {
 
 export {
   buildRoadGraphFromGeoJson,
+  classifyTurnManeuver,
+  computeHeadingDeg,
+  DEFAULT_ARRIVAL_THRESHOLD_M,
   DEFAULT_GRADE_SEPARATION_M,
+  DEFAULT_OFF_ROUTE_THRESHOLD_M,
   DEFAULT_SNAP_TOLERANCE_M,
+  evaluateRouteProgress,
 };
-export type { BuildRoadGraphOptions, RoadGraphInputLayer };
-
-/** 既定のルート逸脱判定閾値（メートル） */
-export const DEFAULT_OFF_ROUTE_THRESHOLD_M = 15;
-
-/** 既定の目的地到達判定閾値（メートル） */
-export const DEFAULT_ARRIVAL_THRESHOLD_M = 8;
-
-const RAD_TO_DEG = 180 / Math.PI;
-
-/** マヌーバごとの日本語案内ラベル */
-const MANEUVER_LABELS: Record<RouteGuidanceManeuver, string> = {
-  depart: "出発します",
-  straight: "直進します",
-  "slight-right": "やや右方向へ進みます",
-  right: "右折します",
-  "sharp-right": "大きく右折します",
-  uturn: "U ターンします",
-  "sharp-left": "大きく左折します",
-  left: "左折します",
-  "slight-left": "やや左方向へ進みます",
-  arrive: "目的地に到着します",
+export type {
+  BuildRoadGraphOptions,
+  EvaluateRouteProgressOptions,
+  RoadGraphInputLayer,
 };
+
+const DEFAULT_DRIVING_ARTERIAL_SPEED_MPS = 12.5;
+const DEFAULT_DRIVING_STREET_SPEED_MPS = 10.0;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -97,6 +108,8 @@ export interface SnapToRoadOptions {
   readonly maxElevationDiffM?: number;
   /** 進行方向逆行時の追加コスト（メートル相当、既定 `12`） */
   readonly headingPenaltyM?: number;
+  /** 対象移動手段でフィルタする場合に指定（省略時は全エッジ対象） */
+  readonly mode?: TravelMode;
 }
 
 /** 経路探索のオプション */
@@ -107,23 +120,19 @@ export interface FindRouteOptions {
   readonly averageSpeedMps?: number;
   /** スナップ許容鉛直差（メートル、既定 `2.5`） */
   readonly maxElevationDiffM?: number;
+  /** 移動手段（既定 `"driving"`） */
+  readonly mode?: TravelMode;
+  /** `mode: "transit"` 時に用いる `bus-route` / `bus-stop` レイヤー群 */
+  readonly transitLayers?: readonly MapLayerSource[];
+  /** 公共交通レイヤー座標変換パラメータ（省略可） */
+  readonly coordinateTransform?: WorldCoordinateTransform;
 }
 
-/** 進行状況評価のオプション */
-export interface EvaluateRouteProgressOptions {
-  /** ルート逸脱とみなす水平距離（メートル、既定 `15`） */
-  readonly offRouteThresholdM?: number;
-  /** 到着とみなす残距離（メートル、既定 `8`） */
-  readonly arrivalThresholdM?: number;
-  /** 現在の進行ステップ下限（逆戻り防止用、既定 `0`） */
-  readonly minStepIndex?: number;
-}
-
-interface AdjacencyEdge {
-  edge: RoadEdge;
-  from: string;
-  to: string;
-  reversed: boolean;
+interface WorkingGraphState {
+  readonly nodes: RoadNode[];
+  readonly edges: RoadEdge[];
+  readonly nodeMap: Map<string, RoadNode>;
+  readonly edgeOriginId: Map<string, string>;
 }
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
@@ -133,7 +142,7 @@ interface AdjacencyEdge {
  *
  * @param position 現在位置（ワールド座標）
  * @param graph 対象道路グラフ
- * @param options 方位・最大距離・鉛直差制限
+ * @param options 方位・最大距離・鉛直差制限・移動手段
  * @returns 最適スナップ結果（該当なしの場合は `null`）
  */
 export function snapPositionToRoadGraph(
@@ -152,6 +161,7 @@ export function snapPositionToRoadGraph(
   let bestScore = Number.POSITIVE_INFINITY;
 
   for (const edge of graph.edges) {
+    if (options.mode && !isEdgeAllowedForMode(edge, options.mode)) continue;
     const pts = getEdgePoints(edge, nodeMap);
     if (pts.length < 2) continue;
 
@@ -172,7 +182,10 @@ export function snapPositionToRoadGraph(
           const diff = Math.abs(
             shortestAngleDiffDeg(options.yawDeg, edgeHeading),
           );
-          const effectiveDiff = edge.oneWay ? diff : Math.min(diff, 180 - diff);
+          const effectiveDiff =
+            options.mode !== "walking" && edge.oneWay
+              ? diff
+              : Math.min(diff, 180 - diff);
           penalty = (effectiveDiff / 180) * headingPenaltyM;
         }
         const score = proj.distanceM + elevDiff * 0.5 + penalty;
@@ -198,12 +211,15 @@ export function snapPositionToRoadGraph(
 }
 
 /**
- * A* アルゴリズムで最短経路を探索し、折れ角からターンバイターン案内ステップを生成する
+ * 時間最適 A* アルゴリズムで経路を探索し、ターンバイターンまたは乗降案内を生成する
+ *
+ * `start` / `goal` が `WorldPoint` の場合は最寄り対応エッジ上へ一時仮想ノードを
+ * 分割挿入し、長い道路エッジの端点まで逆戻りする遠回りを防止する。
  *
  * @param graph 探索対象の道路グラフ
  * @param start 出発地（ノード ID またはワールド座標）
  * @param goal 目的地（ノード ID またはワールド座標）
- * @param options 方位・平均速度・鉛直差制限
+ * @param options 移動手段・方位・平均速度・公共交通レイヤー等
  * @returns 経路計画（到達不能な場合は `null`）
  */
 export function findRoute(
@@ -214,32 +230,32 @@ export function findRoute(
 ): RoutePlan | null {
   if (graph.nodes.length === 0 || graph.edges.length === 0) return null;
 
-  const nodeMap = new Map<string, RoadNode>();
-  for (const n of graph.nodes) nodeMap.set(n.id, n);
-  const edgeMap = new Map<string, RoadEdge>();
-  for (const e of graph.edges) edgeMap.set(e.id, e);
+  const requestedMode: TravelMode = options.mode ?? "driving";
+  const effectiveRoadMode: TravelMode =
+    requestedMode === "transit" ? "walking" : requestedMode;
 
-  const startNodeId = resolveEndpointNodeId(
+  const working = createWorkingGraph(graph);
+  const startNodeId = resolveEndpointWithVirtualSplit(
     start,
-    graph,
-    nodeMap,
-    edgeMap,
+    working,
+    "__virtual_start__",
+    effectiveRoadMode,
     options.startYawDeg,
     options.maxElevationDiffM,
   );
-  const goalNodeId = resolveEndpointNodeId(
+  const goalNodeId = resolveEndpointWithVirtualSplit(
     goal,
-    graph,
-    nodeMap,
-    edgeMap,
+    working,
+    "__virtual_goal__",
+    effectiveRoadMode,
     undefined,
     options.maxElevationDiffM,
   );
   if (!startNodeId || !goalNodeId) return null;
 
   if (startNodeId === goalNodeId) {
-    const pt = nodeToPoint(nodeMap.get(startNodeId)!);
-    return {
+    const pt = nodeToPoint(working.nodeMap.get(startNodeId)!);
+    const plan: RoutePlan = {
       points: [pt],
       nodeIds: [startNodeId],
       edgeIds: [],
@@ -252,19 +268,52 @@ export function findRoute(
           instruction: MANEUVER_LABELS.arrive,
           point: pt,
           turnAngleDeg: 0,
+          travelMode: requestedMode,
         },
       ],
-      ...(options.averageSpeedMps ? { estimatedDurationSec: 0 } : {}),
+      estimatedDurationSec: 0,
+      travelMode: requestedMode,
+      legs: [],
     };
+    PLAN_SEGMENT_EDGE_IDS.set(plan, []);
+    return plan;
   }
 
-  const adjacency = buildAdjacency(graph.edges);
-  const goalNode = nodeMap.get(goalNodeId)!;
+  if (
+    requestedMode === "transit" &&
+    options.transitLayers &&
+    options.transitLayers.length > 0
+  ) {
+    const transitResult = findTransitRoute(
+      { schemaVersion: 1, nodes: working.nodes, edges: working.edges },
+      startNodeId,
+      goalNodeId,
+      options.transitLayers,
+      options.coordinateTransform,
+    );
+    if (transitResult) {
+      PLAN_SEGMENT_EDGE_IDS.set(
+        transitResult.plan,
+        transitResult.segmentEdgeIds,
+      );
+      return transitResult.plan;
+    }
+  }
+
+  const { adjacency, maxSpeedMps } = buildAdjacency(
+    working,
+    effectiveRoadMode,
+    options.averageSpeedMps,
+  );
+  const goalNode = working.nodeMap.get(goalNodeId)!;
   const openSet = new Set<string>([startNodeId]);
-  const cameFrom = new Map<string, { prevNode: string; via: AdjacencyEdge }>();
+  const cameFrom = new Map<string, { prevNode: string; via: GuidanceHop }>();
   const gScore = new Map<string, number>([[startNodeId, 0]]);
   const fScore = new Map<string, number>([
-    [startNodeId, distance3D(nodeMap.get(startNodeId)!, goalNode)],
+    [
+      startNodeId,
+      distance3D(working.nodeMap.get(startNodeId)!, goalNode) / maxSpeedMps,
+    ],
   ]);
 
   while (openSet.size > 0) {
@@ -282,22 +331,26 @@ export function findRoute(
       return reconstructRoutePlan(
         current,
         cameFrom,
-        nodeMap,
-        options.averageSpeedMps,
+        working.nodeMap,
+        effectiveRoadMode,
+        gScore.get(current) ?? 0,
       );
     }
 
     openSet.delete(current);
     const currentG = gScore.get(current) ?? Number.POSITIVE_INFINITY;
     for (const adj of adjacency.get(current) ?? []) {
-      const tentativeG = currentG + adj.edge.lengthM;
+      const tentativeG = currentG + adj.durationSec;
       if (tentativeG < (gScore.get(adj.to) ?? Number.POSITIVE_INFINITY)) {
         cameFrom.set(adj.to, { prevNode: current, via: adj });
         gScore.set(adj.to, tentativeG);
-        const neighborNode = nodeMap.get(adj.to);
+        const neighborNode = working.nodeMap.get(adj.to);
         fScore.set(
           adj.to,
-          tentativeG + (neighborNode ? distance3D(neighborNode, goalNode) : 0),
+          tentativeG +
+            (neighborNode
+              ? distance3D(neighborNode, goalNode) / maxSpeedMps
+              : 0),
         );
         openSet.add(adj.to);
       }
@@ -307,172 +360,180 @@ export function findRoute(
   return null;
 }
 
-/**
- * 現在位置から経路計画上の進捗（残り距離・次案内距離・逸脱判定）を評価する
- *
- * @param position 現在位置（ワールド座標）
- * @param plan 追従中の経路計画
- * @param options 逸脱・到着閾値
- * @returns 進捗評価結果
- */
-export function evaluateRouteProgress(
-  position: WorldPoint,
-  plan: RoutePlan,
-  options: EvaluateRouteProgressOptions = {},
-): RouteProgress {
-  const offRouteThresholdM =
-    options.offRouteThresholdM ?? DEFAULT_OFF_ROUTE_THRESHOLD_M;
-  const arrivalThresholdM =
-    options.arrivalThresholdM ?? DEFAULT_ARRIVAL_THRESHOLD_M;
-
-  if (plan.points.length === 0) {
-    return {
-      snappedPoint: position,
-      edgeId: null,
-      distanceAlongRouteM: 0,
-      remainingDistanceM: 0,
-      nextStepIndex: 0,
-      distanceToNextStepM: 0,
-      deviationM: 0,
-      isOffRoute: false,
-      isArrived: true,
-    };
-  }
-
-  if (plan.points.length === 1) {
-    const pt = plan.points[0]!;
-    const dist = Math.hypot(position.x - pt.x, position.z - pt.z);
-    return {
-      snappedPoint: pt,
-      edgeId: plan.edgeIds[0] ?? null,
-      distanceAlongRouteM: 0,
-      remainingDistanceM: 0,
-      nextStepIndex: 0,
-      distanceToNextStepM: 0,
-      deviationM: dist,
-      isOffRoute: dist > offRouteThresholdM,
-      isArrived: dist <= arrivalThresholdM,
-    };
-  }
-
-  let bestDist = Number.POSITIVE_INFINITY;
-  let bestPoint = plan.points[0]!;
-  let bestAlong = 0;
-  let cumulative = 0;
-
-  for (let i = 0; i < plan.points.length - 1; i += 1) {
-    const a = plan.points[i]!;
-    const b = plan.points[i + 1]!;
-    const segLen = distance3D(a, b);
-    const proj = projectPointToSegment2D(position, a, b);
-    if (proj.distanceM < bestDist) {
-      bestDist = proj.distanceM;
-      bestPoint = { x: proj.x, y: a.y + (b.y - a.y) * proj.t, z: proj.z };
-      bestAlong = cumulative + segLen * proj.t;
-    }
-    cumulative += segLen;
-  }
-
-  const totalLen = Math.max(plan.totalDistanceM, cumulative);
-  const remaining = Math.max(0, totalLen - bestAlong);
-  const isOffRoute = bestDist > offRouteThresholdM;
-  const isArrived = remaining <= arrivalThresholdM && !isOffRoute;
-
-  const stepOffsets = computeStepOffsets(plan);
-  let nextStepIndex = options.minStepIndex ?? 0;
-  for (let i = nextStepIndex; i < stepOffsets.length; i += 1) {
-    nextStepIndex = i;
-    if (stepOffsets[i]! > bestAlong + 0.5) break;
-  }
-
-  return {
-    snappedPoint: bestPoint,
-    edgeId:
-      plan.edgeIds[
-        Math.min(nextStepIndex, Math.max(0, plan.edgeIds.length - 1))
-      ] ?? null,
-    distanceAlongRouteM: bestAlong,
-    remainingDistanceM: remaining,
-    nextStepIndex,
-    distanceToNextStepM: Math.max(
-      0,
-      (stepOffsets[nextStepIndex] ?? totalLen) - bestAlong,
-    ),
-    deviationM: bestDist,
-    isOffRoute,
-    isArrived,
-  };
-}
-
-/**
- * 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する
- */
-export function computeHeadingDeg(from: WorldPoint, to: WorldPoint): number {
-  const deg = Math.atan2(to.x - from.x, to.z - from.z) * RAD_TO_DEG;
-  return ((deg % 360) + 360) % 360;
-}
-
-/**
- * 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する
- */
-export function classifyTurnManeuver(
-  turnAngleDeg: number,
-): RouteGuidanceManeuver {
-  const abs = Math.abs(turnAngleDeg);
-  if (abs < 20) return "straight";
-  if (abs >= 160) return "uturn";
-  if (turnAngleDeg > 0) {
-    if (abs < 60) return "slight-right";
-    if (abs < 120) return "right";
-    return "sharp-right";
-  }
-  if (abs < 60) return "slight-left";
-  if (abs < 120) return "left";
-  return "sharp-left";
-}
-
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
 
-function buildAdjacency(
-  edges: readonly RoadEdge[],
-): Map<string, AdjacencyEdge[]> {
-  const map = new Map<string, AdjacencyEdge[]>();
-  const add = (from: string, item: AdjacencyEdge): void => {
-    const list = map.get(from);
-    if (list) list.push(item);
-    else map.set(from, [item]);
-  };
-  for (const edge of edges) {
-    add(edge.from, { edge, from: edge.from, to: edge.to, reversed: false });
-    if (!edge.oneWay) {
-      add(edge.to, { edge, from: edge.to, to: edge.from, reversed: true });
-    }
-  }
-  return map;
+function createWorkingGraph(graph: RoadGraph): WorkingGraphState {
+  const nodes = [...graph.nodes];
+  const edges = [...graph.edges];
+  const nodeMap = new Map<string, RoadNode>();
+  for (const n of nodes) nodeMap.set(n.id, n);
+  const edgeOriginId = new Map<string, string>();
+  for (const e of edges) edgeOriginId.set(e.id, e.id);
+  return { nodes, edges, nodeMap, edgeOriginId };
 }
 
-function resolveEndpointNodeId(
+function isEdgeAllowedForMode(edge: RoadEdge, mode: TravelMode): boolean {
+  if (edge.allowedModes) return edge.allowedModes.includes(mode);
+  if (mode === "driving") {
+    return edge.roadClass !== "footway" && edge.roadClass !== "transit";
+  }
+  if (mode === "walking") return edge.roadClass !== "transit";
+  return true;
+}
+
+function resolveEdgeSpeedMps(
+  edge: RoadEdge,
+  mode: TravelMode,
+  overrideSpeedMps?: number,
+): number {
+  if (mode === "walking") {
+    return overrideSpeedMps && overrideSpeedMps > 0
+      ? overrideSpeedMps
+      : TRANSIT_WALKING_SPEED_MPS;
+  }
+  if (mode === "transit" && edge.roadClass === "transit") {
+    return TRANSIT_LINE_SPEED_MPS;
+  }
+  if (edge.speedLimitKmh !== undefined && edge.speedLimitKmh > 0) {
+    return edge.speedLimitKmh / 3.6;
+  }
+  if (overrideSpeedMps && overrideSpeedMps > 0) return overrideSpeedMps;
+  return edge.roadClass === "arterial"
+    ? DEFAULT_DRIVING_ARTERIAL_SPEED_MPS
+    : DEFAULT_DRIVING_STREET_SPEED_MPS;
+}
+
+function buildAdjacency(
+  working: WorkingGraphState,
+  mode: TravelMode,
+  overrideSpeedMps?: number,
+): { adjacency: Map<string, GuidanceHop[]>; maxSpeedMps: number } {
+  const adjacency = new Map<string, GuidanceHop[]>();
+  const add = (from: string, item: GuidanceHop): void => {
+    const list = adjacency.get(from);
+    if (list) list.push(item);
+    else adjacency.set(from, [item]);
+  };
+  let maxSpeedMps = TRANSIT_WALKING_SPEED_MPS;
+  for (const edge of working.edges) {
+    if (!isEdgeAllowedForMode(edge, mode)) continue;
+    const speedMps = Math.max(
+      0.1,
+      resolveEdgeSpeedMps(edge, mode, overrideSpeedMps),
+    );
+    if (speedMps > maxSpeedMps) maxSpeedMps = speedMps;
+    const durationSec = edge.lengthM / speedMps;
+    const sourceEdgeId = working.edgeOriginId.get(edge.id) ?? edge.id;
+    add(edge.from, {
+      edge,
+      sourceEdgeId,
+      from: edge.from,
+      to: edge.to,
+      reversed: false,
+      durationSec,
+    });
+    if (mode === "walking" || !edge.oneWay) {
+      add(edge.to, {
+        edge,
+        sourceEdgeId,
+        from: edge.to,
+        to: edge.from,
+        reversed: true,
+        durationSec,
+      });
+    }
+  }
+  return { adjacency, maxSpeedMps };
+}
+
+function resolveEndpointWithVirtualSplit(
   target: string | WorldPoint,
-  graph: RoadGraph,
-  nodeMap: Map<string, RoadNode>,
-  edgeMap: Map<string, RoadEdge>,
+  working: WorkingGraphState,
+  virtualId: string,
+  mode: TravelMode,
   yawDeg?: number,
   maxElevationDiffM?: number,
 ): string | null {
-  if (typeof target === "string") return nodeMap.has(target) ? target : null;
-  const snap = snapPositionToRoadGraph(target, graph, {
-    ...(yawDeg !== undefined ? { yawDeg } : {}),
-    ...(maxElevationDiffM !== undefined ? { maxElevationDiffM } : {}),
-  });
+  if (typeof target === "string") {
+    return working.nodeMap.has(target) ? target : null;
+  }
+
+  const snap = snapPositionToRoadGraph(
+    target,
+    { schemaVersion: 1, nodes: working.nodes, edges: working.edges },
+    {
+      mode,
+      ...(yawDeg !== undefined ? { yawDeg } : {}),
+      ...(maxElevationDiffM !== undefined ? { maxElevationDiffM } : {}),
+    },
+  );
+
   if (snap) {
-    const edge = edgeMap.get(snap.edgeId);
-    if (edge && nodeMap.has(edge.from) && nodeMap.has(edge.to)) {
-      return snap.ratio <= 0.5 ? edge.from : edge.to;
+    const edgeIdx = working.edges.findIndex((e) => e.id === snap.edgeId);
+    const edge = edgeIdx >= 0 ? working.edges[edgeIdx] : undefined;
+    if (
+      edge &&
+      working.nodeMap.has(edge.from) &&
+      working.nodeMap.has(edge.to)
+    ) {
+      if (snap.ratio <= ROUTING_EPSILON) return edge.from;
+      if (snap.ratio >= 1 - ROUTING_EPSILON) return edge.to;
+
+      const pts = getEdgePoints(edge, working.nodeMap);
+      const { firstPts, secondPts } = splitEdgePolyline(
+        pts,
+        snap.distanceFromStartM,
+        snap.point,
+      );
+      const len1 = Math.max(ROUTING_EPSILON, computePolylineLength3D(firstPts));
+      const len2 = Math.max(
+        ROUTING_EPSILON,
+        computePolylineLength3D(secondPts),
+      );
+      const originId = working.edgeOriginId.get(edge.id) ?? edge.id;
+
+      const vNode: RoadNode = {
+        id: virtualId,
+        x: snap.point.x,
+        y: snap.point.y,
+        z: snap.point.z,
+        layerId: edge.layerId,
+      };
+      working.nodes.push(vNode);
+      working.nodeMap.set(virtualId, vNode);
+
+      const e1: RoadEdge = {
+        ...edge,
+        id: `${edge.id}__${virtualId}_a`,
+        to: virtualId,
+        lengthM: len1,
+        points: firstPts,
+      };
+      const e2: RoadEdge = {
+        ...edge,
+        id: `${edge.id}__${virtualId}_b`,
+        from: virtualId,
+        lengthM: len2,
+        points: secondPts,
+      };
+      working.edges.splice(edgeIdx, 1, e1, e2);
+      working.edgeOriginId.set(e1.id, originId);
+      working.edgeOriginId.set(e2.id, originId);
+      return virtualId;
+    }
+  }
+
+  const allowedNodes = new Set<string>();
+  for (const edge of working.edges) {
+    if (isEdgeAllowedForMode(edge, mode)) {
+      allowedNodes.add(edge.from);
+      allowedNodes.add(edge.to);
     }
   }
   let closestId: string | null = null;
   let closestDist = Number.POSITIVE_INFINITY;
-  for (const node of graph.nodes) {
+  for (const node of working.nodes) {
+    if (allowedNodes.size > 0 && !allowedNodes.has(node.id)) continue;
     const d = distance3D(target, node);
     if (d < closestDist) {
       closestDist = d;
@@ -482,13 +543,51 @@ function resolveEndpointNodeId(
   return closestId;
 }
 
+function splitEdgePolyline(
+  pts: readonly WorldPoint[],
+  splitDistM: number,
+  splitPoint: WorldPoint,
+): { firstPts: WorldPoint[]; secondPts: WorldPoint[] } {
+  const firstPts: WorldPoint[] = [pts[0]!];
+  const secondPts: WorldPoint[] = [splitPoint];
+  let cumulative = 0;
+  let splitDone = false;
+
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const b = pts[i + 1]!;
+    const segLen = distance3D(pts[i]!, b);
+    if (!splitDone) {
+      if (cumulative + segLen >= splitDistM - ROUTING_EPSILON) {
+        if (
+          distance3D(firstPts[firstPts.length - 1]!, splitPoint) >
+          ROUTING_EPSILON
+        ) {
+          firstPts.push(splitPoint);
+        }
+        if (distance3D(splitPoint, b) > ROUTING_EPSILON) secondPts.push(b);
+        splitDone = true;
+      } else {
+        firstPts.push(b);
+      }
+    } else {
+      secondPts.push(b);
+    }
+    cumulative += segLen;
+  }
+
+  if (firstPts.length < 2) firstPts.push(splitPoint);
+  if (secondPts.length < 2) secondPts.push(pts[pts.length - 1]!);
+  return { firstPts, secondPts };
+}
+
 function reconstructRoutePlan(
   goalNodeId: string,
-  cameFrom: Map<string, { prevNode: string; via: AdjacencyEdge }>,
+  cameFrom: Map<string, { prevNode: string; via: GuidanceHop }>,
   nodeMap: Map<string, RoadNode>,
-  averageSpeedMps?: number,
+  mode: TravelMode,
+  totalDurationSec: number,
 ): RoutePlan {
-  const hops: AdjacencyEdge[] = [];
+  const hops: GuidanceHop[] = [];
   const nodeIds: string[] = [goalNodeId];
   let cursor = goalNodeId;
   while (cameFrom.has(cursor)) {
@@ -502,10 +601,11 @@ function reconstructRoutePlan(
 
   const points: WorldPoint[] = [];
   const edgeIds: string[] = [];
+  const segmentEdgeIds: string[] = [];
   let totalDistanceM = 0;
 
   for (const hop of hops) {
-    edgeIds.push(hop.edge.id);
+    edgeIds.push(hop.sourceEdgeId);
     totalDistanceM += hop.edge.lengthM;
     const rawPts = getEdgePoints(hop.edge, nodeMap);
     const oriented = hop.reversed ? [...rawPts].reverse() : rawPts;
@@ -518,114 +618,28 @@ function reconstructRoutePlan(
       ) {
         continue;
       }
+      if (points.length > 0) segmentEdgeIds.push(hop.sourceEdgeId);
       points.push(pt);
     }
   }
 
-  return {
+  const plan: RoutePlan = {
     points,
     nodeIds,
     edgeIds,
     totalDistanceM,
-    steps: buildGuidanceSteps(hops, nodeMap),
-    ...(averageSpeedMps && averageSpeedMps > 0
-      ? { estimatedDurationSec: totalDistanceM / averageSpeedMps }
-      : {}),
+    steps: buildGuidanceStepsFromHops(hops, nodeMap, mode),
+    estimatedDurationSec: totalDurationSec,
+    travelMode: mode,
+    legs: [
+      {
+        mode,
+        points,
+        distanceM: totalDistanceM,
+        durationSec: totalDurationSec,
+      },
+    ],
   };
-}
-
-function buildGuidanceSteps(
-  hops: readonly AdjacencyEdge[],
-  nodeMap: Map<string, RoadNode>,
-): RouteGuidanceStep[] {
-  if (hops.length === 0) return [];
-  const steps: RouteGuidanceStep[] = [];
-  const firstPts = getOrientedEdgePoints(hops[0]!, nodeMap);
-  steps.push({
-    index: 0,
-    maneuver: "depart",
-    distanceM: hops[0]!.edge.lengthM,
-    instruction: formatStepInstruction("depart", hops[0]!.edge.name),
-    edgeId: hops[0]!.edge.id,
-    ...(hops[0]!.edge.name ? { name: hops[0]!.edge.name } : {}),
-    point: firstPts[0]!,
-    turnAngleDeg: 0,
-  });
-
-  for (let i = 1; i < hops.length; i += 1) {
-    const prev = hops[i - 1]!;
-    const curr = hops[i]!;
-    const prevPts = getOrientedEdgePoints(prev, nodeMap);
-    const currPts = getOrientedEdgePoints(curr, nodeMap);
-    const turnAngle = shortestAngleDiffDeg(
-      computeHeadingDeg(
-        prevPts[prevPts.length - 2]!,
-        prevPts[prevPts.length - 1]!,
-      ),
-      computeHeadingDeg(currPts[0]!, currPts[1]!),
-    );
-    const maneuver = classifyTurnManeuver(turnAngle);
-    if (maneuver === "straight" && curr.edge.name === prev.edge.name) {
-      const last = steps[steps.length - 1]!;
-      steps[steps.length - 1] = {
-        ...last,
-        distanceM: last.distanceM + curr.edge.lengthM,
-      };
-      continue;
-    }
-    steps.push({
-      index: steps.length,
-      maneuver,
-      distanceM: curr.edge.lengthM,
-      instruction: formatStepInstruction(maneuver, curr.edge.name),
-      edgeId: curr.edge.id,
-      ...(curr.edge.name ? { name: curr.edge.name } : {}),
-      point: currPts[0]!,
-      turnAngleDeg: turnAngle,
-    });
-  }
-
-  const lastHop = hops[hops.length - 1]!;
-  const lastPts = getOrientedEdgePoints(lastHop, nodeMap);
-  steps.push({
-    index: steps.length,
-    maneuver: "arrive",
-    distanceM: 0,
-    instruction: MANEUVER_LABELS.arrive,
-    edgeId: lastHop.edge.id,
-    ...(lastHop.edge.name ? { name: lastHop.edge.name } : {}),
-    point: lastPts[lastPts.length - 1]!,
-    turnAngleDeg: 0,
-  });
-  return steps;
-}
-
-function computeStepOffsets(plan: RoutePlan): number[] {
-  const offsets: number[] = [];
-  let acc = 0;
-  for (const step of plan.steps) {
-    offsets.push(acc);
-    acc += step.distanceM;
-  }
-  return offsets;
-}
-
-function formatStepInstruction(
-  maneuver: RouteGuidanceManeuver,
-  name?: string,
-): string {
-  const base = MANEUVER_LABELS[maneuver];
-  return name ? `${name}方面へ${base}` : base;
-}
-
-function getOrientedEdgePoints(
-  hop: AdjacencyEdge,
-  nodeMap: Map<string, RoadNode>,
-): readonly WorldPoint[] {
-  const pts = getEdgePoints(hop.edge, nodeMap);
-  return hop.reversed ? [...pts].reverse() : pts;
-}
-
-function shortestAngleDiffDeg(fromDeg: number, toDeg: number): number {
-  return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
+  PLAN_SEGMENT_EDGE_IDS.set(plan, segmentEdgeIds);
+  return plan;
 }

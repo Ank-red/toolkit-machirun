@@ -17,6 +17,7 @@ import type {
   RoadEdge,
   RoadGraph,
   RoadNode,
+  TravelMode,
   WorldCoordinateTransform,
   WorldPoint,
 } from "./types.ts";
@@ -73,6 +74,12 @@ interface RawPolyline {
   oneWay: boolean;
   widthM?: number;
   name?: string;
+  roadClass?: "arterial" | "street" | "footway" | "transit";
+  allowedModes?: readonly TravelMode[];
+  speedLimitKmh?: number;
+  supportCount?: number;
+  routeId?: string;
+  routeColor?: string;
 }
 
 interface SplitCandidate {
@@ -425,6 +432,34 @@ function extractPolylines(
         typeof properties.name === "string" && properties.name.length > 0
           ? properties.name
           : undefined;
+      const roadClass = parseRoadClass(properties.roadClass);
+      const allowedModes = parseAllowedModes(properties.allowedModes);
+      const speedLimitKmh =
+        typeof properties.speedLimitKmh === "number" &&
+        Number.isFinite(properties.speedLimitKmh) &&
+        properties.speedLimitKmh > 0
+          ? properties.speedLimitKmh
+          : undefined;
+      const supportCount =
+        typeof properties.supportCount === "number" &&
+        Number.isFinite(properties.supportCount) &&
+        properties.supportCount >= 0
+          ? properties.supportCount
+          : undefined;
+      const routeId =
+        typeof properties.routeId === "string" && properties.routeId.length > 0
+          ? properties.routeId
+          : typeof properties.RouteId === "string" &&
+              properties.RouteId.length > 0
+            ? properties.RouteId
+            : undefined;
+      const routeColor =
+        typeof properties.routeColor === "string" &&
+        properties.routeColor.length > 0
+          ? properties.routeColor
+          : typeof properties.color === "string" && properties.color.length > 0
+            ? properties.color
+            : undefined;
       const lineLists =
         geometry.type === "LineString"
           ? [geometry.coordinates]
@@ -440,6 +475,12 @@ function extractPolylines(
             oneWay,
             ...(widthM !== undefined ? { widthM } : {}),
             ...(name ? { name } : {}),
+            ...(roadClass ? { roadClass } : {}),
+            ...(allowedModes ? { allowedModes } : {}),
+            ...(speedLimitKmh !== undefined ? { speedLimitKmh } : {}),
+            ...(supportCount !== undefined ? { supportCount } : {}),
+            ...(routeId ? { routeId } : {}),
+            ...(routeColor ? { routeColor } : {}),
           });
         }
       }
@@ -480,7 +521,42 @@ function pushEdgeIfValid(
     points: [...points],
     ...(poly.widthM !== undefined ? { widthM: poly.widthM } : {}),
     ...(poly.name ? { name: poly.name } : {}),
+    ...(poly.roadClass ? { roadClass: poly.roadClass } : {}),
+    ...(poly.allowedModes ? { allowedModes: [...poly.allowedModes] } : {}),
+    ...(poly.speedLimitKmh !== undefined
+      ? { speedLimitKmh: poly.speedLimitKmh }
+      : {}),
+    ...(poly.supportCount !== undefined
+      ? { supportCount: poly.supportCount }
+      : {}),
+    ...(poly.routeId ? { routeId: poly.routeId } : {}),
+    ...(poly.routeColor ? { routeColor: poly.routeColor } : {}),
   });
+}
+
+function parseRoadClass(
+  raw: unknown,
+): "arterial" | "street" | "footway" | "transit" | undefined {
+  return raw === "arterial" ||
+    raw === "street" ||
+    raw === "footway" ||
+    raw === "transit"
+    ? raw
+    : undefined;
+}
+
+function parseAllowedModes(raw: unknown): readonly TravelMode[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const modes: TravelMode[] = [];
+  for (const item of raw) {
+    if (
+      (item === "driving" || item === "transit" || item === "walking") &&
+      !modes.includes(item)
+    ) {
+      modes.push(item);
+    }
+  }
+  return modes.length > 0 ? modes : undefined;
 }
 
 function intersectSegments2D(
