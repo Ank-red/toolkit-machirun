@@ -59,8 +59,12 @@
       "default": "./dist/core/cloud.js"
     },
     "./routing": {
-      "types": "./dist/core/routing.d.ts",
-      "default": "./dist/core/routing.js"
+      "types": "./dist/routing/index.d.ts",
+      "default": "./dist/routing/index.js"
+    },
+    "./vr-minimap": {
+      "types": "./dist/vr-minimap/index.d.ts",
+      "default": "./dist/vr-minimap/index.js"
     },
     "./position": {
       "types": "./dist/core/position.d.ts",

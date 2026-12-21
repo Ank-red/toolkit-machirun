@@ -83,6 +83,40 @@ export {
   type SnapToRoadOptions,
 } from "./core/routing.js";
 export {
+  buildSequentialStopsRoute,
+  composeActiveMultiStopRoute,
+  type BuildSequentialStopsRouteOptions,
+  type ComposeActiveMultiStopRouteOptions,
+  type SequentialStopsRoute,
+} from "./core/multiStopRoute.js";
+export {
+  DEFAULT_STOP_GEO_DELTA_DEG,
+  normalizeStopNameForMatch,
+  resolveStopSequenceWorldPoints,
+  type ResolvedStopWorldPoint,
+  type ResolveStopSequenceOptions,
+  type StopLocationInput,
+  type StopMatchSource,
+  type StopSequenceInput,
+} from "./core/stopMatching.js";
+export {
+  clearMiniMapCanvasCache,
+  computeAutoZoomMiniMapViewport,
+  DEFAULT_CRUISING_AHEAD_M,
+  DEFAULT_MINIMAP_ZOOM_SMOOTHING,
+  DEFAULT_VR_MINIMAP_THEME,
+  MAX_MINIMAP_ZOOM,
+  MIN_MINIMAP_ZOOM,
+  renderMapCanvasFrame,
+  renderNavigationMiniMapDataUrl,
+  renderNavigationMiniMapPngBase64,
+  type AutoZoomMiniMapViewportOptions,
+  type CanvasThemeColors,
+  type MapCanvasRenderParams,
+  type MiniMapPositionInput,
+  type RenderNavigationMiniMapOptions,
+} from "./core/vrMiniMap.js";
+export {
   decryptTelemetryBatch,
   DEFAULT_BUCKET_DURATION_MS,
   DEFAULT_MAX_BUFFER_SIZE,
