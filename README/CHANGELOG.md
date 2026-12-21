@@ -1,5 +1,12 @@
 # 更新履歴
 
+## [1.0.0-pre.4] - 2026-12-22
+
+### 🐛 修正
+
+- 地図データの更新直後に古い情報が表示されないよう最新取得に対応 ([`6ccad7f`](https://github.com/Ank-red/toolkit-machirun/commit/6ccad7f))
+- 移動記録の送信失敗時に記録を失わず時間区切りで連続送信できるよう改善 ([`23b3935`](https://github.com/Ank-red/toolkit-machirun/commit/23b3935))
+
 ## [1.0.0-pre.3] - 2026-12-22
 
 ### ✨ 追加
