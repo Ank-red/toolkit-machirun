@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   decryptTelemetryBatch,
+  DEFAULT_MAX_BUFFER_SIZE,
   encryptTelemetryBatch,
   generateTelemetryKeyPair,
   TELEMETRY_ALGORITHM,
@@ -165,5 +166,243 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
     collector.setOptedIn(false);
     expect(collector.bufferedCount).toBe(0);
     expect(await collector.flush()).toBeNull();
+  });
+
+  test("既定バッファ上限は 2000 件で、時刻逆行時は直前サンプル時刻へ単調非減少クランプする", () => {
+    expect(DEFAULT_MAX_BUFFER_SIZE).toBe(2_000);
+    const collector = new TelemetryCollector({
+      optedIn: true,
+      minDistanceM: 5,
+      bucketDurationMs: 60_000,
+      sampleTimeStepMs: 1_000,
+    });
+
+    expect(
+      collector.recordSample({
+        timestampMs: 70_500,
+        x: 0,
+        y: 0,
+        z: 0,
+        source: "osc",
+      }),
+    ).toBe(true);
+    // 微小逆行（68_000 -> 70_500 にクランプ）
+    expect(
+      collector.recordSample({
+        timestampMs: 68_000,
+        x: 10,
+        y: 0,
+        z: 0,
+        source: "osc",
+      }),
+    ).toBe(true);
+
+    const batches = collector.peekPendingBatches();
+    expect(batches).toHaveLength(1);
+    expect(batches[0]?.payload.bucketStartMs).toBe(60_000);
+    expect(batches[0]?.payload.samples.map((s) => s.offsetMs)).toEqual([
+      10_000, 10_000,
+    ]);
+  });
+
+  test("180 秒連続走行を 3 バケットに分割し、境界アンカー共有と offsetMs 範囲を厳密保証する", () => {
+    const collector = new TelemetryCollector({
+      optedIn: true,
+      minDistanceM: 5,
+      bucketDurationMs: 60_000,
+      sampleTimeStepMs: 1_000,
+    });
+
+    // 0s..170s まで 10s 間隔で 18 点（各区間移動距離 20m <= 45m）
+    for (let i = 0; i < 18; i += 1) {
+      expect(
+        collector.recordSample({
+          timestampMs: i * 10_000,
+          x: i * 20,
+          y: 0,
+          z: 0,
+          source: "gps",
+        }),
+      ).toBe(true);
+    }
+
+    const batches = collector.peekPendingBatches();
+    expect(batches).toHaveLength(3);
+    expect(batches.map((b) => b.payload.bucketStartMs)).toEqual([
+      0, 60_000, 120_000,
+    ]);
+    expect(batches.map((b) => b.consumedCount)).toEqual([6, 6, 6]);
+
+    // バケット 0 はアンカーなし 6 点、バケット 1/2 は直前最終点を offsetMs: 0 で複製して 7 点
+    expect(batches[0]?.payload.samples).toHaveLength(6);
+    expect(batches[1]?.payload.samples).toHaveLength(7);
+    expect(batches[1]?.payload.samples[0]).toMatchObject({
+      offsetMs: 0,
+      x: 100,
+    });
+    expect(batches[1]?.payload.samples[1]).toMatchObject({
+      offsetMs: 0,
+      x: 120,
+    });
+    expect(batches[2]?.payload.samples).toHaveLength(7);
+    expect(batches[2]?.payload.samples[0]).toMatchObject({
+      offsetMs: 0,
+      x: 220,
+    });
+
+    for (const batch of batches) {
+      for (const s of batch.payload.samples) {
+        expect(s.offsetMs).toBeGreaterThanOrEqual(0);
+        expect(s.offsetMs).toBeLessThan(60_000);
+      }
+    }
+
+    // 先頭バケットのみ確定消費しても、次バケットに #lastCommittedSample アンカーが維持される
+    collector.commitBatch(batches[0]!.consumedCount);
+    const remaining = collector.peekPendingBatches();
+    expect(remaining).toHaveLength(2);
+    expect(remaining[0]?.payload.bucketStartMs).toBe(60_000);
+    expect(remaining[0]?.payload.samples[0]).toMatchObject({
+      offsetMs: 0,
+      x: 100,
+    });
+    expect(remaining[0]?.consumedCount).toBe(6);
+
+    // clear() で #lastCommittedSample も破棄される
+    collector.clear();
+    collector.recordSample({
+      timestampMs: 65_000,
+      x: 110,
+      y: 0,
+      z: 0,
+      source: "gps",
+    });
+    const afterClear = collector.peekPendingBatches();
+    expect(afterClear[0]?.payload.samples).toHaveLength(1);
+  });
+
+  test("非連続走行（時間差 > 30s または距離 > 45m）では境界アンカーを付与しない", () => {
+    const collector = new TelemetryCollector({
+      optedIn: true,
+      minDistanceM: 5,
+      bucketDurationMs: 60_000,
+    });
+
+    collector.recordSample({
+      timestampMs: 20_000,
+      x: 0,
+      y: 0,
+      z: 0,
+      source: "gps",
+    });
+    // 時間差 45_000ms > 30_000ms
+    collector.recordSample({
+      timestampMs: 65_000,
+      x: 10,
+      y: 0,
+      z: 0,
+      source: "gps",
+    });
+    // 距離 60m > 45m（時間差 60_000ms も超過だが近接時刻ケースを別で確認）
+    collector.recordSample({
+      timestampMs: 119_000,
+      x: 20,
+      y: 0,
+      z: 0,
+      source: "gps",
+    });
+    collector.recordSample({
+      timestampMs: 121_000,
+      x: 70,
+      y: 0,
+      z: 0,
+      source: "gps",
+    });
+
+    const batches = collector.peekPendingBatches();
+    expect(batches).toHaveLength(3);
+    expect(batches[1]?.payload.samples).toHaveLength(2);
+    expect(batches[2]?.payload.samples).toHaveLength(1);
+    expect(batches[2]?.payload.samples[0]?.x).toBe(70);
+  });
+
+  test("shift() 発生時も残存実サンプルから bucketStartMs を算出し、flush 失敗時はバッファを保持する", async () => {
+    const keyPair = await generateTelemetryKeyPair("k-retry");
+    let failOnFlush = true;
+    let receivedCount = 0;
+    const collector = new TelemetryCollector({
+      optedIn: true,
+      recipientKey: keyPair.publicKeyConfig,
+      maxBufferSize: 2,
+      minDistanceM: 5,
+      bucketDurationMs: 60_000,
+      onFlush: () => {
+        if (failOnFlush) {
+          throw new Error("送信エラー");
+        }
+        receivedCount += 1;
+      },
+    });
+
+    collector.recordSample({
+      timestampMs: 10_000,
+      x: 0,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+    collector.recordSample({
+      timestampMs: 70_000,
+      x: 10,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+    // maxBufferSize=2 のため先頭 10_000ms が shift() される
+    collector.recordSample({
+      timestampMs: 80_000,
+      x: 20,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+
+    expect(collector.bufferedCount).toBe(2);
+    expect(collector.peekPendingBatches()[0]?.payload.bucketStartMs).toBe(
+      60_000,
+    );
+
+    await expect(collector.flush()).rejects.toThrow("送信エラー");
+    expect(collector.bufferedCount).toBe(2);
+
+    failOnFlush = false;
+    const envelope = await collector.flush();
+    expect(envelope).not.toBeNull();
+    expect(receivedCount).toBe(1);
+    expect(collector.bufferedCount).toBe(0);
+
+    // drainPayload() 互換確認と #lastCommittedSample 更新
+    collector.recordSample({
+      timestampMs: 90_000,
+      x: 30,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+    const drained = collector.drainPayload();
+    expect(drained?.samples).toHaveLength(1);
+    expect(collector.bufferedCount).toBe(0);
+    collector.recordSample({
+      timestampMs: 120_000,
+      x: 35,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+    const nextAfterDrain = collector.peekPendingBatches();
+    expect(nextAfterDrain[0]?.payload.samples[0]).toMatchObject({
+      offsetMs: 0,
+      x: 30,
+    });
   });
 });

@@ -25,7 +25,7 @@ export declare const DEFAULT_SAMPLE_TIME_STEP_MS = 1000;
 /** 既定の最小移動距離間引き（メートル） */
 export declare const DEFAULT_MIN_DISTANCE_M = 5;
 /** 既定のメモリバッファ最大件数 */
-export declare const DEFAULT_MAX_BUFFER_SIZE = 500;
+export declare const DEFAULT_MAX_BUFFER_SIZE = 2000;
 /** `generateTelemetryKeyPair` の返り値 */
 export interface GeneratedTelemetryKeyPair {
   /** クライアントへ配布する公開鍵設定 */
@@ -54,12 +54,19 @@ export interface TelemetryCollectorOptions {
   readonly sampleTimeStepMs?: number;
   /** 座標の丸め小数桁数（既定 `1` = 0.1m 単位） */
   readonly coordPrecisionDecimals?: number;
-  /** メモリバッファ上限件数（既定 `500`） */
+  /** メモリバッファ上限件数（既定 `2_000`） */
   readonly maxBufferSize?: number;
   /** 暗号化済み封筒の送信コールバック（任意） */
   readonly onFlush?: (
     envelope: EncryptedTelemetryEnvelope,
   ) => void | Promise<void>;
+}
+/** `peekPendingBatches()` が返す未送信バケットと消費件数の組 */
+export interface PendingTelemetryBatch {
+  /** 匿名化・時刻丸め済みの送信対象バッチ（各サンプルで `0 <= offsetMs < bucketDurationMs`） */
+  readonly payload: TelemetryBatchPayload;
+  /** 送信成功時に `commitBatch()` で消費する実サンプル件数（境界アンカー複製分を除く） */
+  readonly consumedCount: number;
 }
 /**
  * テレメトリ受信用の ECDH P-256 鍵ペアを WebCrypto で生成する
@@ -125,19 +132,38 @@ export declare class TelemetryCollector {
    */
   recordSample(sample: PositionSample): boolean;
   /**
-   * バッファ内の未送信バッチを取り出して内部バッファを空にする
+   * 内部バッファを `bucketDurationMs` 境界ごとの送信待ちバッチ列として非破壊取得する
+   *
+   * 各バッチは `0 <= offsetMs < bucketDurationMs` を厳密に満たし、
+   * `bucketStartMs` はそのバケットの実サンプルから算出される。
+   * 直前バケット（または送信確定済み最終サンプル）から連続走行している場合は
+   * 先頭アンカー点を複製付与し、フラッシュ境界での途切れを防ぐ。
+   *
+   * @returns バッチと実消費件数 `consumedCount` の配列（未同意または空時は空配列）
+   */
+  peekPendingBatches(): PendingTelemetryBatch[];
+  /**
+   * 送信成功したバッチの実サンプル件数をバッファ先頭から確定削除し、境界アンカー元を更新する
+   *
+   * @param consumedCount `peekPendingBatches()` が返した `consumedCount`（アンカー複製分を除く）
+   */
+  commitBatch(consumedCount: number): void;
+  /**
+   * バッファ内の未送信バッチを取り出して内部バッファを空にする（既存互換 API）
    *
    * 未同意・バッファ空の場合は完全 No-Op として `null` を返す。
+   * 消費後の最終実サンプルは境界アンカー連続性のため記憶される。
    */
   drainPayload(): TelemetryBatchPayload | null;
   /**
-   * バッファ内のサンプルを暗号化封筒化して出力する
+   * バッファ内のサンプルをバケットごとに暗号化封筒化して非破壊送信する
    *
+   * `onFlush` が失敗・例外送出したバッチ以降はバッファから削除せず次回リトライに保持する。
    * 未同意・バッファ空・公開鍵未設定の場合は完全 No-Op として `null` を返す。
    */
   flush(): Promise<EncryptedTelemetryEnvelope | null>;
   /**
-   * バッファ・前回座標・揮発セッション ID を即時破棄する
+   * バッファ・前回座標・確定済み境界アンカー・揮発セッション ID を即時破棄する
    */
   clear(): void;
 }

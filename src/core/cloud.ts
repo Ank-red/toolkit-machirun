@@ -85,6 +85,8 @@ export interface FetchCloudMapOptions {
   readonly fetchFn?: typeof fetch;
   /** リクエスト中断シグナル（省略可） */
   readonly signal?: AbortSignal;
+  /** キャッシュを無視して最新データを再取得するか（`true` で `cache: "no-store"` と `_cb` クエリを付与） */
+  readonly bustCache?: boolean;
   /** マニフェストに座標変換が含まれない場合の既定値 */
   readonly defaultCoordinateTransform?: WorldCoordinateTransform;
   /** スポット→最寄り道路ノードのスナップ許容距離（メートル、既定 `200`） */
@@ -299,9 +301,11 @@ export function resolveFeatureNearestRoadNodeId(
 /**
  * クラウド地図カタログ／マニフェスト・全レイヤー・道路グラフを一括取得・正規化する
  *
- * ETag キャッシュが機能するよう `cache: "no-store"` は指定しない。
- * `roadGraphUrl` が未設定または取得・検証に失敗した場合は、`road` / `bus-route`
- * レイヤーから道路グラフを自動構築する。
+ * 通常時は `manifest.dataVersion` または `manifest.generatedAt` を `v` クエリとして
+ * 道路グラフ・各レイヤー URL に自動付与し、マニフェスト更新直後の古いキャッシュ参照を防ぐ。
+ * `bustCache: true` 指定時は全リクエストに `cache: "no-store"` と `_cb` クエリを付与する
+ * （カスタム HTTP ヘッダーは追加せず CORS プリフライトを増やさない）。
+ * `roadGraphUrl` が未設定または取得・検証に失敗した場合は、`road` レイヤーから道路グラフを自動構築する。
  *
  * @param options 取得先 URL・対象ワールド・`fetch` 差し替え等のオプション
  * @returns 地図描画・経路探索にそのまま利用できる `CloudMapBundle`
@@ -313,6 +317,8 @@ export async function fetchCloudMapBundle(
   if (typeof fetchFn !== "function") {
     throw new Error("この実行環境では fetch API が利用できません。");
   }
+  const bustCache = options.bustCache === true;
+  const cacheBuster = bustCache ? String(Date.now()) : undefined;
 
   let catalog: MapCatalogV1 | null = null;
   let world: MapCatalogWorldEntry | null = null;
@@ -329,7 +335,12 @@ export async function fetchCloudMapBundle(
     if (!catalogUrl) {
       throw new Error("catalogUrl が許可されない URL 形式です。");
     }
-    const rawCatalog = await fetchJson(fetchFn, catalogUrl, options.signal);
+    const rawCatalog = await fetchJson(
+      fetchFn,
+      catalogUrl,
+      options.signal,
+      cacheBuster,
+    );
     catalog = normalizeMapCatalog(rawCatalog, catalogUrl);
     const targetWorldId = options.worldId ?? catalog.defaultWorldId;
     world = catalog.worlds.find((entry) => entry.id === targetWorldId) ?? null;
@@ -349,10 +360,13 @@ export async function fetchCloudMapBundle(
     fetchFn,
     targetManifestUrl,
     options.signal,
+    cacheBuster,
   );
   const manifest = normalizeMapManifest(rawManifest, {
     manifestUrl: targetManifestUrl,
   });
+  const versionToken =
+    manifest.dataVersion?.trim() || manifest.generatedAt?.trim() || undefined;
 
   const coordinateTransform =
     manifest.coordinateTransform ??
@@ -361,7 +375,13 @@ export async function fetchCloudMapBundle(
 
   const layers = await Promise.all(
     manifest.layers.map(async (entry): Promise<MapLayerSource> => {
-      const rawGeo = await fetchJson(fetchFn, entry.url, options.signal);
+      const rawGeo = await fetchJson(
+        fetchFn,
+        entry.url,
+        options.signal,
+        cacheBuster,
+        versionToken,
+      );
       const parsed = parseSafeGeoJson(rawGeo);
       const collection = isPlanarWorldGeoJson(parsed)
         ? convertWorldGeoJsonToCrs84(parsed, coordinateTransform)
@@ -380,6 +400,8 @@ export async function fetchCloudMapBundle(
         fetchFn,
         manifest.roadGraphUrl,
         options.signal,
+        cacheBuster,
+        versionToken,
       );
       roadGraph = validateRoadGraph(rawGraph);
     } catch {
@@ -739,12 +761,30 @@ function extractFeatureAnchorPosition(feature: MapFeature): GeoPosition | null {
   }
 }
 
+function appendQueryParam(rawUrl: string, key: string, value: string): string {
+  const hashIdx = rawUrl.indexOf("#");
+  const base = hashIdx >= 0 ? rawUrl.slice(0, hashIdx) : rawUrl;
+  const hash = hashIdx >= 0 ? rawUrl.slice(hashIdx) : "";
+  return `${base}${base.includes("?") ? "&" : "?"}${encodeURIComponent(key)}=${encodeURIComponent(value)}${hash}`;
+}
+
 async function fetchJson(
   fetchFn: typeof fetch,
-  url: string,
+  rawUrl: string,
   signal?: AbortSignal,
+  cacheBuster?: string,
+  versionToken?: string,
 ): Promise<unknown> {
-  const response = await fetchFn(url, signal ? { signal } : undefined);
+  let url = versionToken ? appendQueryParam(rawUrl, "v", versionToken) : rawUrl;
+  if (cacheBuster) url = appendQueryParam(url, "_cb", cacheBuster);
+  const init: RequestInit | undefined =
+    signal || cacheBuster
+      ? {
+          ...(signal ? { signal } : {}),
+          ...(cacheBuster ? { cache: "no-store" } : {}),
+        }
+      : undefined;
+  const response = await fetchFn(url, init);
   if (!response.ok) {
     throw new Error(`リソース取得に失敗しました (${response.status}): ${url}`);
   }

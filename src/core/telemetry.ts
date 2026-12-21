@@ -47,7 +47,13 @@ export const DEFAULT_SAMPLE_TIME_STEP_MS = 1_000;
 export const DEFAULT_MIN_DISTANCE_M = 5;
 
 /** 既定のメモリバッファ最大件数 */
-export const DEFAULT_MAX_BUFFER_SIZE = 500;
+export const DEFAULT_MAX_BUFFER_SIZE = 2_000;
+
+/** 連続走行とみなして境界アンカー点を共有する最大時間差（ミリ秒） */
+const MAX_CONTINUITY_GAP_MS = 30_000;
+
+/** 連続走行とみなして境界アンカー点を共有する最大水平・3D 距離（メートル） */
+const MAX_CONTINUITY_DISTANCE_M = 45;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -81,12 +87,30 @@ export interface TelemetryCollectorOptions {
   readonly sampleTimeStepMs?: number;
   /** 座標の丸め小数桁数（既定 `1` = 0.1m 単位） */
   readonly coordPrecisionDecimals?: number;
-  /** メモリバッファ上限件数（既定 `500`） */
+  /** メモリバッファ上限件数（既定 `2_000`） */
   readonly maxBufferSize?: number;
   /** 暗号化済み封筒の送信コールバック（任意） */
   readonly onFlush?: (
     envelope: EncryptedTelemetryEnvelope,
   ) => void | Promise<void>;
+}
+
+/** `peekPendingBatches()` が返す未送信バケットと消費件数の組 */
+export interface PendingTelemetryBatch {
+  /** 匿名化・時刻丸め済みの送信対象バッチ（各サンプルで `0 <= offsetMs < bucketDurationMs`） */
+  readonly payload: TelemetryBatchPayload;
+  /** 送信成功時に `commitBatch()` で消費する実サンプル件数（境界アンカー複製分を除く） */
+  readonly consumedCount: number;
+}
+
+/** 内部バッファに保持する生タイムスタンプ付き位置サンプル */
+interface BufferedTelemetrySample {
+  readonly timestampMs: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yawDeg?: number;
+  readonly speedMps?: number;
 }
 
 // ─── ⑤ 公開関数・クラス ─────────────────────────────────────
@@ -300,9 +324,9 @@ export class TelemetryCollector {
   readonly #onFlush: TelemetryCollectorOptions["onFlush"];
 
   #sessionId: string | null = null;
-  #bucketStartMs: number | null = null;
-  #lastRecorded: { x: number; y: number; z: number } | null = null;
-  #buffer: TelemetryBatchSample[] = [];
+  #lastRecorded: BufferedTelemetrySample | null = null;
+  #lastCommittedSample: BufferedTelemetrySample | null = null;
+  #buffer: BufferedTelemetrySample[] = [];
 
   constructor(options: TelemetryCollectorOptions = {}) {
     // 既定は必ず false（Fail-Closed）
@@ -392,17 +416,241 @@ export class TelemetryCollector {
     if (this.#sessionId === null) {
       this.#sessionId = createRandomSessionId();
     }
-    if (this.#bucketStartMs === null) {
-      this.#bucketStartMs =
-        Math.floor(sample.timestampMs / this.#bucketDurationMs) *
-        this.#bucketDurationMs;
+
+    // 時刻の微小逆行時は直前サンプル時刻へ単調非減少クランプする
+    const timestampMs =
+      this.#lastRecorded !== null &&
+      sample.timestampMs < this.#lastRecorded.timestampMs
+        ? this.#lastRecorded.timestampMs
+        : sample.timestampMs;
+
+    const entry: BufferedTelemetrySample = {
+      timestampMs,
+      x: sample.x,
+      y: sample.y,
+      z: sample.z,
+      ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
+        ? { yawDeg: sample.yawDeg }
+        : {}),
+      ...(sample.speedMps !== undefined &&
+      Number.isFinite(sample.speedMps) &&
+      sample.speedMps >= 0
+        ? { speedMps: sample.speedMps }
+        : {}),
+    };
+
+    if (this.#buffer.length >= this.#maxBufferSize) {
+      this.#buffer.shift();
+    }
+    this.#buffer.push(entry);
+    this.#lastRecorded = entry;
+    return true;
+  }
+
+  /**
+   * 内部バッファを `bucketDurationMs` 境界ごとの送信待ちバッチ列として非破壊取得する
+   *
+   * 各バッチは `0 <= offsetMs < bucketDurationMs` を厳密に満たし、
+   * `bucketStartMs` はそのバケットの実サンプルから算出される。
+   * 直前バケット（または送信確定済み最終サンプル）から連続走行している場合は
+   * 先頭アンカー点を複製付与し、フラッシュ境界での途切れを防ぐ。
+   *
+   * @returns バッチと実消費件数 `consumedCount` の配列（未同意または空時は空配列）
+   */
+  peekPendingBatches(): PendingTelemetryBatch[] {
+    if (
+      !this.#optedIn ||
+      this.#buffer.length === 0 ||
+      this.#sessionId === null
+    ) {
+      return [];
     }
 
-    const rawOffset = Math.max(0, sample.timestampMs - this.#bucketStartMs);
-    const offsetMs =
-      Math.floor(rawOffset / this.#sampleTimeStepMs) * this.#sampleTimeStepMs;
+    const batches: PendingTelemetryBatch[] = [];
+    let startIdx = 0;
 
-    const entry: TelemetryBatchSample = {
+    while (startIdx < this.#buffer.length) {
+      const first = this.#buffer[startIdx]!;
+      const bucketStartMs = this.#computeBucketStartMs(first.timestampMs);
+      let endIdx = startIdx + 1;
+      while (
+        endIdx < this.#buffer.length &&
+        this.#computeBucketStartMs(this.#buffer[endIdx]!.timestampMs) ===
+          bucketStartMs
+      ) {
+        endIdx += 1;
+      }
+
+      const prevTail =
+        batches.length === 0
+          ? this.#lastCommittedSample
+          : (this.#buffer[startIdx - 1] ?? null);
+      const samples: TelemetryBatchSample[] = [];
+      if (prevTail !== null && isContinuousSample(prevTail, first)) {
+        const anchorOffsetMs =
+          prevTail.timestampMs < bucketStartMs
+            ? 0
+            : this.#toBoundedOffsetMs(prevTail.timestampMs, bucketStartMs);
+        samples.push(this.#toBatchSample(prevTail, anchorOffsetMs));
+      }
+
+      for (let i = startIdx; i < endIdx; i += 1) {
+        const sample = this.#buffer[i]!;
+        samples.push(
+          this.#toBatchSample(
+            sample,
+            this.#toBoundedOffsetMs(sample.timestampMs, bucketStartMs),
+          ),
+        );
+      }
+
+      batches.push({
+        payload: {
+          schemaVersion: 1,
+          sessionId: this.#sessionId,
+          bucketStartMs,
+          bucketDurationMs: this.#bucketDurationMs,
+          samples,
+        },
+        consumedCount: endIdx - startIdx,
+      });
+      startIdx = endIdx;
+    }
+
+    return batches;
+  }
+
+  /**
+   * 送信成功したバッチの実サンプル件数をバッファ先頭から確定削除し、境界アンカー元を更新する
+   *
+   * @param consumedCount `peekPendingBatches()` が返した `consumedCount`（アンカー複製分を除く）
+   */
+  commitBatch(consumedCount: number): void {
+    if (!Number.isFinite(consumedCount) || consumedCount <= 0) {
+      return;
+    }
+    const removeCount = Math.min(
+      this.#buffer.length,
+      Math.floor(consumedCount),
+    );
+    if (removeCount <= 0) {
+      return;
+    }
+    const removed = this.#buffer.splice(0, removeCount);
+    const tail = removed[removed.length - 1];
+    if (tail) {
+      this.#lastCommittedSample = tail;
+    }
+  }
+
+  /**
+   * バッファ内の未送信バッチを取り出して内部バッファを空にする（既存互換 API）
+   *
+   * 未同意・バッファ空の場合は完全 No-Op として `null` を返す。
+   * 消費後の最終実サンプルは境界アンカー連続性のため記憶される。
+   */
+  drainPayload(): TelemetryBatchPayload | null {
+    if (
+      !this.#optedIn ||
+      this.#buffer.length === 0 ||
+      this.#sessionId === null
+    ) {
+      return null;
+    }
+    const first = this.#buffer[0]!;
+    const bucketStartMs = this.#computeBucketStartMs(first.timestampMs);
+    const samples = this.#buffer.map((sample) =>
+      this.#toBatchSample(
+        sample,
+        this.#toRawOffsetMs(sample.timestampMs, bucketStartMs),
+      ),
+    );
+    const payload: TelemetryBatchPayload = {
+      schemaVersion: 1,
+      sessionId: this.#sessionId,
+      bucketStartMs,
+      bucketDurationMs: this.#bucketDurationMs,
+      samples,
+    };
+    this.#lastCommittedSample =
+      this.#buffer[this.#buffer.length - 1] ?? this.#lastCommittedSample;
+    this.#buffer = [];
+    return payload;
+  }
+
+  /**
+   * バッファ内のサンプルをバケットごとに暗号化封筒化して非破壊送信する
+   *
+   * `onFlush` が失敗・例外送出したバッチ以降はバッファから削除せず次回リトライに保持する。
+   * 未同意・バッファ空・公開鍵未設定の場合は完全 No-Op として `null` を返す。
+   */
+  async flush(): Promise<EncryptedTelemetryEnvelope | null> {
+    if (!this.#optedIn || !this.#recipientKey) {
+      return null;
+    }
+    const batches = this.peekPendingBatches();
+    if (batches.length === 0) {
+      return null;
+    }
+
+    let lastEnvelope: EncryptedTelemetryEnvelope | null = null;
+    for (const batch of batches) {
+      if (!this.#optedIn || !this.#recipientKey) {
+        return lastEnvelope;
+      }
+      const envelope = await encryptTelemetryBatch(
+        batch.payload,
+        this.#recipientKey,
+        { bucketDurationMs: this.#bucketDurationMs },
+      );
+      if (this.#onFlush) {
+        await this.#onFlush(envelope);
+      }
+      if (!this.#optedIn) {
+        return lastEnvelope;
+      }
+      this.commitBatch(batch.consumedCount);
+      lastEnvelope = envelope;
+    }
+    return lastEnvelope;
+  }
+
+  /**
+   * バッファ・前回座標・確定済み境界アンカー・揮発セッション ID を即時破棄する
+   */
+  clear(): void {
+    this.#buffer = [];
+    this.#lastRecorded = null;
+    this.#lastCommittedSample = null;
+    this.#sessionId = null;
+  }
+
+  #computeBucketStartMs(timestampMs: number): number {
+    return (
+      Math.floor(timestampMs / this.#bucketDurationMs) * this.#bucketDurationMs
+    );
+  }
+
+  #toRawOffsetMs(timestampMs: number, bucketStartMs: number): number {
+    const rawOffset = Math.max(0, timestampMs - bucketStartMs);
+    return (
+      Math.floor(rawOffset / this.#sampleTimeStepMs) * this.#sampleTimeStepMs
+    );
+  }
+
+  #toBoundedOffsetMs(timestampMs: number, bucketStartMs: number): number {
+    const maxOffset = Math.max(
+      0,
+      this.#bucketDurationMs - this.#sampleTimeStepMs,
+    );
+    return Math.min(maxOffset, this.#toRawOffsetMs(timestampMs, bucketStartMs));
+  }
+
+  #toBatchSample(
+    sample: BufferedTelemetrySample,
+    offsetMs: number,
+  ): TelemetryBatchSample {
+    return {
       offsetMs,
       x: this.#roundCoord(sample.x),
       y: this.#roundCoord(sample.y),
@@ -416,72 +664,6 @@ export class TelemetryCollector {
         ? { speedMps: Math.round(sample.speedMps * 10) / 10 }
         : {}),
     };
-
-    if (this.#buffer.length >= this.#maxBufferSize) {
-      this.#buffer.shift();
-    }
-    this.#buffer.push(entry);
-    this.#lastRecorded = { x: sample.x, y: sample.y, z: sample.z };
-    return true;
-  }
-
-  /**
-   * バッファ内の未送信バッチを取り出して内部バッファを空にする
-   *
-   * 未同意・バッファ空の場合は完全 No-Op として `null` を返す。
-   */
-  drainPayload(): TelemetryBatchPayload | null {
-    if (
-      !this.#optedIn ||
-      this.#buffer.length === 0 ||
-      this.#sessionId === null ||
-      this.#bucketStartMs === null
-    ) {
-      return null;
-    }
-    const payload: TelemetryBatchPayload = {
-      schemaVersion: 1,
-      sessionId: this.#sessionId,
-      bucketStartMs: this.#bucketStartMs,
-      bucketDurationMs: this.#bucketDurationMs,
-      samples: [...this.#buffer],
-    };
-    this.#buffer = [];
-    this.#bucketStartMs = null;
-    return payload;
-  }
-
-  /**
-   * バッファ内のサンプルを暗号化封筒化して出力する
-   *
-   * 未同意・バッファ空・公開鍵未設定の場合は完全 No-Op として `null` を返す。
-   */
-  async flush(): Promise<EncryptedTelemetryEnvelope | null> {
-    if (!this.#optedIn || !this.#recipientKey) {
-      return null;
-    }
-    const payload = this.drainPayload();
-    if (!payload) {
-      return null;
-    }
-
-    const envelope = await encryptTelemetryBatch(payload, this.#recipientKey, {
-      bucketDurationMs: this.#bucketDurationMs,
-    });
-    if (this.#onFlush) {
-      await this.#onFlush(envelope);
-    }
-    return envelope;
-  }
-
-  /**
-   * バッファ・前回座標・揮発セッション ID を即時破棄する
-   */
-  clear(): void {
-    this.#buffer = [];
-    this.#lastRecorded = null;
-    this.#sessionId = null;
-    this.#bucketStartMs = null;
   }
 
   #roundCoord(value: number): number {
@@ -490,6 +672,18 @@ export class TelemetryCollector {
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function isContinuousSample(
+  prev: BufferedTelemetrySample,
+  next: BufferedTelemetrySample,
+): boolean {
+  const dt = next.timestampMs - prev.timestampMs;
+  if (dt < 0 || dt > MAX_CONTINUITY_GAP_MS) {
+    return false;
+  }
+  const dist = Math.hypot(next.x - prev.x, next.y - prev.y, next.z - prev.z);
+  return dist <= MAX_CONTINUITY_DISTANCE_M;
+}
 
 function getSubtleCrypto(): SubtleCrypto {
   const subtle = globalThis.crypto?.subtle;
