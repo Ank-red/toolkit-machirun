@@ -9,6 +9,7 @@
     onToggleLayer = undefined,
     onBackgroundChange = undefined,
     onDataSourceChange = undefined,
+    showAdvancedControls = false,
   } = $props();
   const uid = $props.id();
   const DEFAULT_BOUNDS = {
@@ -120,9 +121,11 @@
 </script>
 
 <article class="border no-elevate">
-  <h6 class="small">レイヤーと背景</h6>
+  <h6 class="small">
+    {showAdvancedControls ? "レイヤーと背景" : "表示レイヤー"}
+  </h6>
 
-  {#if dataSourceOptions.length > 0}
+  {#if showAdvancedControls ? dataSourceOptions.length > 0 : dataSourceOptions.length > 1}
     <div class="field label suffix border small">
       <select
         id={`${uid}-datasource`}
@@ -176,138 +179,140 @@
     {/if}
   </div>
 
-  <div class="space"></div>
+  {#if showAdvancedControls}
+    <div class="space"></div>
 
-  <fieldset>
-    <legend>背景レイヤー</legend>
-    <nav class="group connected">
-      <button
-        type="button"
-        class={background.kind === "none" ? "fill" : "border"}
-        onclick={() => selectBackgroundKind("none")}
-      >
-        なし
-      </button>
-      <button
-        type="button"
-        class={background.kind === "image" ? "fill" : "border"}
-        onclick={() => selectBackgroundKind("image")}
-      >
-        画像
-      </button>
-      <button
-        type="button"
-        class={background.kind === "xyz" ? "fill" : "border"}
-        onclick={() => selectBackgroundKind("xyz")}
-      >
-        XYZ タイル
-      </button>
-    </nav>
+    <fieldset>
+      <legend>背景レイヤー</legend>
+      <nav class="group connected">
+        <button
+          type="button"
+          class={background.kind === "none" ? "fill" : "border"}
+          onclick={() => selectBackgroundKind("none")}
+        >
+          なし
+        </button>
+        <button
+          type="button"
+          class={background.kind === "image" ? "fill" : "border"}
+          onclick={() => selectBackgroundKind("image")}
+        >
+          画像
+        </button>
+        <button
+          type="button"
+          class={background.kind === "xyz" ? "fill" : "border"}
+          onclick={() => selectBackgroundKind("xyz")}
+        >
+          XYZ タイル
+        </button>
+      </nav>
 
-    {#if background.kind === "image"}
-      <div class="space"></div>
-      <div class="field label border small">
-        <input
-          id={`${uid}-img-url`}
-          type="url"
-          bind:value={imageUrlInput}
-          placeholder="https://..."
-        />
-        <label for={`${uid}-img-url`}>画像 URL</label>
-      </div>
-      <div class="grid">
-        <div class="s6">
-          <div class="field label border small">
-            <input
-              id={`${uid}-min-lon`}
-              type="number"
-              step="any"
-              bind:value={imageMinLon}
-            />
-            <label for={`${uid}-min-lon`}>西端経度 (minLon)</label>
+      {#if background.kind === "image"}
+        <div class="space"></div>
+        <div class="field label border small">
+          <input
+            id={`${uid}-img-url`}
+            type="url"
+            bind:value={imageUrlInput}
+            placeholder="https://..."
+          />
+          <label for={`${uid}-img-url`}>画像 URL</label>
+        </div>
+        <div class="grid">
+          <div class="s6">
+            <div class="field label border small">
+              <input
+                id={`${uid}-min-lon`}
+                type="number"
+                step="any"
+                bind:value={imageMinLon}
+              />
+              <label for={`${uid}-min-lon`}>西端経度 (minLon)</label>
+            </div>
+          </div>
+          <div class="s6">
+            <div class="field label border small">
+              <input
+                id={`${uid}-max-lon`}
+                type="number"
+                step="any"
+                bind:value={imageMaxLon}
+              />
+              <label for={`${uid}-max-lon`}>東端経度 (maxLon)</label>
+            </div>
+          </div>
+          <div class="s6">
+            <div class="field label border small">
+              <input
+                id={`${uid}-min-lat`}
+                type="number"
+                step="any"
+                bind:value={imageMinLat}
+              />
+              <label for={`${uid}-min-lat`}>南端緯度 (minLat)</label>
+            </div>
+          </div>
+          <div class="s6">
+            <div class="field label border small">
+              <input
+                id={`${uid}-max-lat`}
+                type="number"
+                step="any"
+                bind:value={imageMaxLat}
+              />
+              <label for={`${uid}-max-lat`}>北端緯度 (maxLat)</label>
+            </div>
           </div>
         </div>
-        <div class="s6">
-          <div class="field label border small">
-            <input
-              id={`${uid}-max-lon`}
-              type="number"
-              step="any"
-              bind:value={imageMaxLon}
-            />
-            <label for={`${uid}-max-lon`}>東端経度 (maxLon)</label>
+        <button type="button" class="small" onclick={applyImageBackground}>
+          <i>check</i>
+          <span>境界を適用</span>
+        </button>
+      {:else if background.kind === "xyz"}
+        <div class="space"></div>
+        <div class="field label border small">
+          <input
+            id={`${uid}-xyz-url`}
+            type="text"
+            bind:value={xyzUrlInput}
+            placeholder={"https://tiles.example/{z}/{x}/{y}.png"}
+          />
+          <label for={`${uid}-xyz-url`}>タイル URL テンプレート</label>
+        </div>
+        <div class="grid">
+          <div class="s6">
+            <div class="field label border small">
+              <input
+                id={`${uid}-xyz-min`}
+                type="number"
+                min="0"
+                max="22"
+                bind:value={xyzMinZoom}
+              />
+              <label for={`${uid}-xyz-min`}>最小ズーム</label>
+            </div>
+          </div>
+          <div class="s6">
+            <div class="field label border small">
+              <input
+                id={`${uid}-xyz-max`}
+                type="number"
+                min="0"
+                max="22"
+                bind:value={xyzMaxZoom}
+              />
+              <label for={`${uid}-xyz-max`}>最大ズーム</label>
+            </div>
           </div>
         </div>
-        <div class="s6">
-          <div class="field label border small">
-            <input
-              id={`${uid}-min-lat`}
-              type="number"
-              step="any"
-              bind:value={imageMinLat}
-            />
-            <label for={`${uid}-min-lat`}>南端緯度 (minLat)</label>
-          </div>
-        </div>
-        <div class="s6">
-          <div class="field label border small">
-            <input
-              id={`${uid}-max-lat`}
-              type="number"
-              step="any"
-              bind:value={imageMaxLat}
-            />
-            <label for={`${uid}-max-lat`}>北端緯度 (maxLat)</label>
-          </div>
-        </div>
-      </div>
-      <button type="button" class="small" onclick={applyImageBackground}>
-        <i>check</i>
-        <span>境界を適用</span>
-      </button>
-    {:else if background.kind === "xyz"}
-      <div class="space"></div>
-      <div class="field label border small">
-        <input
-          id={`${uid}-xyz-url`}
-          type="text"
-          bind:value={xyzUrlInput}
-          placeholder={"https://tiles.example/{z}/{x}/{y}.png"}
-        />
-        <label for={`${uid}-xyz-url`}>タイル URL テンプレート</label>
-      </div>
-      <div class="grid">
-        <div class="s6">
-          <div class="field label border small">
-            <input
-              id={`${uid}-xyz-min`}
-              type="number"
-              min="0"
-              max="22"
-              bind:value={xyzMinZoom}
-            />
-            <label for={`${uid}-xyz-min`}>最小ズーム</label>
-          </div>
-        </div>
-        <div class="s6">
-          <div class="field label border small">
-            <input
-              id={`${uid}-xyz-max`}
-              type="number"
-              min="0"
-              max="22"
-              bind:value={xyzMaxZoom}
-            />
-            <label for={`${uid}-xyz-max`}>最大ズーム</label>
-          </div>
-        </div>
-      </div>
-      <button type="button" class="small" onclick={applyXyzBackground}>
-        <i>check</i>
-        <span>タイル設定を適用</span>
-      </button>
-    {/if}
-  </fieldset>
+        <button type="button" class="small" onclick={applyXyzBackground}>
+          <i>check</i>
+          <span>タイル設定を適用</span>
+        </button>
+      {/if}
+    </fieldset>
+  {/if}
 </article>
 
 <style>

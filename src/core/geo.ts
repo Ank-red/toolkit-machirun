@@ -36,6 +36,37 @@ export const DEFAULT_MAX_XYZ_TILES = 64;
 /** 当たり判定の既定許容距離（CSS px） */
 export const DEFAULT_HIT_THRESHOLD_PX = 12;
 
+/** 標準クラウドワールドの平面⇔CRS84 座標変換パラメータ */
+export const MACHIBAYASHI_COORDINATE_TRANSFORM: WorldCoordinateTransform =
+  Object.freeze({
+    originX: 0,
+    originZ: 0,
+    originY: 0,
+    originLon: 136.0,
+    originLat: 36.0,
+    metersPerDegreeLon: 90157.2757,
+    metersPerDegreeLat: 110945.2622,
+    rotationDeg: 0,
+    invertZ: false,
+  });
+
+/** 標準クラウドワールドの既定中心地理座標 */
+export const MACHIBAYASHI_DEFAULT_CENTER: GeoPoint = Object.freeze({
+  lon: 135.9886,
+  lat: 35.9918,
+});
+
+/** 標準クラウドワールドの既定ズームレベル */
+export const MACHIBAYASHI_DEFAULT_ZOOM = 14.5;
+
+/** 標準クラウドワールドの地理境界矩形 */
+export const MACHIBAYASHI_GEO_BOUNDS: GeoBounds = Object.freeze({
+  minLon: 135.968,
+  minLat: 35.975,
+  maxLon: 136.01,
+  maxLat: 36.01,
+});
+
 const MIN_ZOOM = 0;
 const MAX_ZOOM = 22;
 const DEG_TO_RAD = Math.PI / 180;
@@ -441,6 +472,62 @@ export function hitTestMapFeatures(
   return bestPoint ?? bestLine ?? bestPolygon;
 }
 
+/**
+ * GeoJSON コレクションが平面ワールド座標（`|x| > 180` または `|y| > 90`）を含むか判定する
+ *
+ * @param collection 判定対象の GeoJSON コレクション
+ * @returns 経緯度範囲外の有効座標を 1 点でも含む場合 `true`
+ */
+export function isPlanarWorldGeoJson(
+  collection: MapFeatureCollection,
+): boolean {
+  let foundPlanar = false;
+  for (const feature of collection.features) {
+    visitGeometryPositions(feature.geometry, (pos) => {
+      if (foundPlanar) return;
+      if (
+        Number.isFinite(pos[0]) &&
+        Number.isFinite(pos[1]) &&
+        (Math.abs(pos[0]) > 180 || Math.abs(pos[1]) > 90)
+      ) {
+        foundPlanar = true;
+      }
+    });
+    if (foundPlanar) return true;
+  }
+  return false;
+}
+
+/**
+ * 平面ワールド座標 `[x, z, y?]` の GeoJSON を CRS84 `[lon, lat, alt?]` へ純粋変換する
+ *
+ * @param collection 変換元の GeoJSON コレクション
+ * @param transform 座標変換パラメータ（省略時は `MACHIBAYASHI_COORDINATE_TRANSFORM`）
+ * @returns CRS84 座標へ変換された新しい `MapFeatureCollection`
+ */
+export function convertWorldGeoJsonToCrs84(
+  collection: MapFeatureCollection,
+  transform?: WorldCoordinateTransform,
+): MapFeatureCollection {
+  const activeTransform = transform ?? MACHIBAYASHI_COORDINATE_TRANSFORM;
+  const convertPos = (pos: GeoPosition): GeoPosition => {
+    const geo = worldToGeo(
+      { x: pos[0], y: pos[2] ?? 0, z: pos[1] },
+      activeTransform,
+    );
+    return pos.length >= 3
+      ? [geo.lon, geo.lat, geo.alt ?? 0]
+      : [geo.lon, geo.lat];
+  };
+  return {
+    type: "FeatureCollection",
+    features: collection.features.map((feature) => ({
+      ...feature,
+      geometry: convertGeometryPositions(feature.geometry, convertPos),
+    })),
+  };
+}
+
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
 
 function assertValidTransform(transform: WorldCoordinateTransform): void {
@@ -535,6 +622,31 @@ function visitGeometryPositions(
         for (const pos of ring) visit(pos);
       }
       break;
+  }
+}
+
+function convertGeometryPositions(
+  geometry: MapGeometry,
+  convert: (pos: GeoPosition) => GeoPosition,
+): MapGeometry {
+  switch (geometry.type) {
+    case "Point":
+      return { type: "Point", coordinates: convert(geometry.coordinates) };
+    case "LineString":
+      return {
+        type: "LineString",
+        coordinates: geometry.coordinates.map(convert),
+      };
+    case "MultiLineString":
+      return {
+        type: "MultiLineString",
+        coordinates: geometry.coordinates.map((line) => line.map(convert)),
+      };
+    case "Polygon":
+      return {
+        type: "Polygon",
+        coordinates: geometry.coordinates.map((ring) => ring.map(convert)),
+      };
   }
 }
 

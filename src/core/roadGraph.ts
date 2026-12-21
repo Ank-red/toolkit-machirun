@@ -7,7 +7,7 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
-import { geoToWorld } from "./geo.ts";
+import { geoToWorld, isPlanarWorldGeoJson } from "./geo.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
@@ -50,8 +50,9 @@ export interface BuildRoadGraphOptions {
   readonly gradeSeparationM?: number;
   /**
    * 入力座標をワールド `(x, y, z)` へ変換するパラメータ。
-   * 指定時は GeoJSON 座標 `[lon, lat, alt?]` を `geoToWorld` で変換し、
-   * 省略時は `[x, z, y?]` の平面ワールド座標として扱う。
+   * 入力 GeoJSON 座標が経緯度範囲（`|lon| <= 180 && |lat| <= 90`）かつ指定時は
+   * `[lon, lat, alt?]` を `geoToWorld` でメートル空間 `(x, y, z)` へ変換し、
+   * 省略時または平面座標入力時は `[x, z, y?]` の平面ワールド座標として扱う。
    */
   readonly coordinateTransform?: WorldCoordinateTransform;
   /** 既定の一方通行フラグ（既定 `false`） */
@@ -400,6 +401,13 @@ function extractPolylines(
   options: BuildRoadGraphOptions,
   defaultOneWay: boolean,
 ): RawPolyline[] {
+  const hasPlanarCoords =
+    options.coordinateTransform !== undefined &&
+    inputs.some((input) => isPlanarWorldGeoJson(input.collection));
+  const activeTransform = hasPlanarCoords
+    ? undefined
+    : options.coordinateTransform;
+
   const result: RawPolyline[] = [];
   for (const input of inputs) {
     for (const feature of input.collection.features) {
@@ -424,7 +432,7 @@ function extractPolylines(
             ? geometry.coordinates
             : [];
       for (const line of lineLists) {
-        const pts = convertPositionsToWorld(line, options.coordinateTransform);
+        const pts = convertPositionsToWorld(line, activeTransform);
         if (pts.length >= 2) {
           result.push({
             layerId: input.layerId,

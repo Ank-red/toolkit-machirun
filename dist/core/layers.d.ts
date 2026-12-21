@@ -33,6 +33,8 @@ export interface NormalizeManifestOptions {
   ) => Partial<MapLayerManifestEntry> | undefined;
   /** URL が欠落したレガシーレイヤーに適用するベースディレクトリ（例: `"/data/"`） */
   readonly legacyBaseUrl?: string;
+  /** 相対パス解決の基準となるマニフェスト URL（`https:` 絶対 URL または `/` 始まり） */
+  readonly manifestUrl?: string;
 }
 /**
  * 地図アセット・タイル・GeoJSON の URL を安全検証する
@@ -47,6 +49,21 @@ export interface NormalizeManifestOptions {
  * @returns 正規化済み安全 URL（不許可・不正な場合は `null`）
  */
 export declare function validateMapAssetUrl(rawUrl: string): string | null;
+/**
+ * マニフェスト内のアセット URL を安全に検証・解決する
+ *
+ * 既に `validateMapAssetUrl` を通過する URL はそのまま返し、相対パスの場合は
+ * `manifestUrl` を基準に同一オリジン（`https:`）または POSIX 絶対パス（`/` 始まり）へ
+ * 解決した上で再検証する。制御文字・バックスラッシュ・スキーム混入・ルート外脱出を拒否する。
+ *
+ * @param rawUrl マニフェスト内の URL または相対パス
+ * @param manifestUrl 相対解決の基準 URL（省略時は相対パス不許可）
+ * @returns 解決・検証済みの URL（不正な場合は `null`）
+ */
+export declare function resolveManifestAssetUrl(
+  rawUrl: string,
+  manifestUrl?: string,
+): string | null;
 /**
  * 指定文字列が有効な `MapLayerCategory` か判定する
  *

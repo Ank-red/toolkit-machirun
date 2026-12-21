@@ -1,0 +1,774 @@
+import { describe, expect, test } from "bun:test";
+import {
+  CloudTelemetrySender,
+  DEFAULT_CLOUD_MAP_BASE_URL,
+  DEFAULT_CLOUD_MAP_CATALOG_URL,
+  DEFAULT_TELEMETRY_ENDPOINT_URL,
+  DEFAULT_TELEMETRY_PUBKEY_URL,
+  extractNamedRouteEndpoints,
+  fetchCloudMapBundle,
+  normalizeMapCatalog,
+  resolveFeatureNearestRoadNodeId,
+} from "../src/core/cloud.ts";
+import {
+  convertWorldGeoJsonToCrs84,
+  geoToWorld,
+  isPlanarWorldGeoJson,
+  MACHIBAYASHI_COORDINATE_TRANSFORM,
+  MACHIBAYASHI_DEFAULT_CENTER,
+  MACHIBAYASHI_DEFAULT_ZOOM,
+  MACHIBAYASHI_GEO_BOUNDS,
+  worldToGeo,
+} from "../src/core/geo.ts";
+import {
+  normalizeMapManifest,
+  resolveManifestAssetUrl,
+} from "../src/core/layers.ts";
+import { buildRoadGraphFromGeoJson } from "../src/core/routing.ts";
+import {
+  decryptTelemetryBatch,
+  generateTelemetryKeyPair,
+} from "../src/core/telemetry.ts";
+import type {
+  EncryptedTelemetryEnvelope,
+  MapFeatureCollection,
+  MapLayerSource,
+  PlainTelemetryBatchV1,
+  RoadGraph,
+} from "../src/core/types.ts";
+
+describe("geo: 標準変換定数と平面ワールド GeoJSON 正規化", () => {
+  test("MACHIBAYASHI_COORDINATE_TRANSFORM が往復変換で高精度を保つ", () => {
+    const sample = { x: -1028.4, y: 12.5, z: -910.2 };
+    const geo = worldToGeo(sample, MACHIBAYASHI_COORDINATE_TRANSFORM);
+    const back = geoToWorld(geo, MACHIBAYASHI_COORDINATE_TRANSFORM);
+
+    expect(back.x).toBeCloseTo(sample.x, 6);
+    expect(back.y).toBeCloseTo(sample.y, 6);
+    expect(back.z).toBeCloseTo(sample.z, 6);
+    expect(MACHIBAYASHI_DEFAULT_CENTER).toEqual({
+      lon: 135.9886,
+      lat: 35.9918,
+    });
+    expect(MACHIBAYASHI_DEFAULT_ZOOM).toBe(14.5);
+    expect(MACHIBAYASHI_GEO_BOUNDS.minLon).toBeLessThan(
+      MACHIBAYASHI_GEO_BOUNDS.maxLon,
+    );
+  });
+
+  test("isPlanarWorldGeoJson が経緯度範囲外座標を正しく判定する", () => {
+    const geoCollection: MapFeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [135.99, 35.99] },
+          properties: {},
+        },
+      ],
+    };
+    const planarCollection: MapFeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [-520, 320, 10] },
+          properties: {},
+        },
+      ],
+    };
+    expect(isPlanarWorldGeoJson(geoCollection)).toBe(false);
+    expect(isPlanarWorldGeoJson(planarCollection)).toBe(true);
+  });
+
+  test("convertWorldGeoJsonToCrs84 が全対応ジオメトリを純粋変換する", () => {
+    const planar: MapFeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "pt",
+          geometry: { type: "Point", coordinates: [0, 0, 15] },
+          properties: { name: "原点" },
+        },
+        {
+          type: "Feature",
+          id: "ln",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 0],
+              [90.1572757, 110.9452622],
+            ],
+          },
+          properties: {},
+        },
+        {
+          type: "Feature",
+          id: "mln",
+          geometry: {
+            type: "MultiLineString",
+            coordinates: [
+              [
+                [0, 0],
+                [-90.1572757, 0],
+              ],
+            ],
+          },
+          properties: {},
+        },
+        {
+          type: "Feature",
+          id: "pg",
+          geometry: {
+            type: "Polygon",
+            coordinates: [
+              [
+                [0, 0],
+                [90.1572757, 0],
+                [90.1572757, 110.9452622],
+                [0, 0],
+              ],
+            ],
+          },
+          properties: {},
+        },
+      ],
+    };
+
+    const converted = convertWorldGeoJsonToCrs84(planar);
+    expect(converted.features[0]?.geometry).toEqual({
+      type: "Point",
+      coordinates: [136.0, 36.0, 15],
+    });
+    const lineGeom = converted.features[1]?.geometry;
+    expect(lineGeom?.type).toBe("LineString");
+    if (lineGeom?.type === "LineString") {
+      expect(lineGeom.coordinates[1]?.[0]).toBeCloseTo(136.001, 6);
+      expect(lineGeom.coordinates[1]?.[1]).toBeCloseTo(36.001, 6);
+    }
+    // 元オブジェクトが破壊されていないことを確認
+    const origPoint = planar.features[0]?.geometry;
+    expect(origPoint?.type).toBe("Point");
+    if (origPoint?.type === "Point") {
+      expect(origPoint.coordinates).toEqual([0, 0, 15]);
+    }
+    expect(converted.features[2]?.geometry.type).toBe("MultiLineString");
+    expect(converted.features[3]?.geometry.type).toBe("Polygon");
+  });
+});
+
+describe("layers: 相対 URL 解決・マニフェスト拡張・TMS タイル", () => {
+  test("resolveManifestAssetUrl が安全な相対 URL のみ解決する", () => {
+    expect(
+      resolveManifestAssetUrl("https://maps.example.test/layers/road.geojson"),
+    ).toBe("https://maps.example.test/layers/road.geojson");
+    expect(resolveManifestAssetUrl("/layers/road.geojson")).toBe(
+      "/layers/road.geojson",
+    );
+    expect(
+      resolveManifestAssetUrl(
+        "./layers/road.geojson",
+        "https://maps.example.test/v1/manifest.json",
+      ),
+    ).toBe("https://maps.example.test/v1/layers/road.geojson");
+    expect(
+      resolveManifestAssetUrl(
+        "../shared/graph.json",
+        "https://maps.example.test/worlds/a/manifest.json",
+      ),
+    ).toBe("https://maps.example.test/worlds/shared/graph.json");
+    expect(
+      resolveManifestAssetUrl("layers/road.geojson", "/maps/v1/manifest.json"),
+    ).toBe("/maps/v1/layers/road.geojson");
+    expect(
+      resolveManifestAssetUrl("../../escape.geojson", "/maps/manifest.json"),
+    ).toBeNull();
+    expect(
+      resolveManifestAssetUrl(
+        "javascript:alert(1)",
+        "https://maps.example.test/v1/manifest.json",
+      ),
+    ).toBeNull();
+    expect(
+      resolveManifestAssetUrl(
+        "layers\\road.geojson",
+        "https://maps.example.test/v1/manifest.json",
+      ),
+    ).toBeNull();
+    expect(
+      resolveManifestAssetUrl(
+        "//evil.example/road.geojson",
+        "https://maps.example.test/v1/manifest.json",
+      ),
+    ).toBeNull();
+    expect(
+      resolveManifestAssetUrl(
+        "layers/road.geojson\n",
+        "https://maps.example.test/v1/manifest.json",
+      ),
+    ).toBe("https://maps.example.test/v1/layers/road.geojson");
+    expect(
+      resolveManifestAssetUrl(
+        "layers/road\u0000.geojson",
+        "https://maps.example.test/v1/manifest.json",
+      ),
+    ).toBeNull();
+  });
+
+  test("normalizeMapManifest が V1/V2 の相対 URL と {-y} タイルテンプレートを処理する", () => {
+    const manifestUrl = "https://maps.example.test/v2/manifest.json";
+    const v2 = normalizeMapManifest(
+      {
+        schemaVersion: 2,
+        generatedAt: "2026-01-01T00:00:00Z",
+        roadGraphUrl: "./graph.json",
+        layers: [
+          {
+            id: "roads",
+            name: "道路",
+            category: "road",
+            url: "./layers/roads.geojson",
+          },
+        ],
+        tiles: [
+          {
+            id: "tms",
+            name: "TMS タイル",
+            tileUrlTemplate: "https://maps.example.test/tiles/{z}/{x}/{-y}.png",
+            minZoom: 10,
+            maxZoom: 16,
+          },
+        ],
+      },
+      { manifestUrl },
+    );
+    expect(v2.layers[0]?.url).toBe(
+      "https://maps.example.test/v2/layers/roads.geojson",
+    );
+    expect(v2.roadGraphUrl).toBe("https://maps.example.test/v2/graph.json");
+    expect(v2.tiles?.[0]?.tileUrlTemplate).toContain("{-y}");
+
+    const v1 = normalizeMapManifest(
+      {
+        schemaVersion: 1,
+        layers: [{ id: "stops", url: "stops.geojson", category: "bus-stop" }],
+      },
+      { manifestUrl },
+    );
+    expect(v1.layers[0]?.url).toBe(
+      "https://maps.example.test/v2/stops.geojson",
+    );
+  });
+});
+
+describe("routing: 経緯度座標入力時のメートル空間変換", () => {
+  test("coordinateTransform 指定時に経緯度 LineString をメートル長へ変換する", () => {
+    const startGeo = worldToGeo(
+      { x: 0, y: 0, z: 0 },
+      MACHIBAYASHI_COORDINATE_TRANSFORM,
+    );
+    const endGeo = worldToGeo(
+      { x: 100, y: 0, z: 0 },
+      MACHIBAYASHI_COORDINATE_TRANSFORM,
+    );
+    const graph = buildRoadGraphFromGeoJson(
+      [
+        {
+          layerId: "road",
+          collection: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                geometry: {
+                  type: "LineString",
+                  coordinates: [
+                    [startGeo.lon, startGeo.lat],
+                    [endGeo.lon, endGeo.lat],
+                  ],
+                },
+                properties: { name: "試験道路" },
+              },
+            ],
+          },
+        },
+      ],
+      { coordinateTransform: MACHIBAYASHI_COORDINATE_TRANSFORM },
+    );
+    expect(graph.edges.length).toBe(1);
+    expect(graph.edges[0]?.lengthM).toBeCloseTo(100, 3);
+  });
+
+  test("平面ワールド座標入力時は coordinateTransform 指定でも破壊しない", () => {
+    const graph = buildRoadGraphFromGeoJson(
+      [
+        {
+          layerId: "road",
+          collection: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                geometry: {
+                  type: "LineString",
+                  coordinates: [
+                    [0, 0],
+                    [250, 0],
+                  ],
+                },
+                properties: {},
+              },
+            ],
+          },
+        },
+      ],
+      { coordinateTransform: MACHIBAYASHI_COORDINATE_TRANSFORM },
+    );
+    expect(graph.edges[0]?.lengthM).toBeCloseTo(250, 3);
+  });
+});
+
+describe("cloud: カタログ検証・経路端点抽出・バンドル取得", () => {
+  test("既定エンドポイント定数が公開 URL と一致する", () => {
+    expect(DEFAULT_CLOUD_MAP_BASE_URL).toBe("https://maps.machirun.ank.red");
+    expect(DEFAULT_CLOUD_MAP_CATALOG_URL).toBe(
+      "https://maps.machirun.ank.red/catalog.json",
+    );
+    expect(DEFAULT_TELEMETRY_ENDPOINT_URL).toBe(
+      "https://maps.machirun.ank.red/v1/telemetry",
+    );
+    expect(DEFAULT_TELEMETRY_PUBKEY_URL).toBe(
+      "https://maps.machirun.ank.red/v1/telemetry/public-key",
+    );
+  });
+
+  test("normalizeMapCatalog が相対 manifestUrl 解決と不正入力拒否を行う", () => {
+    const catalog = normalizeMapCatalog(
+      {
+        schemaVersion: 1,
+        generatedAt: "2026-01-01T00:00:00Z",
+        defaultWorldId: "sample-a",
+        worlds: [
+          {
+            id: "sample-a",
+            name: "サンプル地区 A",
+            manifestUrl: "./sample-a/manifest.json",
+            defaultCenter: { lon: 136.0, lat: 36.0 },
+            defaultZoom: 15,
+          },
+        ],
+      },
+      "https://maps.example.test/catalog.json",
+    );
+    expect(catalog.worlds[0]?.manifestUrl).toBe(
+      "https://maps.example.test/sample-a/manifest.json",
+    );
+
+    expect(() =>
+      normalizeMapCatalog('{"schemaVersion":1,"__proto__":{"x":1}}'),
+    ).toThrow();
+    expect(() =>
+      normalizeMapCatalog({
+        schemaVersion: 1,
+        generatedAt: "2026-01-01T00:00:00Z",
+        defaultWorldId: "missing",
+        worlds: [
+          {
+            id: "sample-a",
+            name: "A",
+            manifestUrl: "https://maps.example.test/a.json",
+          },
+        ],
+      }),
+    ).toThrow();
+    expect(() =>
+      normalizeMapCatalog({
+        schemaVersion: 1,
+        generatedAt: "2026-01-01T00:00:00Z",
+        defaultWorldId: "dup",
+        worlds: [
+          {
+            id: "dup",
+            name: "A",
+            manifestUrl: "https://maps.example.test/a.json",
+          },
+          {
+            id: "dup",
+            name: "B",
+            manifestUrl: "https://maps.example.test/b.json",
+          },
+        ],
+      }),
+    ).toThrow();
+  });
+
+  test("extractNamedRouteEndpoints が優先度と距離で重複 RoadNode.id を排除する", () => {
+    const graph: RoadGraph = {
+      schemaVersion: 1,
+      nodes: [
+        { id: "n0", x: 0, y: 0, z: 0, layerId: "road" },
+        { id: "n1", x: 100, y: 0, z: 0, layerId: "road" },
+      ],
+      edges: [
+        { id: "e0", from: "n0", to: "n1", lengthM: 100, layerId: "road" },
+      ],
+    };
+    const pShop = worldToGeo(
+      { x: 1, y: 0, z: 0 },
+      MACHIBAYASHI_COORDINATE_TRANSFORM,
+    );
+    const pStop = worldToGeo(
+      { x: 20, y: 0, z: 0 },
+      MACHIBAYASHI_COORDINATE_TRANSFORM,
+    );
+    const pFar = worldToGeo(
+      { x: 900, y: 0, z: 0 },
+      MACHIBAYASHI_COORDINATE_TRANSFORM,
+    );
+    const pPublic = worldToGeo(
+      { x: 105, y: 0, z: 0 },
+      MACHIBAYASHI_COORDINATE_TRANSFORM,
+    );
+
+    const layers: MapLayerSource[] = [
+      {
+        entry: {
+          id: "shop-layer",
+          name: "店舗",
+          category: "shop",
+          url: "/shop.geojson",
+        },
+        visible: true,
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [pShop.lon, pShop.lat] },
+              properties: { name: "商店 A" },
+            },
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [pFar.lon, pFar.lat] },
+              properties: { name: "遠い商店" },
+            },
+          ],
+        },
+      },
+      {
+        entry: {
+          id: "stop-layer",
+          name: "停留所",
+          category: "bus-stop",
+          url: "/stop.geojson",
+        },
+        visible: true,
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [pStop.lon, pStop.lat] },
+              properties: { name: "中央停留所" },
+            },
+          ],
+        },
+      },
+      {
+        entry: {
+          id: "public-layer",
+          name: "公共",
+          category: "public",
+          url: "/public.geojson",
+        },
+        visible: true,
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              id: "f-public",
+              geometry: {
+                type: "Point",
+                coordinates: [pPublic.lon, pPublic.lat],
+              },
+              properties: { name: "公民館" },
+            },
+          ],
+        },
+      },
+    ];
+
+    const endpoints = extractNamedRouteEndpoints(
+      layers,
+      graph,
+      MACHIBAYASHI_COORDINATE_TRANSFORM,
+      200,
+    );
+    expect(endpoints).toEqual([
+      { id: "n0", label: "中央停留所", category: "bus-stop" },
+      { id: "n1", label: "公民館", category: "public" },
+    ]);
+    expect(new Set(endpoints.map((e) => e.id)).size).toBe(endpoints.length);
+    expect(
+      resolveFeatureNearestRoadNodeId(
+        layers[2]!.collection.features[0]!,
+        graph,
+        MACHIBAYASHI_COORDINATE_TRANSFORM,
+      ),
+    ).toBe("n1");
+  });
+
+  test("fetchCloudMapBundle が平面 GeoJSON 正規化と道路グラフ失敗時自動構築を行う", async () => {
+    const requestedCacheModes: Array<RequestCache | undefined> = [];
+    const responses = new Map<string, { status: number; body: unknown }>([
+      [
+        "https://maps.example.test/catalog.json",
+        {
+          status: 200,
+          body: {
+            schemaVersion: 1,
+            generatedAt: "2026-01-01T00:00:00Z",
+            defaultWorldId: "w1",
+            worlds: [
+              {
+                id: "w1",
+                name: "テストワールド",
+                manifestUrl: "./w1/manifest.json",
+                defaultZoom: 15,
+              },
+            ],
+          },
+        },
+      ],
+      [
+        "https://maps.example.test/w1/manifest.json",
+        {
+          status: 200,
+          body: {
+            schemaVersion: 2,
+            generatedAt: "2026-01-01T00:00:00Z",
+            roadGraphUrl: "./missing-graph.json",
+            layers: [
+              {
+                id: "roads",
+                name: "道路",
+                category: "road",
+                url: "./roads.geojson",
+              },
+              {
+                id: "stops",
+                name: "停留所",
+                category: "bus-stop",
+                url: "./stops.geojson",
+              },
+            ],
+          },
+        },
+      ],
+      [
+        "https://maps.example.test/w1/roads.geojson",
+        {
+          status: 200,
+          body: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                geometry: {
+                  type: "LineString",
+                  coordinates: [
+                    [200, 0],
+                    [300, 0],
+                  ],
+                },
+                properties: { name: "大通り" },
+              },
+            ],
+          },
+        },
+      ],
+      [
+        "https://maps.example.test/w1/stops.geojson",
+        {
+          status: 200,
+          body: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                geometry: { type: "Point", coordinates: [200, 0] },
+                properties: { name: "西口停留所" },
+              },
+            ],
+          },
+        },
+      ],
+      [
+        "https://maps.example.test/w1/missing-graph.json",
+        { status: 404, body: {} },
+      ],
+    ]);
+
+    const mockFetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      requestedCacheModes.push(init?.cache);
+      const url = typeof input === "string" ? input : input.toString();
+      const entry = responses.get(url);
+      if (!entry) return new Response("not found", { status: 404 });
+      return new Response(JSON.stringify(entry.body), {
+        status: entry.status,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const bundle = await fetchCloudMapBundle({
+      catalogUrl: "https://maps.example.test/catalog.json",
+      fetchFn: mockFetch,
+    });
+
+    expect(requestedCacheModes.every((mode) => mode !== "no-store")).toBe(true);
+    expect(bundle.world?.id).toBe("w1");
+    expect(bundle.zoom).toBe(15);
+    expect(isPlanarWorldGeoJson(bundle.layers[0]!.collection)).toBe(false);
+    expect(bundle.roadGraph.edges.length).toBe(1);
+    expect(bundle.roadGraph.edges[0]?.lengthM).toBeCloseTo(100, 3);
+    expect(bundle.routeEndpoints.length).toBe(1);
+    expect(bundle.routeEndpoints[0]?.label).toBe("西口停留所");
+  });
+});
+
+describe("cloud: CloudTelemetrySender オプトイン・E2EE・平文分岐", () => {
+  test("既定無効ではサンプル記録も通信も行わない", async () => {
+    let fetchCount = 0;
+    const sender = new CloudTelemetrySender({
+      fetchPubKeyFn: async () => {
+        fetchCount += 1;
+        return null;
+      },
+      postBatchFn: async () => {
+        fetchCount += 1;
+      },
+    });
+    expect(sender.enabled).toBe(false);
+    expect(
+      sender.recordSample({
+        timestampMs: 1_000,
+        x: 0,
+        y: 0,
+        z: 0,
+        source: "manual",
+      }),
+    ).toBe(false);
+    expect(await sender.flush()).toBe(false);
+    expect(fetchCount).toBe(0);
+    sender.dispose();
+  });
+
+  test("オプトアウトで未送信バッファを即時破棄する", async () => {
+    let posted = 0;
+    const sender = new CloudTelemetrySender({
+      fetchPubKeyFn: async () => ({ enabled: true, recipientKey: null }),
+      postBatchFn: async () => {
+        posted += 1;
+      },
+    });
+    sender.setEnabled(true);
+    expect(
+      sender.recordSample({
+        timestampMs: 10_000,
+        x: 10,
+        y: 0,
+        z: 20,
+        source: "gps",
+      }),
+    ).toBe(true);
+    expect(sender.bufferedCount).toBe(1);
+    sender.setEnabled(false);
+    expect(sender.enabled).toBe(false);
+    expect(sender.bufferedCount).toBe(0);
+    expect(await sender.flush()).toBe(false);
+    expect(posted).toBe(0);
+    sender.dispose();
+  });
+
+  test("公開鍵あり時は E2EE 封筒、null 時は plain-v1 として送信する", async () => {
+    const keyPair = await generateTelemetryKeyPair("k-test-1");
+    const sentBodies: string[] = [];
+
+    const e2eeSender = new CloudTelemetrySender({
+      worldId: "test-world",
+      fetchPubKeyFn: async () => ({
+        enabled: true,
+        recipientKey: keyPair.publicKeyConfig,
+      }),
+      postBatchFn: async (_url, bodyJson) => {
+        sentBodies.push(bodyJson);
+      },
+    });
+    e2eeSender.setEnabled(true);
+    e2eeSender.recordSample({
+      timestampMs: 60_000,
+      x: 10,
+      y: 2,
+      z: 30,
+      source: "osc",
+    });
+    expect(await e2eeSender.flush()).toBe(true);
+    const envelope = JSON.parse(sentBodies[0]!) as EncryptedTelemetryEnvelope;
+    const decrypted = await decryptTelemetryBatch(
+      envelope,
+      keyPair.privateKey,
+      "k-test-1",
+    );
+    expect(decrypted.samples.length).toBe(1);
+    e2eeSender.dispose();
+
+    const plainSender = new CloudTelemetrySender({
+      worldId: "test-world",
+      fetchPubKeyFn: async () => ({ enabled: true, recipientKey: null }),
+      postBatchFn: async (_url, bodyJson) => {
+        sentBodies.push(bodyJson);
+      },
+    });
+    plainSender.setEnabled(true);
+    plainSender.recordSample({
+      timestampMs: 120_000,
+      x: 5,
+      y: 0,
+      z: 15,
+      source: "manual",
+    });
+    expect(await plainSender.flush()).toBe(true);
+    const plain = JSON.parse(sentBodies[1]!) as PlainTelemetryBatchV1;
+    expect(plain.schemaVersion).toBe(1);
+    expect(plain.mode).toBe("plain-v1");
+    expect(plain.worldId).toBe("test-world");
+    expect(plain.payload.samples.length).toBe(1);
+    plainSender.dispose();
+  });
+
+  test("サーバー応答 enabled: false の場合は送信せずスキップする", async () => {
+    let posted = 0;
+    const sender = new CloudTelemetrySender({
+      fetchPubKeyFn: async () => ({ enabled: false, recipientKey: null }),
+      postBatchFn: async () => {
+        posted += 1;
+      },
+    });
+    sender.setEnabled(true);
+    sender.recordSample({
+      timestampMs: 180_000,
+      x: 1,
+      y: 0,
+      z: 2,
+      source: "simulator",
+    });
+    expect(await sender.flush()).toBe(false);
+    expect(posted).toBe(0);
+    sender.dispose();
+  });
+});

@@ -1,4 +1,4 @@
-import { geoToWorld } from "./geo.js";
+import { geoToWorld, isPlanarWorldGeoJson } from "./geo.js";
 export const DEFAULT_SNAP_TOLERANCE_M = 1.5;
 export const DEFAULT_GRADE_SEPARATION_M = 2.5;
 export const ROUTING_EPSILON = 0.000001;
@@ -251,6 +251,12 @@ function buildEdgesFromPolylines(
   return edges;
 }
 function extractPolylines(inputs, options, defaultOneWay) {
+  const hasPlanarCoords =
+    options.coordinateTransform !== undefined &&
+    inputs.some((input) => isPlanarWorldGeoJson(input.collection));
+  const activeTransform = hasPlanarCoords
+    ? undefined
+    : options.coordinateTransform;
   const result = [];
   for (const input of inputs) {
     for (const feature of input.collection.features) {
@@ -275,7 +281,7 @@ function extractPolylines(inputs, options, defaultOneWay) {
             ? geometry.coordinates
             : [];
       for (const line of lineLists) {
-        const pts = convertPositionsToWorld(line, options.coordinateTransform);
+        const pts = convertPositionsToWorld(line, activeTransform);
         if (pts.length >= 2) {
           result.push({
             layerId: input.layerId,

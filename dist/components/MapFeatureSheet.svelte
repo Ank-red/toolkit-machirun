@@ -5,6 +5,7 @@
     onClose = undefined,
     onSetRouteStart = undefined,
     onSetRouteGoal = undefined,
+    showTechnicalMeta = false,
   } = $props();
   const RESERVED_KEYS = new Set([
     "name",
@@ -15,6 +16,32 @@
     "icon",
     "tags",
   ]);
+  const TECHNICAL_KEYS = new Set([
+    "id",
+    "fid",
+    "layerId",
+    "oneWay",
+    "widthM",
+    "featureKind",
+    "targetCategory",
+  ]);
+  const PROPERTY_LABELS = {
+    targetFeatureName: "対象施設",
+    sampleCount: "観測数",
+    confidence: "信頼度",
+  };
+  function formatPropertyValue(key, value) {
+    if (
+      key === "confidence" &&
+      typeof value === "number" &&
+      Number.isFinite(value)
+    ) {
+      if (value >= 0 && value <= 1) {
+        return `${Math.round(value * 100)}%`;
+      }
+    }
+    return typeof value === "object" ? JSON.stringify(value) : String(value);
+  }
   const title = $derived(
     hit?.feature.properties.name ??
       String(
@@ -28,14 +55,15 @@
       .filter(
         ([key, value]) =>
           !RESERVED_KEYS.has(key) &&
+          (showTechnicalMeta || !TECHNICAL_KEYS.has(key)) &&
           value !== undefined &&
           value !== null &&
           value !== "",
       )
       .map(([key, value]) => ({
         key,
-        value:
-          typeof value === "object" ? JSON.stringify(value) : String(value),
+        label: PROPERTY_LABELS[key] ?? key,
+        value: formatPropertyValue(key, value),
       }));
   });
 </script>
@@ -59,8 +87,10 @@
 
     <div class="row wrap">
       <span class="chip small">{spec.label}</span>
-      <span class="chip small border">{hit.geometryType}</span>
-      <span class="chip small border">{hit.layerId}</span>
+      {#if showTechnicalMeta}
+        <span class="chip small border">{hit.geometryType}</span>
+        <span class="chip small border">{hit.layerId}</span>
+      {/if}
       {#if hit.feature.properties.tags}
         {#each hit.feature.properties.tags as tag (tag)}
           <span class="chip small">{tag}</span>
@@ -77,7 +107,7 @@
         <tbody>
           {#each extraEntries as row (row.key)}
             <tr>
-              <th>{row.key}</th>
+              <th>{row.label}</th>
               <td class="ank-sheet-value">{row.value}</td>
             </tr>
           {/each}

@@ -26,6 +26,8 @@ export interface MapFeatureSheetProps {
   readonly onSetRouteStart?: (hit: MapFeatureHit) => void;
   /** 選択地物を目的地へ設定する時のコールバック */
   readonly onSetRouteGoal?: (hit: MapFeatureHit) => void;
+  /** ジオメトリ種別・レイヤー ID 等の技術メタ情報を表示するか（既定 `false`） */
+  readonly showTechnicalMeta?: boolean;
 }
 
 /** 選択地物の詳細情報・出発地／目的地指定シート */

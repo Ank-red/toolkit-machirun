@@ -23,6 +23,14 @@ export declare const DEFAULT_TILE_SIZE = 256;
 export declare const DEFAULT_MAX_XYZ_TILES = 64;
 /** 当たり判定の既定許容距離（CSS px） */
 export declare const DEFAULT_HIT_THRESHOLD_PX = 12;
+/** 標準クラウドワールドの平面⇔CRS84 座標変換パラメータ */
+export declare const MACHIBAYASHI_COORDINATE_TRANSFORM: WorldCoordinateTransform;
+/** 標準クラウドワールドの既定中心地理座標 */
+export declare const MACHIBAYASHI_DEFAULT_CENTER: GeoPoint;
+/** 標準クラウドワールドの既定ズームレベル */
+export declare const MACHIBAYASHI_DEFAULT_ZOOM = 14.5;
+/** 標準クラウドワールドの地理境界矩形 */
+export declare const MACHIBAYASHI_GEO_BOUNDS: GeoBounds;
 /** XYZ タイル座標（整数） */
 export interface TileCoord {
   /** ズームレベル（0 〜 22） */
@@ -175,3 +183,23 @@ export declare function hitTestMapFeatures(
   viewport: MapViewport,
   options?: HitTestOptions,
 ): MapFeatureHit | null;
+/**
+ * GeoJSON コレクションが平面ワールド座標（`|x| > 180` または `|y| > 90`）を含むか判定する
+ *
+ * @param collection 判定対象の GeoJSON コレクション
+ * @returns 経緯度範囲外の有効座標を 1 点でも含む場合 `true`
+ */
+export declare function isPlanarWorldGeoJson(
+  collection: MapFeatureCollection,
+): boolean;
+/**
+ * 平面ワールド座標 `[x, z, y?]` の GeoJSON を CRS84 `[lon, lat, alt?]` へ純粋変換する
+ *
+ * @param collection 変換元の GeoJSON コレクション
+ * @param transform 座標変換パラメータ（省略時は `MACHIBAYASHI_COORDINATE_TRANSFORM`）
+ * @returns CRS84 座標へ変換された新しい `MapFeatureCollection`
+ */
+export declare function convertWorldGeoJsonToCrs84(
+  collection: MapFeatureCollection,
+  transform?: WorldCoordinateTransform,
+): MapFeatureCollection;

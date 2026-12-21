@@ -33,8 +33,9 @@ export interface BuildRoadGraphOptions {
   readonly gradeSeparationM?: number;
   /**
    * 入力座標をワールド `(x, y, z)` へ変換するパラメータ。
-   * 指定時は GeoJSON 座標 `[lon, lat, alt?]` を `geoToWorld` で変換し、
-   * 省略時は `[x, z, y?]` の平面ワールド座標として扱う。
+   * 入力 GeoJSON 座標が経緯度範囲（`|lon| <= 180 && |lat| <= 90`）かつ指定時は
+   * `[lon, lat, alt?]` を `geoToWorld` でメートル空間 `(x, y, z)` へ変換し、
+   * 省略時または平面座標入力時は `[x, z, y?]` の平面ワールド座標として扱う。
    */
   readonly coordinateTransform?: WorldCoordinateTransform;
   /** 既定の一方通行フラグ（既定 `false`） */

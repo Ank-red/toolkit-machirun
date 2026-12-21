@@ -119,6 +119,49 @@ export function validateMapAssetUrl(rawUrl) {
     return null;
   }
 }
+export function resolveManifestAssetUrl(rawUrl, manifestUrl) {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    CONTROL_CHAR_PATTERN.test(trimmed) ||
+    trimmed.includes("\\")
+  ) {
+    return null;
+  }
+  const direct = validateMapAssetUrl(trimmed);
+  if (direct) return direct;
+  if (!manifestUrl || typeof manifestUrl !== "string") return null;
+  if (
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("?") ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
+  ) {
+    return null;
+  }
+  const baseTrimmed = manifestUrl.trim();
+  if (
+    baseTrimmed.length === 0 ||
+    CONTROL_CHAR_PATTERN.test(baseTrimmed) ||
+    baseTrimmed.includes("\\") ||
+    baseTrimmed.startsWith("//")
+  ) {
+    return null;
+  }
+  if (baseTrimmed.startsWith("/")) {
+    return resolveRootRelativePath(trimmed, baseTrimmed);
+  }
+  try {
+    const base = new URL(baseTrimmed);
+    if (base.protocol !== "https:") return null;
+    const resolved = new URL(trimmed, base);
+    if (resolved.origin !== base.origin) return null;
+    return validateMapAssetUrl(resolved.toString());
+  } catch {
+    return null;
+  }
+}
 export function isMapLayerCategory(value) {
   return typeof value === "string" && Object.hasOwn(MAP_CATEGORY_SPECS, value);
 }
@@ -171,7 +214,7 @@ export function normalizeMapManifest(raw, options = {}) {
     throw new Error("マニフェストに layers 配列が存在しません。");
   }
   if (parsed.schemaVersion === 2) {
-    return normalizeManifestV2(parsed);
+    return normalizeManifestV2(parsed, options.manifestUrl);
   }
   return normalizeManifestV1(parsed, options);
 }
@@ -327,9 +370,11 @@ function parsePosition(raw, enforceLonLatBounds) {
   }
   return [lon, lat];
 }
-function normalizeManifestV2(raw) {
+function normalizeManifestV2(raw, manifestUrl) {
   const layersRaw = raw.layers;
-  const layers = layersRaw.map((entry, idx) => parseLayerEntry(entry, idx));
+  const layers = layersRaw.map((entry, idx) =>
+    parseLayerEntry(entry, idx, manifestUrl),
+  );
   const generatedAt =
     typeof raw.generatedAt === "string" && raw.generatedAt.length > 0
       ? raw.generatedAt
@@ -347,7 +392,13 @@ function normalizeManifestV2(raw) {
     ...(isValidGeoBounds(raw.bounds) ? { bounds: raw.bounds } : {}),
     ...(Array.isArray(raw.tiles) ? { tiles: parseTileEntries(raw.tiles) } : {}),
     ...(typeof raw.roadGraphUrl === "string"
-      ? { roadGraphUrl: assertSafeUrl(raw.roadGraphUrl, "roadGraphUrl") }
+      ? {
+          roadGraphUrl: assertSafeUrl(
+            raw.roadGraphUrl,
+            "roadGraphUrl",
+            manifestUrl,
+          ),
+        }
       : {}),
   };
   return result;
@@ -371,9 +422,16 @@ function normalizeManifestV1(raw, options) {
         ? meta.category
         : "custom";
     const spec = MAP_CATEGORY_SPECS[category];
-    const fallbackUrl = `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(legacy.id)}.geojson`;
+    const fallbackUrl =
+      options.legacyBaseUrl === undefined && options.manifestUrl
+        ? `./${encodeURIComponent(legacy.id)}.geojson`
+        : `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(legacy.id)}.geojson`;
     const candidateUrl = legacy.url ?? legacy.file ?? meta?.url ?? fallbackUrl;
-    const url = assertSafeUrl(candidateUrl, `layers[${idx}].url`);
+    const url = assertSafeUrl(
+      candidateUrl,
+      `layers[${idx}].url`,
+      options.manifestUrl,
+    );
     return {
       id: legacy.id,
       name: legacy.name ?? meta?.name ?? legacy.id,
@@ -398,7 +456,7 @@ function normalizeManifestV1(raw, options) {
     layers,
   };
 }
-function parseLayerEntry(raw, idx) {
+function parseLayerEntry(raw, idx, manifestUrl) {
   if (!isPlainRecord(raw)) {
     throw new Error(`layers[${idx}] がオブジェクトではありません。`);
   }
@@ -411,7 +469,7 @@ function parseLayerEntry(raw, idx) {
   if (typeof raw.url !== "string") {
     throw new Error(`layers[${idx}].url が不正です。`);
   }
-  const url = assertSafeUrl(raw.url, `layers[${idx}].url`);
+  const url = assertSafeUrl(raw.url, `layers[${idx}].url`, manifestUrl);
   const category = isMapLayerCategory(raw.category) ? raw.category : "custom";
   const spec = MAP_CATEGORY_SPECS[category];
   return {
@@ -455,6 +513,7 @@ function parseTileEntries(rawTiles) {
       item.tileUrlTemplate
         .replaceAll("{z}", "0")
         .replaceAll("{x}", "0")
+        .replaceAll("{-y}", "0")
         .replaceAll("{y}", "0"),
       `tiles[${idx}].tileUrlTemplate`,
     );
@@ -471,14 +530,34 @@ function parseTileEntries(rawTiles) {
     };
   });
 }
-function assertSafeUrl(rawUrl, label) {
-  const safe = validateMapAssetUrl(rawUrl);
+function assertSafeUrl(rawUrl, label, manifestUrl) {
+  const safe = resolveManifestAssetUrl(rawUrl, manifestUrl);
   if (!safe) {
     throw new Error(
       `${label} に許可されない URL スキームまたは不正な値があります。`,
     );
   }
   return safe;
+}
+function resolveRootRelativePath(relative, baseUrl) {
+  const match = /^([^?#]*)(.*)$/.exec(relative);
+  const relPath = match?.[1] ?? "";
+  const suffix = match?.[2] ?? "";
+  const basePath = (baseUrl.split(/[?#]/, 1)[0] ?? "/").replace(
+    /\/[^/]*$/,
+    "/",
+  );
+  const segments = basePath.split("/").filter((s) => s.length > 0);
+  for (const part of relPath.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (segments.length === 0) return null;
+      segments.pop();
+    } else {
+      segments.push(part);
+    }
+  }
+  return validateMapAssetUrl(`/${segments.join("/")}${suffix}`);
 }
 function isValidGeoBounds(raw) {
   if (!isPlainRecord(raw)) return false;

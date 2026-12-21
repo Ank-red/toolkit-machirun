@@ -1,13 +1,30 @@
 export {
+  CloudTelemetrySender,
+  DEFAULT_CLOUD_MAP_BASE_URL,
+  DEFAULT_CLOUD_MAP_CATALOG_URL,
+  DEFAULT_TELEMETRY_ENDPOINT_URL,
+  DEFAULT_TELEMETRY_PUBKEY_URL,
+  extractNamedRouteEndpoints,
+  fetchCloudMapBundle,
+  normalizeMapCatalog,
+  resolveFeatureNearestRoadNodeId,
+} from "./core/cloud.js";
+export {
   boundsIntersect,
   computeGeoBoundsFromFeatures,
   computeVisibleXyzTiles,
+  convertWorldGeoJsonToCrs84,
   DEFAULT_HIT_THRESHOLD_PX,
   DEFAULT_MAX_XYZ_TILES,
   DEFAULT_TILE_SIZE,
   geoToWorld,
   hitTestMapFeatures,
+  isPlanarWorldGeoJson,
   lonLatToWebMercatorTile,
+  MACHIBAYASHI_COORDINATE_TRANSFORM,
+  MACHIBAYASHI_DEFAULT_CENTER,
+  MACHIBAYASHI_DEFAULT_ZOOM,
+  MACHIBAYASHI_GEO_BOUNDS,
   MAX_MERCATOR_LAT,
   projectGeoToScreen,
   unprojectScreenToGeo,
@@ -21,6 +38,7 @@ export {
   normalizeMapManifest,
   parseSafeGeoJson,
   resolveCategorySpec,
+  resolveManifestAssetUrl,
   validateMapAssetUrl,
 } from "./core/layers.js";
 export {

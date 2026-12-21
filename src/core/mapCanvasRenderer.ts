@@ -22,6 +22,7 @@ import type {
   GeoPosition,
   MapBackgroundConfig,
   MapFeature,
+  MapLayerCategory,
   MapLayerSource,
   MapViewport,
   PositionSample,
@@ -30,6 +31,29 @@ import type {
   WorldCoordinateTransform,
   WorldPoint,
 } from "./types.ts";
+
+// ─── ③ 定数 ─────────────────────────────────────────────────
+
+/** 道路・バス路線に外側ケーシング縁取りを施す最小ズーム */
+const ROAD_CASING_MIN_ZOOM = 13;
+
+/** 縮尺スケールバーの候補距離（メートル） */
+const SCALE_BAR_CANDIDATES_M = [50, 100, 200, 500, 1000] as const;
+
+/** カテゴリ別のラベル表示開始ズーム */
+const LABEL_MIN_ZOOM_BY_CATEGORY: Record<MapLayerCategory, number> = {
+  "bus-stop": 12,
+  landmark: 12,
+  public: 13.5,
+  tourism: 13.5,
+  shop: 14,
+  "bus-route": 14,
+  road: 15,
+  custom: 14,
+};
+
+/** ケーシング縁取りを適用する線地物カテゴリ */
+const CASING_LINE_CATEGORIES = new Set<MapLayerCategory>(["road", "bus-route"]);
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -90,14 +114,7 @@ export function renderMapCanvasFrame(params: MapCanvasRenderParams): void {
   ctx.fillRect(0, 0, viewport.widthPx, viewport.heightPx);
 
   drawBackground(params);
-  drawLayers(
-    ctx,
-    viewport,
-    params.layers,
-    params.selectedFeature,
-    theme.primaryColor,
-    theme.onSurfaceColor,
-  );
+  drawLayers(ctx, viewport, params.layers, params.selectedFeature, theme);
   drawRoute(
     ctx,
     viewport,
@@ -112,6 +129,7 @@ export function renderMapCanvasFrame(params: MapCanvasRenderParams): void {
     params.coordinateTransform,
     theme.primaryColor,
   );
+  drawScaleBar(ctx, viewport, theme);
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
@@ -194,17 +212,40 @@ function drawFallbackGrid(
   vp: MapViewport,
   outlineColor: string,
 ): void {
-  const step = 64;
+  const frac = vp.zoom - Math.floor(vp.zoom);
+  const majorStep = Math.round(64 + frac * 64);
+  const minorStep = majorStep * 0.5;
   ctx.save();
   ctx.strokeStyle = outlineColor;
-  ctx.globalAlpha = 0.28;
   ctx.lineWidth = 1;
+
+  ctx.globalAlpha = 0.08;
   ctx.beginPath();
-  for (let x = (vp.widthPx * 0.5) % step; x < vp.widthPx; x += step) {
+  for (let x = (vp.widthPx * 0.5) % minorStep; x < vp.widthPx; x += minorStep) {
     ctx.moveTo(x, 0);
     ctx.lineTo(x, vp.heightPx);
   }
-  for (let y = (vp.heightPx * 0.5) % step; y < vp.heightPx; y += step) {
+  for (
+    let y = (vp.heightPx * 0.5) % minorStep;
+    y < vp.heightPx;
+    y += minorStep
+  ) {
+    ctx.moveTo(0, y);
+    ctx.lineTo(vp.widthPx, y);
+  }
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.16;
+  ctx.beginPath();
+  for (let x = (vp.widthPx * 0.5) % majorStep; x < vp.widthPx; x += majorStep) {
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, vp.heightPx);
+  }
+  for (
+    let y = (vp.heightPx * 0.5) % majorStep;
+    y < vp.heightPx;
+    y += majorStep
+  ) {
     ctx.moveTo(0, y);
     ctx.lineTo(vp.widthPx, y);
   }
@@ -246,8 +287,7 @@ function drawLayers(
   vp: MapViewport,
   layers: readonly MapLayerSource[],
   selectedFeature: MapFeature | null,
-  primaryColor: string,
-  labelColor: string,
+  theme: CanvasThemeColors,
 ): void {
   const sorted = [...layers]
     .filter((layer) => layer.visible)
@@ -260,6 +300,10 @@ function drawLayers(
   for (const layer of sorted) {
     const spec = resolveCategorySpec(layer.entry.category);
     const layerColor = layer.entry.color ?? spec.defaultColor;
+    const useCasing =
+      vp.zoom >= ROAD_CASING_MIN_ZOOM &&
+      CASING_LINE_CATEGORIES.has(spec.category);
+
     for (const feature of layer.collection.features) {
       const isSelected =
         selectedFeature !== null &&
@@ -276,7 +320,7 @@ function drawLayers(
           vp,
           color,
           isSelected,
-          primaryColor,
+          theme.primaryColor,
         );
       } else if (geometry.type === "LineString") {
         drawPolyline(
@@ -285,8 +329,9 @@ function drawLayers(
           vp,
           color,
           strokeWidth,
+          useCasing,
           isSelected,
-          primaryColor,
+          theme,
         );
       } else if (geometry.type === "MultiLineString") {
         for (const line of geometry.coordinates) {
@@ -296,21 +341,27 @@ function drawLayers(
             vp,
             color,
             strokeWidth,
+            useCasing,
             isSelected,
-            primaryColor,
+            theme,
           );
         }
       } else if (geometry.type === "Point") {
+        const isEntrance = feature.properties.featureKind === "entrance";
+        const minLabelZoom = isEntrance
+          ? 15
+          : LABEL_MIN_ZOOM_BY_CATEGORY[spec.category];
         drawPoint(
           ctx,
           geometry.coordinates,
           vp,
           color,
           spec.pointRadius,
+          isEntrance,
+          minLabelZoom,
           isSelected,
-          primaryColor,
           feature.properties.name,
-          labelColor,
+          theme,
         );
       }
     }
@@ -353,8 +404,9 @@ function drawPolyline(
   vp: MapViewport,
   color: string,
   width: number,
+  useCasing: boolean,
   isSelected: boolean,
-  primaryColor: string,
+  theme: CanvasThemeColors,
 ): void {
   if (coords.length < 2) return;
   ctx.save();
@@ -367,9 +419,15 @@ function drawPolyline(
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   if (isSelected) {
-    ctx.strokeStyle = primaryColor;
-    ctx.lineWidth = width + 4;
+    ctx.strokeStyle = theme.primaryColor;
+    ctx.lineWidth = width + 5;
     ctx.stroke();
+  } else if (useCasing) {
+    ctx.strokeStyle = theme.bgSurface;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = width + 2.5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
@@ -383,31 +441,101 @@ function drawPoint(
   vp: MapViewport,
   color: string,
   radius: number,
+  isEntrance: boolean,
+  minLabelZoom: number,
   isSelected: boolean,
-  primaryColor: string,
   name: string | undefined,
-  labelColor: string,
+  theme: CanvasThemeColors,
 ): void {
   const pt = projectGeoToScreen({ lon: pos[0], lat: pos[1] }, vp);
   const r = isSelected ? radius + 2.5 : radius;
   ctx.save();
   ctx.beginPath();
-  ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+  if (isEntrance) {
+    const er = Math.max(4, r - 0.5);
+    ctx.moveTo(pt.x, pt.y - er);
+    ctx.lineTo(pt.x + er, pt.y);
+    ctx.lineTo(pt.x, pt.y + er);
+    ctx.lineTo(pt.x - er, pt.y);
+    ctx.closePath();
+  } else {
+    ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+  }
   ctx.fillStyle = color;
   ctx.fill();
   ctx.lineWidth = isSelected ? 3 : 1.5;
-  ctx.strokeStyle = isSelected ? primaryColor : "#ffffff";
+  ctx.strokeStyle = isSelected ? theme.primaryColor : "#ffffff";
   ctx.stroke();
-  if (name && (vp.zoom >= 11 || isSelected)) {
+  if (name && (vp.zoom >= minLabelZoom || isSelected)) {
     ctx.font = isSelected ? "bold 12px sans-serif" : "11px sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "rgba(0,0,0,0.65)";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = theme.bgSurface;
     ctx.strokeText(name, pt.x + r + 5, pt.y);
-    ctx.fillStyle = labelColor;
+    ctx.fillStyle = theme.onSurfaceColor;
     ctx.fillText(name, pt.x + r + 5, pt.y);
   }
+  ctx.restore();
+}
+
+function drawScaleBar(
+  ctx: CanvasRenderingContext2D,
+  vp: MapViewport,
+  theme: CanvasThemeColors,
+): void {
+  if (vp.widthPx < 180 || vp.heightPx < 120) return;
+  const tileSize = vp.tileSize ?? 256;
+  const cosLat = Math.max(0.05, Math.cos((vp.center.lat * Math.PI) / 180));
+  const metersPerPx =
+    ((156543.03392 * cosLat) / 2 ** vp.zoom) * (256 / tileSize);
+  if (!Number.isFinite(metersPerPx) || metersPerPx <= 0) return;
+
+  let chosenM: number = SCALE_BAR_CANDIDATES_M[0];
+  let barWidthPx = chosenM / metersPerPx;
+  for (const candidate of SCALE_BAR_CANDIDATES_M) {
+    const px = candidate / metersPerPx;
+    if (px <= 150) {
+      chosenM = candidate;
+      barWidthPx = px;
+    }
+  }
+  if (barWidthPx < 24) return;
+
+  const x = 16;
+  const y = vp.heightPx - 16;
+  const label = chosenM >= 1000 ? `${chosenM / 1000} km` : `${chosenM} m`;
+
+  ctx.save();
+  ctx.strokeStyle = theme.bgSurface;
+  ctx.lineWidth = 4;
+  ctx.lineCap = "square";
+  ctx.beginPath();
+  ctx.moveTo(x, y - 6);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x + barWidthPx, y);
+  ctx.lineTo(x + barWidthPx, y - 6);
+  ctx.stroke();
+
+  ctx.strokeStyle = theme.onSurfaceColor;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 6);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x + barWidthPx, y);
+  ctx.lineTo(x + barWidthPx, y - 6);
+  ctx.stroke();
+
+  ctx.font = "11px sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = theme.bgSurface;
+  ctx.strokeText(label, x, y - 5);
+  ctx.fillStyle = theme.onSurfaceColor;
+  ctx.fillText(label, x, y - 5);
   ctx.restore();
 }
 

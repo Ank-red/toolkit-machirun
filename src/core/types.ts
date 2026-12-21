@@ -603,3 +603,75 @@ export interface RouteEndpointOption {
   /** 任意の補足カテゴリまたは説明 */
   readonly category?: MapLayerCategory;
 }
+
+/** クラウド地図カタログ内の単一ワールド定義 */
+export interface MapCatalogWorldEntry {
+  /** ワールド識別子（カタログ内一意） */
+  readonly id: string;
+  /** 利用者向け表示名称 */
+  readonly name: string;
+  /** ワールドの補足説明（省略可） */
+  readonly description?: string;
+  /** マニフェスト JSON の URL（検証済み） */
+  readonly manifestUrl: string;
+  /** 初期表示の中心地理座標（省略可） */
+  readonly defaultCenter?: GeoPoint;
+  /** 初期表示のズームレベル（0 〜 22、省略可） */
+  readonly defaultZoom?: number;
+  /** ワールドが覆う地理境界（省略可） */
+  readonly bounds?: GeoBounds;
+  /** 最終更新日時（ISO 8601、省略可） */
+  readonly updatedAt?: string;
+}
+
+/** クラウド地図カタログ（スキーマ版 1） */
+export interface MapCatalogV1 {
+  /** スキーマ版（固定値 `1`） */
+  readonly schemaVersion: 1;
+  /** カタログ生成日時（ISO 8601） */
+  readonly generatedAt: string;
+  /** 既定で選択されるワールド ID（`worlds` 内に存在必須） */
+  readonly defaultWorldId: string;
+  /** 利用可能なワールド定義一覧（1 件以上） */
+  readonly worlds: readonly MapCatalogWorldEntry[];
+}
+
+/** 受信側公開鍵未設定時に用いる平文テレメトリ送信バッチ（スキーマ版 1） */
+export interface PlainTelemetryBatchV1 {
+  /** スキーマ版（固定値 `1`） */
+  readonly schemaVersion: 1;
+  /** 送信モード識別子（固定値 `"plain-v1"`） */
+  readonly mode: "plain-v1";
+  /** 送信対象のワールド識別子 */
+  readonly worldId: string;
+  /** 匿名化・時刻丸め済みテレメトリ本体 */
+  readonly payload: TelemetryBatchPayload;
+}
+
+/** クラウドテレメトリ公開鍵取得 API のレスポンス */
+export interface CloudTelemetryPublicKeyResponse {
+  /** テレメトリ受信がサーバー側で有効か */
+  readonly enabled: boolean;
+  /** 対象ワールド識別子（省略可） */
+  readonly worldId?: string;
+  /** 暗号化に用いる受信側公開鍵設定（平文受付時または無効時は `null`） */
+  readonly recipientKey: TelemetryPublicKeyConfig | null;
+}
+
+/** 観測データから推定された建物入口候補地物の属性 */
+export interface EntranceCandidateProperties {
+  /** 入口候補識別子 */
+  readonly id: string;
+  /** 表示名称 */
+  readonly name: string;
+  /** 地物種別（固定値 `"entrance"`） */
+  readonly featureKind: "entrance";
+  /** 対象施設名（省略可） */
+  readonly targetFeatureName?: string;
+  /** 対象施設カテゴリ（省略可） */
+  readonly targetCategory?: MapLayerCategory;
+  /** 推定根拠となった観測サンプル数（0 以上の整数） */
+  readonly sampleCount: number;
+  /** 推定信頼度（0 〜 1） */
+  readonly confidence: number;
+}
