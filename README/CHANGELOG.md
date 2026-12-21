@@ -1,5 +1,11 @@
 # 更新履歴
 
+## [1.0.0-pre.5] - 2026-12-22
+
+### ✨ 追加
+
+- トンネル道路の分離と下層での破線透過表示に対応 ([`fa6bd8f`](https://github.com/Ank-red/toolkit-machirun/commit/fa6bd8f))
+
 ## [1.0.0-pre.4] - 2026-12-22
 
 ### 🐛 修正
