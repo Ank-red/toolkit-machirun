@@ -1,7 +1,24 @@
 # 更新履歴
 
+## [1.0.0-pre.2] - 2026-12-21
+
+### ✨ 追加
+
+- 地図の向き切替と現在地追従ボタン、移動手段の切替操作を追加 ([`528f641`](https://github.com/Ank-red/toolkit-machirun/commit/528f641))
+- 地図の回転表示と進行方向追従、施設検索、マルチモーダル描画に対応 ([`5667d6c`](https://github.com/Ank-red/toolkit-machirun/commit/5667d6c))
+- クラウドベクター地図読込とオプトイン位置送信基盤を追加 ([`20a9c6b`](https://github.com/Ank-red/toolkit-machirun/commit/20a9c6b))
+
+### 🛠️ 変更・改善
+
+- 自動車・交通機関・徒歩に応じた経路案内と進行状況の判定を改善 ([`74a7578`](https://github.com/Ank-red/toolkit-machirun/commit/74a7578))
+- クラウド地図読込と位置送信の設定を外部注入方式に統一 ([`5238347`](https://github.com/Ank-red/toolkit-machirun/commit/5238347))
+
+### 🐛 修正
+
+- 地図の読み込みや操作変更が描画へ反映されない不具合を修正 ([`b645991`](https://github.com/Ank-red/toolkit-machirun/commit/b645991))
+
 ## [1.0.0-pre.1] - 2026-12-20
 
 ### ✨ 追加
 
-- 複数アプリ間で共通利用できる地図表示・経路探索・位置追跡・暗号化データ送信の基盤ライブラリを新規作成
+- Machirun 共通の地図描画・経路探索・位置追跡・移動ログ暗号化基盤を公開 ([`1ad7882`](https://github.com/Ank-red/toolkit-machirun/commit/1ad7882))

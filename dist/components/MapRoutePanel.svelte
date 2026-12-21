@@ -4,14 +4,23 @@
     nodes = [],
     startId = $bindable(""),
     goalId = $bindable(""),
+    travelMode = $bindable("driving"),
+    hasCurrentPosition = false,
+    currentPositionId = "__current_position__",
     routePlan,
     progress = null,
     onFindRoute = undefined,
     onClearRoute = undefined,
     onSelectStep = undefined,
+    onChangeTravelMode = undefined,
   } = $props();
   const uid = $props.id();
   let endpointQuery = $state("");
+  const TRAVEL_MODE_SPECS = [
+    { mode: "driving", label: "自動車", icon: "directions_car" },
+    { mode: "transit", label: "交通機関", icon: "directions_bus" },
+    { mode: "walking", label: "徒歩", icon: "directions_walk" },
+  ];
   const MANEUVER_ICONS = {
     depart: "trip_origin",
     straight: "straight",
@@ -22,6 +31,9 @@
     "sharp-left": "turn_sharp_left",
     left: "turn_left",
     "slight-left": "turn_slight_left",
+    "board-transit": "directions_bus",
+    "alight-transit": "hail",
+    "transfer-transit": "transfer_within_a_station",
     arrive: "flag",
   };
   function formatDistance(distanceM) {
@@ -34,6 +46,11 @@
   function formatDuration(sec) {
     const minutes = Math.max(1, Math.round(sec / 60));
     return `約 ${minutes} 分`;
+  }
+  function selectTravelMode(mode) {
+    if (travelMode === mode) return;
+    travelMode = mode;
+    onChangeTravelMode?.(mode);
   }
   const showFilter = $derived(nodes.length > 12);
   const hasCategories = $derived(nodes.some((n) => n.category !== undefined));
@@ -68,6 +85,23 @@
 <article class="border no-elevate">
   <h6 class="small">経路探索</h6>
 
+  <nav class="row wrap" aria-label="移動手段">
+    {#each TRAVEL_MODE_SPECS as spec (spec.mode)}
+      <button
+        type="button"
+        class={[
+          "chip small",
+          travelMode === spec.mode ? "fill primary" : "border",
+        ]}
+        aria-pressed={travelMode === spec.mode}
+        onclick={() => selectTravelMode(spec.mode)}
+      >
+        <i>{spec.icon}</i>
+        <span>{spec.label}</span>
+      </button>
+    {/each}
+  </nav>
+
   {#if showFilter}
     <div class="field prefix border small">
       <i>search</i>
@@ -82,6 +116,9 @@
   <div class="field label suffix border small">
     <select id={`${uid}-start`} bind:value={startId}>
       <option value="">出発地を選択</option>
+      {#if hasCurrentPosition}
+        <option value={currentPositionId}>現在地</option>
+      {/if}
       {#if hasCategories}
         {#each groupedNodes as group (group.label)}
           <optgroup label={group.label}>
@@ -103,6 +140,9 @@
   <div class="field label suffix border small">
     <select id={`${uid}-goal`} bind:value={goalId}>
       <option value="">目的地を選択</option>
+      {#if hasCurrentPosition}
+        <option value={currentPositionId}>現在地</option>
+      {/if}
       {#if hasCategories}
         {#each groupedNodes as group (group.label)}
           <optgroup label={group.label}>
@@ -169,6 +209,32 @@
       {/if}
     </div>
 
+    {#if routePlan.legs && routePlan.legs.length > 1}
+      <div class="row wrap">
+        {#each routePlan.legs as leg, idx (idx)}
+          <span
+            class="chip small border"
+            style={leg.mode === "transit" && leg.color
+              ? `border-color: ${leg.color};`
+              : undefined}
+          >
+            <i>
+              {leg.mode === "transit"
+                ? "directions_bus"
+                : leg.mode === "walking"
+                  ? "directions_walk"
+                  : "directions_car"}
+            </i>
+            <span>
+              {leg.mode === "transit"
+                ? (leg.lineName ?? "路線")
+                : formatDistance(leg.distanceM)}
+            </span>
+          </span>
+        {/each}
+      </div>
+    {/if}
+
     <div class="list border">
       {#each routePlan.steps as step (step.index)}
         <button
@@ -179,9 +245,32 @@
           ]}
           onclick={() => onSelectStep?.(step)}
         >
-          <i class="small">{MANEUVER_ICONS[step.maneuver]}</i>
-          <span class="max left-align ank-step-text">{step.instruction}</span>
-          {#if step.distanceM > 0}
+          <i
+            class="small"
+            style={step.transitColor
+              ? `color: ${step.transitColor};`
+              : undefined}
+          >
+            {MANEUVER_ICONS[step.maneuver]}
+          </i>
+          <span class="max left-align ank-step-text">
+            {#if step.transitLineName}
+              <span
+                class="ank-line-badge"
+                style={step.transitColor
+                  ? `background-color: ${step.transitColor};`
+                  : undefined}
+              >
+                {step.transitLineName}
+              </span>
+            {/if}
+            {step.instruction}
+          </span>
+          {#if progress?.nextStepIndex === step.index && progress.distanceToNextStepM > 0}
+            <span class="small-text">
+              あと {formatDistance(progress.distanceToNextStepM)}
+            </span>
+          {:else if step.distanceM > 0}
             <span class="small-text">{formatDistance(step.distanceM)}</span>
           {/if}
         </button>
@@ -203,5 +292,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .ank-line-badge {
+    background-color: var(--primary);
+    border-radius: 0.25rem;
+    color: #ffffff;
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    margin-inline-end: 0.35rem;
+    padding: 0.05rem 0.35rem;
   }
 </style>

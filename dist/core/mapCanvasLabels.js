@@ -1,0 +1,92 @@
+export const MAP_FONT_FAMILY =
+  '"Noto Sans JP Variable", "Noto Sans JP", sans-serif';
+export const LABEL_PRIORITY = {
+  selected: 100,
+  route: 90,
+  highlight: 80,
+  poi: 60,
+  road: 40,
+};
+const DEFAULT_PADDING_PX = 3;
+export function screenAabbOverlaps(a, b) {
+  return (
+    a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY
+  );
+}
+export function computeLabelAabb(candidate, widthPx, heightPx) {
+  const pad = candidate.paddingPx ?? DEFAULT_PADDING_PX;
+  let minX = candidate.x;
+  if (candidate.align === "center") {
+    minX = candidate.x - widthPx * 0.5;
+  } else if (candidate.align === "right" || candidate.align === "end") {
+    minX = candidate.x - widthPx;
+  }
+  let minY = candidate.y;
+  if (candidate.baseline === "middle") {
+    minY = candidate.y - heightPx * 0.5;
+  } else if (
+    candidate.baseline === "bottom" ||
+    candidate.baseline === "alphabetic"
+  ) {
+    minY = candidate.y - heightPx;
+  }
+  return {
+    minX: minX - pad,
+    minY: minY - pad,
+    maxX: minX + widthPx + pad,
+    maxY: minY + heightPx + pad,
+  };
+}
+
+export class CanvasLabelQueue {
+  #candidates = [];
+  add(candidate) {
+    const text = candidate.text.trim();
+    if (text.length === 0) return;
+    if (!Number.isFinite(candidate.x) || !Number.isFinite(candidate.y)) return;
+    this.#candidates.push({ ...candidate, text });
+  }
+  flush(ctx, viewportWidthPx, viewportHeightPx) {
+    if (this.#candidates.length === 0) return 0;
+    const ordered = [...this.#candidates].sort((a, b) =>
+      b.priority !== a.priority ? b.priority - a.priority : 0,
+    );
+    const placed = [];
+    let drawn = 0;
+    ctx.save();
+    ctx.lineJoin = "round";
+    for (const item of ordered) {
+      ctx.font = item.font;
+      const metrics = ctx.measureText(item.text);
+      const heightPx = parseFontSizePx(item.font) * 1.25;
+      const box = computeLabelAabb(item, metrics.width, heightPx);
+      if (
+        box.maxX < 0 ||
+        box.minX > viewportWidthPx ||
+        box.maxY < 0 ||
+        box.minY > viewportHeightPx
+      ) {
+        continue;
+      }
+      if (placed.some((existing) => screenAabbOverlaps(existing, box))) {
+        continue;
+      }
+      placed.push(box);
+      ctx.textAlign = item.align;
+      ctx.textBaseline = item.baseline;
+      ctx.strokeStyle = item.haloColor;
+      ctx.lineWidth = item.haloWidth;
+      ctx.strokeText(item.text, item.x, item.y);
+      ctx.fillStyle = item.textColor;
+      ctx.fillText(item.text, item.x, item.y);
+      drawn += 1;
+    }
+    ctx.restore();
+    return drawn;
+  }
+}
+function parseFontSizePx(font) {
+  const match = /(\d+(?:\.\d+)?)px/.exec(font);
+  const parsed = match?.[1] ? Number(match[1]) : 11;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 11;
+}

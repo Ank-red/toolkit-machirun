@@ -26,16 +26,22 @@ export {
 } from "./core/geo.js";
 export {
   DEFAULT_MAX_FEATURES,
+  findNearestPlaceAtScreenPoint,
   isMapLayerCategory,
   MAP_CATEGORY_SPECS,
   normalizeMapManifest,
   parseSafeGeoJson,
   resolveCategorySpec,
   resolveManifestAssetUrl,
+  searchMapFeatures,
   validateMapAssetUrl,
 } from "./core/layers.js";
 export {
   DEFAULT_HEADING_SMOOTHING_ALPHA,
+  DEFAULT_MAX_POSITION_HISTORY,
+  DEFAULT_MIN_CALIBRATION_CHORD_M,
+  DEFAULT_MIN_CALIBRATION_SPEED_MPS,
+  DEFAULT_MIN_CALIBRATION_STRAIGHTNESS,
   DEFAULT_MIN_HEADING_SPEED_MPS,
   DEFAULT_SPEED_SMOOTHING_ALPHA,
   PositionTracker,

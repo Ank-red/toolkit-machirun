@@ -1,16 +1,29 @@
 /**
- * 位置追跡・平滑化モジュール
+ * 位置追跡・平滑化・進行方向自動方位補正モジュール
  *
  * 外部 OSC / 手動 / GPS / シミュレータ由来の座標入力を受け、
- * 指数移動平均（EMA）による速度・進行方位推定と購読通知を提供する。
+ * 指数移動平均（EMA）による速度・進行方位推定、進行方向ベクトルに基づく
+ * 円周 EMA 自動方位補正、および購読通知を提供する。
  */
-import type { PositionSample, PositionSnapshot } from "./types.js";
+import type {
+  PositionSample,
+  PositionSnapshot,
+  WorldCoordinateTransform,
+} from "./types.js";
 /** 速度 EMA 平滑化の既定係数（0〜1、大きいほど最新値を重視） */
 export declare const DEFAULT_SPEED_SMOOTHING_ALPHA = 0.35;
 /** 進行方位 EMA 平滑化の既定係数（0〜1） */
 export declare const DEFAULT_HEADING_SMOOTHING_ALPHA = 0.4;
 /** 移動方向から方位を推定する最小速度（メートル/秒） */
 export declare const DEFAULT_MIN_HEADING_SPEED_MPS = 0.25;
+/** 自動方位補正を発動する最小移動速度（メートル/秒） */
+export declare const DEFAULT_MIN_CALIBRATION_SPEED_MPS = 1;
+/** 自動方位補正を発動する最小直線弦長（メートル） */
+export declare const DEFAULT_MIN_CALIBRATION_CHORD_M = 1.8;
+/** 自動方位補正を発動する最小直線率（弦長 / 経路長、0〜1） */
+export declare const DEFAULT_MIN_CALIBRATION_STRAIGHTNESS = 0.8;
+/** 座標履歴リングバッファの既定最大保持件数 */
+export declare const DEFAULT_MAX_POSITION_HISTORY = 16;
 /** `PositionTracker` の設定オプション */
 export interface PositionTrackerOptions {
   /** 速度 EMA の平滑化係数（0 < alpha <= 1、既定 `0.35`） */
@@ -23,17 +36,29 @@ export interface PositionTrackerOptions {
   readonly minDeltaTimeSec?: number;
   /** 速度計算を許容する最大経過時間（秒、既定 `10`） */
   readonly maxDeltaTimeSec?: number;
+  /** `coordinateTransform` 未指定時に進行角へ加算する北基準オフセット（度、既定 `0`） */
+  readonly northOffsetDeg?: number;
+  /** 真北基準 CoG 算出に用いるワールド⇔地理座標変換（省略可） */
+  readonly coordinateTransform?: WorldCoordinateTransform;
+  /** 自動方位較正を発動する最小速度（m/s、既定 `1.0`） */
+  readonly minCalibrationSpeedMps?: number;
+  /** 自動方位較正を発動する最小直線弦長（m、既定 `1.8`） */
+  readonly minCalibrationChordM?: number;
+  /** 自動方位較正を発動する最小直線率（弦長 / 経路長、既定 `0.80`） */
+  readonly minCalibrationStraightness?: number;
+  /** 内部座標履歴リングバッファの上限件数（既定 `16`、最小 `2`） */
+  readonly maxHistory?: number;
 }
 /** 位置更新購読コールバック */
 export type PositionListener = (snapshot: PositionSnapshot | null) => void;
 /**
- * 外部座標サンプルを平滑化・配信する軽量トラッカー
+ * 外部座標サンプルを平滑化・自動方位補正・配信する軽量トラッカー
  */
 export declare class PositionTracker {
   #private;
   constructor(options?: PositionTrackerOptions);
   /**
-   * 新しい位置サンプルを投入し、平滑化後の最新スナップショットを返す
+   * 新しい位置サンプルを投入し、平滑化・方位補正後の最新スナップショットを返す
    *
    * @param sample 入力位置サンプル
    * @returns 更新後のスナップショット
@@ -53,7 +78,7 @@ export declare class PositionTracker {
    */
   subscribe(listener: PositionListener, emitImmediately?: boolean): () => void;
   /**
-   * 内部スナップショットを破棄し、購読者へ `null` を通知する
+   * 内部スナップショット・履歴・較正バイアスを破棄し、購読者へ `null` を通知する
    */
   reset(): void;
 }

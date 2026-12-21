@@ -1,11 +1,18 @@
-import {
-  computeVisibleXyzTiles,
-  projectGeoToScreen,
-  worldToGeo,
-} from "./geo.js";
+import { projectGeoToScreen } from "./geo.js";
 import { resolveCategorySpec } from "./layers.js";
+import { drawMapBackground, drawMapScaleBar } from "./mapCanvasBackground.js";
+import {
+  CanvasLabelQueue,
+  LABEL_PRIORITY,
+  MAP_FONT_FAMILY,
+} from "./mapCanvasLabels.js";
+import {
+  drawCurrentPositionOverlay,
+  drawHighlightedFeaturesOverlay,
+  drawRouteOverlay,
+} from "./mapCanvasOverlays.js";
 const ROAD_CASING_MIN_ZOOM = 13;
-const SCALE_BAR_CANDIDATES_M = [50, 100, 200, 500, 1000];
+const FOOTWAY_MIN_ZOOM = 14.5;
 const LABEL_MIN_ZOOM_BY_CATEGORY = {
   "bus-stop": 12,
   landmark: 12,
@@ -14,155 +21,56 @@ const LABEL_MIN_ZOOM_BY_CATEGORY = {
   shop: 14,
   "bus-route": 14,
   road: 15,
+  building: 99,
   custom: 14,
 };
-const CASING_LINE_CATEGORIES = new Set(["road", "bus-route"]);
 export function renderMapCanvasFrame(params) {
   const { ctx, viewport, theme } = params;
   ctx.fillStyle = theme.bgSurface;
   ctx.fillRect(0, 0, viewport.widthPx, viewport.heightPx);
-  drawBackground(params);
-  drawLayers(ctx, viewport, params.layers, params.selectedFeature, theme);
-  drawRoute(
+  const labelQueue = new CanvasLabelQueue();
+  drawMapBackground({
+    ctx,
+    viewport,
+    background: params.background,
+    theme,
+    getBackgroundImage: params.getBackgroundImage,
+    getTileImage: params.getTileImage,
+  });
+  drawLayers(
+    ctx,
+    viewport,
+    params.layers,
+    params.selectedFeature,
+    theme,
+    labelQueue,
+  );
+  drawRouteOverlay(
     ctx,
     viewport,
     params.routePlan,
     params.coordinateTransform,
-    theme.primaryColor,
+    theme,
+    labelQueue,
   );
-  drawCurrentPosition(
+  drawHighlightedFeaturesOverlay(
+    ctx,
+    viewport,
+    params.highlightedFeatures,
+    theme,
+    labelQueue,
+  );
+  drawCurrentPositionOverlay(
     ctx,
     viewport,
     params.position,
     params.coordinateTransform,
     theme.primaryColor,
   );
-  drawScaleBar(ctx, viewport, theme);
+  labelQueue.flush(ctx, viewport.widthPx, viewport.heightPx);
+  drawMapScaleBar(ctx, viewport, theme);
 }
-function resolveWorldPointToGeo(point, transform) {
-  if (transform) return worldToGeo(point, transform);
-  return { lon: point.x, lat: point.z, alt: point.y };
-}
-function drawBackground(params) {
-  const { ctx, viewport, background, theme } = params;
-  if (background.kind === "none") {
-    drawFallbackGrid(ctx, viewport, theme.outlineColor);
-    return;
-  }
-  if (background.kind === "image") {
-    const entry = params.getBackgroundImage(background.imageUrl);
-    const rect = boundsToScreenRect(background.bounds, viewport);
-    if (entry?.status === "loaded" && rect.w > 0 && rect.h > 0) {
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, background.opacity ?? 1));
-      ctx.drawImage(entry.image, rect.x, rect.y, rect.w, rect.h);
-      ctx.restore();
-    } else {
-      drawPlaceholderRect(
-        ctx,
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        theme.outlineColor,
-        theme.onSurfaceColor,
-        entry?.status === "error" ? "画像読込失敗" : "背景画像読込中",
-      );
-    }
-    return;
-  }
-  const tiles = computeVisibleXyzTiles(viewport, {
-    tileUrlTemplate: background.tileUrlTemplate,
-    minZoom: background.minZoom,
-    maxZoom: background.maxZoom,
-    ...(background.bounds ? { bounds: background.bounds } : {}),
-    ...(background.tileSize ? { tileSize: background.tileSize } : {}),
-    maxTiles: 64,
-  });
-  const alpha = Math.max(0, Math.min(1, background.opacity ?? 1));
-  for (const tile of tiles) {
-    const entry = params.getTileImage(tile.url);
-    const rect = boundsToScreenRect(tile.bounds, viewport);
-    if (entry?.status === "loaded") {
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(entry.image, rect.x, rect.y, rect.w, rect.h);
-      ctx.restore();
-    } else {
-      drawPlaceholderRect(
-        ctx,
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        theme.outlineColor,
-        theme.onSurfaceColor,
-        entry?.status === "error"
-          ? `${tile.z}/${tile.x}/${tile.y} (エラー)`
-          : `${tile.z}/${tile.x}/${tile.y}`,
-      );
-    }
-  }
-}
-function drawFallbackGrid(ctx, vp, outlineColor) {
-  const frac = vp.zoom - Math.floor(vp.zoom);
-  const majorStep = Math.round(64 + frac * 64);
-  const minorStep = majorStep * 0.5;
-  ctx.save();
-  ctx.strokeStyle = outlineColor;
-  ctx.lineWidth = 1;
-  ctx.globalAlpha = 0.08;
-  ctx.beginPath();
-  for (let x = (vp.widthPx * 0.5) % minorStep; x < vp.widthPx; x += minorStep) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, vp.heightPx);
-  }
-  for (
-    let y = (vp.heightPx * 0.5) % minorStep;
-    y < vp.heightPx;
-    y += minorStep
-  ) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(vp.widthPx, y);
-  }
-  ctx.stroke();
-  ctx.globalAlpha = 0.16;
-  ctx.beginPath();
-  for (let x = (vp.widthPx * 0.5) % majorStep; x < vp.widthPx; x += majorStep) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, vp.heightPx);
-  }
-  for (
-    let y = (vp.heightPx * 0.5) % majorStep;
-    y < vp.heightPx;
-    y += majorStep
-  ) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(vp.widthPx, y);
-  }
-  ctx.stroke();
-  ctx.restore();
-}
-function drawPlaceholderRect(ctx, x, y, w, h, outlineColor, labelColor, label) {
-  if (w <= 2 || h <= 2) return;
-  ctx.save();
-  ctx.strokeStyle = outlineColor;
-  ctx.globalAlpha = 0.45;
-  ctx.setLineDash([4, 4]);
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x, y, w, h);
-  ctx.setLineDash([]);
-  if (w >= 64 && h >= 28) {
-    ctx.fillStyle = labelColor;
-    ctx.globalAlpha = 0.55;
-    ctx.font = "11px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(label, x + w * 0.5, y + h * 0.5);
-  }
-  ctx.restore();
-}
-function drawLayers(ctx, vp, layers, selectedFeature, theme) {
+function drawLayers(ctx, vp, layers, selectedFeature, theme, labelQueue) {
   const sorted = [...layers]
     .filter((layer) => layer.visible)
     .sort((a, b) => {
@@ -170,18 +78,27 @@ function drawLayers(ctx, vp, layers, selectedFeature, theme) {
       const zb = b.entry.zIndex ?? resolveCategorySpec(b.entry.category).zIndex;
       return za - zb;
     });
+  const isDark = isDarkColor(theme.bgSurface);
   for (const layer of sorted) {
     const spec = resolveCategorySpec(layer.entry.category);
     const layerColor = layer.entry.color ?? spec.defaultColor;
+    if (spec.category === "road") {
+      drawRoadLayerTwoPass(
+        ctx,
+        vp,
+        layer,
+        layerColor,
+        spec.lineWidth,
+        selectedFeature,
+        theme,
+        labelQueue,
+      );
+      continue;
+    }
     const useCasing =
-      vp.zoom >= ROAD_CASING_MIN_ZOOM &&
-      CASING_LINE_CATEGORIES.has(spec.category);
+      vp.zoom >= ROAD_CASING_MIN_ZOOM && spec.category === "bus-route";
     for (const feature of layer.collection.features) {
-      const isSelected =
-        selectedFeature !== null &&
-        (selectedFeature === feature ||
-          (selectedFeature.id !== undefined &&
-            selectedFeature.id === feature.id));
+      const isSelected = isSameFeature(selectedFeature, feature);
       const color = feature.properties.color ?? layerColor;
       const strokeWidth = feature.properties.strokeWidth ?? spec.lineWidth;
       const { geometry } = feature;
@@ -191,8 +108,10 @@ function drawLayers(ctx, vp, layers, selectedFeature, theme) {
           geometry.coordinates,
           vp,
           color,
+          spec.category === "building",
+          isDark,
           isSelected,
-          theme.primaryColor,
+          theme,
         );
       } else if (geometry.type === "LineString") {
         drawPolyline(
@@ -205,6 +124,15 @@ function drawLayers(ctx, vp, layers, selectedFeature, theme) {
           isSelected,
           theme,
         );
+        enqueueLineLabel(
+          geometry.coordinates,
+          vp,
+          feature.properties.name,
+          spec.category,
+          isSelected,
+          theme,
+          labelQueue,
+        );
       } else if (geometry.type === "MultiLineString") {
         for (const line of geometry.coordinates) {
           drawPolyline(
@@ -216,6 +144,18 @@ function drawLayers(ctx, vp, layers, selectedFeature, theme) {
             useCasing,
             isSelected,
             theme,
+          );
+        }
+        const firstLine = geometry.coordinates[0];
+        if (firstLine) {
+          enqueueLineLabel(
+            firstLine,
+            vp,
+            feature.properties.name,
+            spec.category,
+            isSelected,
+            theme,
+            labelQueue,
           );
         }
       } else if (geometry.type === "Point") {
@@ -234,12 +174,114 @@ function drawLayers(ctx, vp, layers, selectedFeature, theme) {
           isSelected,
           feature.properties.name,
           theme,
+          labelQueue,
         );
       }
     }
   }
 }
-function drawPolygon(ctx, rings, vp, color, isSelected, primaryColor) {
+function drawRoadLayerTwoPass(
+  ctx,
+  vp,
+  layer,
+  layerColor,
+  defaultWidth,
+  selectedFeature,
+  theme,
+  labelQueue,
+) {
+  const segments = [];
+  for (const feature of layer.collection.features) {
+    const rawClass = feature.properties.roadClass;
+    const roadClass =
+      rawClass === "arterial" ||
+      rawClass === "street" ||
+      rawClass === "footway" ||
+      rawClass === "transit"
+        ? rawClass
+        : "street";
+    if (roadClass === "footway" && vp.zoom < FOOTWAY_MIN_ZOOM) continue;
+    const isSelected = isSameFeature(selectedFeature, feature);
+    const color = feature.properties.color ?? layerColor;
+    const baseWidth =
+      feature.properties.strokeWidth ??
+      (roadClass === "arterial"
+        ? Math.max(defaultWidth + 2, 5.5)
+        : roadClass === "footway"
+          ? 1.5
+          : defaultWidth);
+    const { geometry } = feature;
+    if (geometry.type === "LineString") {
+      segments.push({
+        coords: geometry.coordinates,
+        roadClass,
+        color,
+        width: baseWidth,
+        isSelected,
+        name: feature.properties.name,
+      });
+    } else if (geometry.type === "MultiLineString") {
+      geometry.coordinates.forEach((line, idx) => {
+        segments.push({
+          coords: line,
+          roadClass,
+          color,
+          width: baseWidth,
+          isSelected,
+          name: idx === 0 ? feature.properties.name : undefined,
+        });
+      });
+    }
+  }
+  segments.sort(
+    (a, b) => roadClassRank(a.roadClass) - roadClassRank(b.roadClass),
+  );
+  const useCasing = vp.zoom >= ROAD_CASING_MIN_ZOOM;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const seg of segments) {
+    if (seg.coords.length < 2) continue;
+    if (seg.roadClass === "footway" && !seg.isSelected) continue;
+    if (!useCasing && !seg.isSelected) continue;
+    tracePolyline(ctx, seg.coords, vp);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = seg.isSelected ? theme.primaryColor : theme.bgSurface;
+    ctx.globalAlpha = seg.isSelected ? 1 : 0.88;
+    ctx.lineWidth = seg.isSelected ? seg.width + 5 : seg.width + 3;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  for (const seg of segments) {
+    if (seg.coords.length < 2) continue;
+    tracePolyline(ctx, seg.coords, vp);
+    ctx.setLineDash(seg.roadClass === "footway" ? [4, 4] : []);
+    ctx.strokeStyle = seg.color;
+    ctx.lineWidth = seg.width;
+    ctx.stroke();
+    enqueueLineLabel(
+      seg.coords,
+      vp,
+      seg.name,
+      "road",
+      seg.isSelected,
+      theme,
+      labelQueue,
+    );
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+function drawPolygon(
+  ctx,
+  rings,
+  vp,
+  color,
+  isBuilding,
+  isDark,
+  isSelected,
+  theme,
+) {
   if (rings.length === 0) return;
   ctx.save();
   ctx.beginPath();
@@ -252,13 +294,27 @@ function drawPolygon(ctx, rings, vp, color, isSelected, primaryColor) {
     });
     ctx.closePath();
   }
-  ctx.fillStyle = color;
-  ctx.globalAlpha = isSelected ? 0.35 : 0.18;
-  ctx.fill("evenodd");
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = isSelected ? primaryColor : color;
-  ctx.lineWidth = isSelected ? 3 : 1.5;
-  ctx.stroke();
+  if (isBuilding) {
+    ctx.fillStyle = isSelected
+      ? theme.primaryColor
+      : isDark
+        ? "#37474f"
+        : "#cfd8dc";
+    ctx.globalAlpha = isSelected ? 0.36 : isDark ? 0.42 : 0.65;
+    ctx.fill("evenodd");
+    ctx.globalAlpha = isSelected ? 1 : 0.7;
+    ctx.strokeStyle = isSelected ? theme.primaryColor : theme.outlineColor;
+    ctx.lineWidth = isSelected ? 2.5 : 1;
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = color;
+    ctx.globalAlpha = isSelected ? 0.35 : 0.18;
+    ctx.fill("evenodd");
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = isSelected ? theme.primaryColor : color;
+    ctx.lineWidth = isSelected ? 3 : 1.5;
+    ctx.stroke();
+  }
   ctx.restore();
 }
 function drawPolyline(
@@ -273,12 +329,7 @@ function drawPolyline(
 ) {
   if (coords.length < 2) return;
   ctx.save();
-  ctx.beginPath();
-  coords.forEach((pos, idx) => {
-    const pt = projectGeoToScreen({ lon: pos[0], lat: pos[1] }, vp);
-    if (idx === 0) ctx.moveTo(pt.x, pt.y);
-    else ctx.lineTo(pt.x, pt.y);
-  });
+  tracePolyline(ctx, coords, vp);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   if (isSelected) {
@@ -308,6 +359,7 @@ function drawPoint(
   isSelected,
   name,
   theme,
+  labelQueue,
 ) {
   const pt = projectGeoToScreen({ lon: pos[0], lat: pos[1] }, vp);
   const r = isSelected ? radius + 2.5 : radius;
@@ -328,146 +380,85 @@ function drawPoint(
   ctx.lineWidth = isSelected ? 3 : 1.5;
   ctx.strokeStyle = isSelected ? theme.primaryColor : "#ffffff";
   ctx.stroke();
+  ctx.restore();
   if (name && (vp.zoom >= minLabelZoom || isSelected)) {
-    ctx.font = isSelected ? "bold 12px sans-serif" : "11px sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = theme.bgSurface;
-    ctx.strokeText(name, pt.x + r + 5, pt.y);
-    ctx.fillStyle = theme.onSurfaceColor;
-    ctx.fillText(name, pt.x + r + 5, pt.y);
+    labelQueue.add({
+      text: name,
+      x: pt.x + r + 5,
+      y: pt.y,
+      align: "left",
+      baseline: "middle",
+      priority: isSelected ? LABEL_PRIORITY.selected : LABEL_PRIORITY.poi,
+      font: `${isSelected ? "bold 12px" : "11px"} ${MAP_FONT_FAMILY}`,
+      textColor: theme.onSurfaceColor,
+      haloColor: theme.bgSurface,
+      haloWidth: 3.5,
+    });
   }
-  ctx.restore();
 }
-function drawScaleBar(ctx, vp, theme) {
-  if (vp.widthPx < 180 || vp.heightPx < 120) return;
-  const tileSize = vp.tileSize ?? 256;
-  const cosLat = Math.max(0.05, Math.cos((vp.center.lat * Math.PI) / 180));
-  const metersPerPx =
-    ((156543.03392 * cosLat) / 2 ** vp.zoom) * (256 / tileSize);
-  if (!Number.isFinite(metersPerPx) || metersPerPx <= 0) return;
-  let chosenM = SCALE_BAR_CANDIDATES_M[0];
-  let barWidthPx = chosenM / metersPerPx;
-  for (const candidate of SCALE_BAR_CANDIDATES_M) {
-    const px = candidate / metersPerPx;
-    if (px <= 150) {
-      chosenM = candidate;
-      barWidthPx = px;
-    }
-  }
-  if (barWidthPx < 24) return;
-  const x = 16;
-  const y = vp.heightPx - 16;
-  const label = chosenM >= 1000 ? `${chosenM / 1000} km` : `${chosenM} m`;
-  ctx.save();
-  ctx.strokeStyle = theme.bgSurface;
-  ctx.lineWidth = 4;
-  ctx.lineCap = "square";
-  ctx.beginPath();
-  ctx.moveTo(x, y - 6);
-  ctx.lineTo(x, y);
-  ctx.lineTo(x + barWidthPx, y);
-  ctx.lineTo(x + barWidthPx, y - 6);
-  ctx.stroke();
-  ctx.strokeStyle = theme.onSurfaceColor;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x, y - 6);
-  ctx.lineTo(x, y);
-  ctx.lineTo(x + barWidthPx, y);
-  ctx.lineTo(x + barWidthPx, y - 6);
-  ctx.stroke();
-  ctx.font = "11px sans-serif";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "bottom";
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = theme.bgSurface;
-  ctx.strokeText(label, x, y - 5);
-  ctx.fillStyle = theme.onSurfaceColor;
-  ctx.fillText(label, x, y - 5);
-  ctx.restore();
+function enqueueLineLabel(
+  coords,
+  vp,
+  name,
+  category,
+  isSelected,
+  theme,
+  labelQueue,
+) {
+  if (!name || coords.length < 2) return;
+  if (!isSelected && vp.zoom < LABEL_MIN_ZOOM_BY_CATEGORY[category]) return;
+  const mid = coords[Math.floor(coords.length * 0.5)];
+  if (!mid) return;
+  const pt = projectGeoToScreen({ lon: mid[0], lat: mid[1] }, vp);
+  labelQueue.add({
+    text: name,
+    x: pt.x,
+    y: pt.y,
+    align: "center",
+    baseline: "middle",
+    priority: isSelected ? LABEL_PRIORITY.selected : LABEL_PRIORITY.road,
+    font: `${isSelected ? "bold 11px" : "10px"} ${MAP_FONT_FAMILY}`,
+    textColor: theme.onSurfaceColor,
+    haloColor: theme.bgSurface,
+    haloWidth: 3,
+  });
 }
-function drawRoute(ctx, vp, routePlan, transform, primaryColor) {
-  if (!routePlan || routePlan.points.length < 2) return;
-  ctx.save();
+function tracePolyline(ctx, coords, vp) {
   ctx.beginPath();
-  routePlan.points.forEach((wp, idx) => {
-    const pt = projectGeoToScreen(resolveWorldPointToGeo(wp, transform), vp);
+  coords.forEach((pos, idx) => {
+    const pt = projectGeoToScreen({ lon: pos[0], lat: pos[1] }, vp);
     if (idx === 0) ctx.moveTo(pt.x, pt.y);
     else ctx.lineTo(pt.x, pt.y);
   });
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 8;
-  ctx.stroke();
-  ctx.strokeStyle = primaryColor;
-  ctx.lineWidth = 4.5;
-  ctx.stroke();
-  const startPt = projectGeoToScreen(
-    resolveWorldPointToGeo(routePlan.points[0], transform),
-    vp,
-  );
-  const endPt = projectGeoToScreen(
-    resolveWorldPointToGeo(
-      routePlan.points[routePlan.points.length - 1],
-      transform,
-    ),
-    vp,
-  );
-  drawMarkerDot(ctx, startPt.x, startPt.y, "#2e7d32");
-  drawMarkerDot(ctx, endPt.x, endPt.y, "#c62828");
-  ctx.restore();
 }
-function drawCurrentPosition(ctx, vp, position, transform, primaryColor) {
-  if (!position) return;
-  const pt = projectGeoToScreen(
-    resolveWorldPointToGeo(
-      { x: position.x, y: position.y, z: position.z },
-      transform,
-    ),
-    vp,
+function isSameFeature(selected, candidate) {
+  return (
+    selected !== null &&
+    (selected === candidate ||
+      (selected.id !== undefined && selected.id === candidate.id))
   );
-  ctx.save();
-  ctx.translate(pt.x, pt.y);
-  ctx.beginPath();
-  ctx.arc(0, 0, 14, 0, Math.PI * 2);
-  ctx.fillStyle = primaryColor;
-  ctx.globalAlpha = 0.22;
-  ctx.fill();
-  ctx.globalAlpha = 1;
-  if (position.yawDeg !== undefined && Number.isFinite(position.yawDeg)) {
-    ctx.save();
-    ctx.rotate((position.yawDeg * Math.PI) / 180);
-    ctx.beginPath();
-    ctx.moveTo(0, -16);
-    ctx.lineTo(6, -5);
-    ctx.lineTo(-6, -5);
-    ctx.closePath();
-    ctx.fillStyle = primaryColor;
-    ctx.fill();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.restore();
+}
+function roadClassRank(roadClass) {
+  if (roadClass === "footway") return 0;
+  if (roadClass === "street") return 1;
+  if (roadClass === "transit") return 2;
+  return 3;
+}
+function isDarkColor(color) {
+  const hex = color.trim();
+  const match = /^#([0-9a-fA-F]{6})$/.exec(hex);
+  if (match?.[1]) {
+    const r = Number.parseInt(match[1].slice(0, 2), 16);
+    const g = Number.parseInt(match[1].slice(2, 4), 16);
+    const b = Number.parseInt(match[1].slice(4, 6), 16);
+    return 0.299 * r + 0.587 * g + 0.114 * b < 128;
   }
-  drawMarkerDot(ctx, 0, 0, primaryColor);
-  ctx.restore();
-}
-function drawMarkerDot(ctx, x, y, fill) {
-  ctx.beginPath();
-  ctx.arc(x, y, 6, 0, Math.PI * 2);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-}
-function boundsToScreenRect(bounds, vp) {
-  const nw = projectGeoToScreen({ lon: bounds.minLon, lat: bounds.maxLat }, vp);
-  const se = projectGeoToScreen({ lon: bounds.maxLon, lat: bounds.minLat }, vp);
-  return { x: nw.x, y: nw.y, w: se.x - nw.x, h: se.y - nw.y };
+  const rgb = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(hex);
+  if (rgb?.[1] && rgb[2] && rgb[3]) {
+    return (
+      0.299 * Number(rgb[1]) + 0.587 * Number(rgb[2]) + 0.114 * Number(rgb[3]) <
+      128
+    );
+  }
+  return true;
 }

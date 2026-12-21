@@ -12,11 +12,18 @@ export type MapLayerCategory =
   | "bus-route"
   | "bus-stop"
   | "road"
+  | "building"
   | "public"
   | "tourism"
   | "shop"
   | "landmark"
   | "custom";
+
+/** 経路探索および表示の移動手段 */
+export type TravelMode = "driving" | "transit" | "walking";
+
+/** 地図回転の向き追従モード */
+export type MapOrientationMode = "north-up" | "heading-up";
 
 /** GeoJSON 座標タプル（経度, 緯度[, 標高 m]） */
 export type GeoPosition =
@@ -116,6 +123,8 @@ export interface MapViewport {
   readonly heightPx: number;
   /** タイル 1 辺の基準ピクセル数（既定 `256`） */
   readonly tileSize?: number;
+  /** 地図の時計回り回転角（度、既定 `0` = North-Up） */
+  readonly bearingDeg?: number;
 }
 
 /** GeoJSON Point ジオメトリ */
@@ -402,6 +411,18 @@ export interface RoadEdge {
   readonly points?: readonly WorldPoint[];
   /** 道路・路線名称（省略可） */
   readonly name?: string;
+  /** 道路種別（省略時は `"street"` 相当扱い） */
+  readonly roadClass?: "arterial" | "street" | "footway" | "transit";
+  /** 通行を許可する移動手段一覧（省略時は種別から自動判定） */
+  readonly allowedModes?: readonly TravelMode[];
+  /** 制限速度（km/h、正の有限値、省略可） */
+  readonly speedLimitKmh?: number;
+  /** 観測・推定による裏付け件数（0 以上の整数、省略可） */
+  readonly supportCount?: number;
+  /** 所属路線の識別子（交通機関エッジ用、省略可） */
+  readonly routeId?: string;
+  /** 所属路線の表示色（CSS 色文字列、省略可） */
+  readonly routeColor?: string;
 }
 
 /** 経路探索用道路グラフ */
@@ -425,6 +446,9 @@ export type RouteGuidanceManeuver =
   | "sharp-left"
   | "left"
   | "slight-left"
+  | "board-transit"
+  | "alight-transit"
+  | "transfer-transit"
   | "arrive";
 
 /** 経路案内ステップ */
@@ -445,6 +469,40 @@ export interface RouteGuidanceStep {
   readonly point: WorldPoint;
   /** 進行方向変化角（度、-180〜180、右折が正・左折が負） */
   readonly turnAngleDeg: number;
+  /** このステップの移動手段（省略可） */
+  readonly travelMode?: TravelMode;
+  /** 交通機関の路線名（省略可） */
+  readonly transitLineName?: string;
+  /** 交通機関の路線色（CSS 色文字列、省略可） */
+  readonly transitColor?: string;
+  /** 乗車停留所名（省略可） */
+  readonly departureStopName?: string;
+  /** 降車停留所名（省略可） */
+  readonly arrivalStopName?: string;
+  /** 乗車区間内の停留所区間数（省略可） */
+  readonly stopCount?: number;
+}
+
+/** マルチモーダル経路の単一区間 */
+export interface RouteLeg {
+  /** 区間の移動手段 */
+  readonly mode: TravelMode;
+  /** 区間の 3D ポリライン座標列 */
+  readonly points: readonly WorldPoint[];
+  /** 区間距離（メートル、0 以上） */
+  readonly distanceM: number;
+  /** 区間所要時間（秒、0 以上） */
+  readonly durationSec: number;
+  /** 交通機関の路線名（省略可） */
+  readonly lineName?: string;
+  /** 交通機関の路線色（CSS 色文字列、省略可） */
+  readonly color?: string;
+  /** 乗車停留所名（省略可） */
+  readonly departureStopName?: string;
+  /** 降車停留所名（省略可） */
+  readonly arrivalStopName?: string;
+  /** 乗車区間内の停留所区間数（省略可） */
+  readonly stopCount?: number;
 }
 
 /** 探索された経路計画 */
@@ -461,6 +519,10 @@ export interface RoutePlan {
   readonly steps: readonly RouteGuidanceStep[];
   /** 想定所要時間（秒、基準速度指定時のみ算出） */
   readonly estimatedDurationSec?: number;
+  /** 探索時に使用された移動手段（省略可） */
+  readonly travelMode?: TravelMode;
+  /** 移動手段・路線ごとの区間分割（省略可） */
+  readonly legs?: readonly RouteLeg[];
 }
 
 /** 現在地に対する経路進行状況 */
@@ -524,6 +586,32 @@ export interface PositionSnapshot {
   readonly source: PositionSampleSource;
   /** 累積受信サンプル数 */
   readonly sampleCount: number;
+  /** 補正前の入力方位角（度、0〜360、省略可） */
+  readonly rawYawDeg?: number;
+  /** 自動較正された方位オフセット（度、0〜360、省略可） */
+  readonly headingOffsetDeg?: number;
+  /** 移動ベクトルから算出された真北基準進行方位角（度、0〜360、省略可） */
+  readonly courseOverGroundDeg?: number;
+  /** 自動方位補正が 1 回以上確立済みか */
+  readonly headingCalibrated?: boolean;
+}
+
+/** 全レイヤー横断検索の単一ヒット結果 */
+export interface MapSearchResult {
+  /** 所属レイヤー ID */
+  readonly layerId: string;
+  /** 所属レイヤー表示名 */
+  readonly layerName: string;
+  /** 地物の解決済みカテゴリ */
+  readonly category: MapLayerCategory;
+  /** 一致した地物本体 */
+  readonly feature: MapFeature;
+  /** 地物の代表中心地理座標 */
+  readonly center: GeoPosition;
+  /** 基準点からの水平距離（メートル、`referencePoint` 指定時のみ） */
+  readonly distanceM?: number;
+  /** 検索適合スコア（大きいほど上位） */
+  readonly score: number;
 }
 
 /** テレメトリ受信側公開鍵設定（P-256 非圧縮 65 バイト Base64URL） */

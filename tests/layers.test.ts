@@ -147,8 +147,9 @@ describe("layers: マニフェスト正規化とカテゴリ仕様", () => {
     ).toThrow();
   });
 
-  test("全 8 カテゴリ仕様が定義され、不明カテゴリは custom へフォールバックする", () => {
-    expect(Object.keys(MAP_CATEGORY_SPECS)).toHaveLength(8);
+  test("全 9 カテゴリ仕様が定義され、不明カテゴリは custom へフォールバックする", () => {
+    expect(Object.keys(MAP_CATEGORY_SPECS)).toHaveLength(9);
+    expect(MAP_CATEGORY_SPECS.building.zIndex).toBe(10);
     expect(resolveCategorySpec("unknown").category).toBe("custom");
   });
 });

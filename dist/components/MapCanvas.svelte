@@ -1,11 +1,15 @@
 <script>
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     hitTestMapFeatures,
     projectGeoToScreen,
     unprojectScreenToGeo,
+    worldToGeo,
   } from "../core/geo.js";
-  import { validateMapAssetUrl } from "../core/layers.js";
+  import {
+    findNearestPlaceAtScreenPoint,
+    validateMapAssetUrl,
+  } from "../core/layers.js";
   import { renderMapCanvasFrame } from "../core/mapCanvasRenderer.js";
   const MAX_TILE_CACHE_ENTRIES = 128;
   const CLICK_MOVE_THRESHOLD_PX = 6;
@@ -16,9 +20,15 @@
     coordinateTransform = undefined,
     center = $bindable(DEFAULT_CENTER),
     zoom = $bindable(14),
+    bearingDeg = $bindable(0),
+    orientationMode = $bindable("north-up"),
+    followPosition = $bindable(false),
     minZoom = 1,
     maxZoom = 20,
     selectedFeature = null,
+    highlightedFeatures = undefined,
+    allowHiddenPoiSelect = false,
+    showNavigationControls = true,
     routePlan = null,
     position = null,
     onSelectFeature = undefined,
@@ -43,9 +53,17 @@
     zoom,
     widthPx,
     heightPx,
+    bearingDeg,
     tileSize: background.kind === "xyz" ? (background.tileSize ?? 256) : 256,
   });
-  function scheduleRender() {
+  function wrap360(deg) {
+    return ((deg % 360) + 360) % 360;
+  }
+  function shortestAngleDiffDeg(fromDeg, toDeg) {
+    return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
+  }
+  function scheduleRender(renderDeps) {
+    if (renderDeps !== undefined && renderDeps.length === 0) return;
     if (rafId !== 0) return;
     rafId = requestAnimationFrame(() => {
       rafId = 0;
@@ -130,6 +148,7 @@
       background,
       layers,
       selectedFeature,
+      highlightedFeatures,
       routePlan,
       position,
       coordinateTransform,
@@ -196,6 +215,7 @@
           CLICK_MOVE_THRESHOLD_PX
       ) {
         didDragMove = true;
+        if (followPosition) followPosition = false;
       }
       panByPixels(next.x - prev.x, next.y - prev.y);
     } else if (activePointers.size === 2) {
@@ -203,6 +223,7 @@
       if (!p1 || !p2) return;
       const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       if (lastPinchDist > 1 && dist > 1) {
+        if (followPosition) followPosition = false;
         zoomAroundPoint(
           zoom + Math.log2(dist / lastPinchDist),
           (p1.x + p2.x) * 0.5,
@@ -220,7 +241,10 @@
       canvasEl.releasePointerCapture(event.pointerId);
     }
     if (wasSingle && !didDragMove && onSelectFeature) {
-      onSelectFeature(hitTestMapFeatures(pt, layers, currentViewport));
+      const hit = allowHiddenPoiSelect
+        ? findNearestPlaceAtScreenPoint(pt, layers, currentViewport)
+        : hitTestMapFeatures(pt, layers, currentViewport);
+      onSelectFeature(hit);
     }
     if (activePointers.size === 0) {
       dragStartPoint = null;
@@ -232,12 +256,81 @@
     const pt = getCanvasLocalPoint(event);
     zoomAroundPoint(zoom + (event.deltaY < 0 ? 0.5 : -0.5), pt.x, pt.y);
   }
+  function toggleOrientationMode() {
+    orientationMode =
+      orientationMode === "north-up" ? "heading-up" : "north-up";
+  }
+  function recenterOnPosition() {
+    if (!position) return;
+    followPosition = true;
+    const target = coordinateTransform
+      ? worldToGeo(
+          { x: position.x, y: position.y, z: position.z },
+          coordinateTransform,
+        )
+      : { lon: position.x, lat: position.z, alt: position.y };
+    center = { lon: target.lon, lat: target.lat };
+    notifyViewport();
+  }
   $effect(() => {
-    scheduleRender();
+    const mode = orientationMode;
+    const yaw = position?.yawDeg;
+    const currentBearing = untrack(() => bearingDeg);
+    if (mode === "north-up") {
+      if (currentBearing !== 0) {
+        bearingDeg = 0;
+      }
+      return;
+    }
+    if (yaw !== undefined && Number.isFinite(yaw)) {
+      const diff = shortestAngleDiffDeg(currentBearing, wrap360(yaw));
+      if (Math.abs(diff) > 0.05) {
+        bearingDeg =
+          Math.abs(diff) <= 0.5
+            ? wrap360(yaw)
+            : wrap360(currentBearing + diff * 0.5);
+      }
+    }
+  });
+  $effect(() => {
+    const shouldFollow = followPosition;
+    const pos = position;
+    const transform = coordinateTransform;
+    if (!shouldFollow || !pos) return;
+    const nextGeo = transform
+      ? worldToGeo({ x: pos.x, y: pos.y, z: pos.z }, transform)
+      : { lon: pos.x, lat: pos.z, alt: pos.y };
+    const currentCenter = untrack(() => center);
+    if (
+      Math.abs(currentCenter.lon - nextGeo.lon) > 0.000000001 ||
+      Math.abs(currentCenter.lat - nextGeo.lat) > 0.000000001
+    ) {
+      center = { lon: nextGeo.lon, lat: nextGeo.lat };
+    }
+  });
+  $effect(() => {
+    scheduleRender([
+      layers,
+      background,
+      coordinateTransform,
+      center,
+      zoom,
+      bearingDeg,
+      orientationMode,
+      followPosition,
+      widthPx,
+      heightPx,
+      selectedFeature,
+      highlightedFeatures,
+      routePlan,
+      position,
+      renderTick,
+    ]);
   });
   onMount(() => {
     const el = containerEl;
     if (!el) return;
+    let disposed = false;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
       widthPx = Math.max(0, Math.floor(rect.width));
@@ -246,7 +339,15 @@
     updateSize();
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (disposed) return;
+        renderTick += 1;
+        scheduleRender();
+      });
+    }
     return () => {
+      disposed = true;
       observer.disconnect();
       if (rafId !== 0) cancelAnimationFrame(rafId);
       tileCache.clear();
@@ -266,6 +367,43 @@
     onpointercancel={handlePointerUp}
     onwheel={handleWheel}
   ></canvas>
+
+  {#if showNavigationControls}
+    <nav class="ank-map-nav-controls" aria-label="地図操作コントロール">
+      <button
+        type="button"
+        class={[
+          "circle small elevated",
+          orientationMode === "heading-up" ? "primary" : "surface-container",
+        ]}
+        aria-label={orientationMode === "heading-up"
+          ? "北向き固定へ切替"
+          : "進行方向追従へ切替"}
+        title={orientationMode === "heading-up" ? "進行方向上向き" : "北上向き"}
+        onclick={toggleOrientationMode}
+      >
+        <i
+          class="ank-compass-needle"
+          style={`transform: rotate(${-bearingDeg}deg);`}>explore</i
+        >
+      </button>
+
+      {#if position}
+        <button
+          type="button"
+          class={[
+            "circle small elevated",
+            followPosition ? "primary" : "surface-container",
+          ]}
+          aria-label="現在地へ戻って追従"
+          title="現在地へ追従"
+          onclick={recenterOnPosition}
+        >
+          <i>my_location</i>
+        </button>
+      {/if}
+    </nav>
+  {/if}
 </div>
 
 <style>
@@ -287,5 +425,21 @@
 
   .ank-map-canvas:active {
     cursor: grabbing;
+  }
+
+  .ank-map-nav-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    inset-block-start: 0.75rem;
+    inset-inline-end: 0.75rem;
+    margin: 0;
+    position: absolute;
+    z-index: 2;
+  }
+
+  .ank-compass-needle {
+    display: inline-block;
+    transition: transform 120ms linear;
   }
 </style>

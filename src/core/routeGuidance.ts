@@ -1,0 +1,362 @@
+/**
+ * 経路案内ステップ生成・マイクロステップ統合・進行状況評価モジュール
+ *
+ * `./routing.ts` から再エクスポートされ、単一窓口を維持する。
+ */
+
+// ─── ① 外部・標準モジュール import ───────────────────────────
+
+import {
+  distance3D,
+  getEdgePoints,
+  projectPointToSegment2D,
+} from "./roadGraph.ts";
+
+// ─── ② 型インポート ─────────────────────────────────────────
+
+import type {
+  RoadEdge,
+  RoadNode,
+  RouteGuidanceManeuver,
+  RouteGuidanceStep,
+  RoutePlan,
+  RouteProgress,
+  TravelMode,
+  WorldPoint,
+} from "./types.ts";
+
+// ─── ③ 定数 ─────────────────────────────────────────────────
+
+/** 既定のルート逸脱判定閾値（メートル） */
+export const DEFAULT_OFF_ROUTE_THRESHOLD_M = 15;
+
+/** 既定の目的地到達判定閾値（メートル） */
+export const DEFAULT_ARRIVAL_THRESHOLD_M = 8;
+
+/** `findRoute` が生成した `RoutePlan` とポリライン各セグメントの `edgeId` 対応表 */
+export const PLAN_SEGMENT_EDGE_IDS = new WeakMap<
+  RoutePlan,
+  readonly string[]
+>();
+
+const MICRO_STEP_THRESHOLD_M = 8;
+const RAD_TO_DEG = 180 / Math.PI;
+
+/** マヌーバごとの日本語案内ラベル */
+export const MANEUVER_LABELS: Record<RouteGuidanceManeuver, string> = {
+  depart: "出発します",
+  straight: "直進します",
+  "slight-right": "やや右方向へ進みます",
+  right: "右折します",
+  "sharp-right": "大きく右折します",
+  uturn: "U ターンします",
+  "sharp-left": "大きく左折します",
+  left: "左折します",
+  "slight-left": "やや左方向へ進みます",
+  "board-transit": "交通機関に乗車します",
+  "alight-transit": "交通機関を降車します",
+  "transfer-transit": "交通機関を乗り換えます",
+  arrive: "目的地に到着します",
+};
+
+// ─── ④ 型・インターフェース定義 ─────────────────────────────
+
+/** 進行状況評価のオプション */
+export interface EvaluateRouteProgressOptions {
+  /** ルート逸脱とみなす水平距離（メートル、既定 `15`） */
+  readonly offRouteThresholdM?: number;
+  /** 到着とみなす残距離（メートル、既定 `8`） */
+  readonly arrivalThresholdM?: number;
+  /** 現在の進行ステップ下限（逆戻り防止用、既定 `0`） */
+  readonly minStepIndex?: number;
+}
+
+/** 経路ホップ表現（`routing.ts` 内部共通） */
+export interface GuidanceHop {
+  /** 経由エッジ */
+  readonly edge: RoadEdge;
+  /** 分割前の元エッジ ID */
+  readonly sourceEdgeId: string;
+  /** 進行方向始点ノード ID */
+  readonly from: string;
+  /** 進行方向終点ノード ID */
+  readonly to: string;
+  /** 逆向き走行フラグ */
+  readonly reversed: boolean;
+  /** 所要時間（秒） */
+  readonly durationSec: number;
+}
+
+// ─── ⑤ 公開関数 ─────────────────────────────────────────────
+
+/**
+ * 現在位置から経路計画上の進捗（残り距離・次案内距離・スナップ先 `edgeId`・逸脱判定）を評価する
+ *
+ * 標高差を考慮して最寄りポリラインセグメントを選定し、該当セグメントの実際の `edgeId` を返す。
+ *
+ * @param position 現在位置（ワールド座標）
+ * @param plan 追従中の経路計画
+ * @param options 逸脱・到着閾値
+ * @returns 進捗評価結果
+ */
+export function evaluateRouteProgress(
+  position: WorldPoint,
+  plan: RoutePlan,
+  options: EvaluateRouteProgressOptions = {},
+): RouteProgress {
+  const offRouteThresholdM =
+    options.offRouteThresholdM ?? DEFAULT_OFF_ROUTE_THRESHOLD_M;
+  const arrivalThresholdM =
+    options.arrivalThresholdM ?? DEFAULT_ARRIVAL_THRESHOLD_M;
+
+  if (plan.points.length === 0) {
+    return {
+      snappedPoint: position,
+      edgeId: null,
+      distanceAlongRouteM: 0,
+      remainingDistanceM: 0,
+      nextStepIndex: 0,
+      distanceToNextStepM: 0,
+      deviationM: 0,
+      isOffRoute: false,
+      isArrived: true,
+    };
+  }
+
+  if (plan.points.length === 1) {
+    const pt = plan.points[0]!;
+    const dist = Math.hypot(position.x - pt.x, position.z - pt.z);
+    return {
+      snappedPoint: pt,
+      edgeId: plan.edgeIds[0] ?? null,
+      distanceAlongRouteM: 0,
+      remainingDistanceM: 0,
+      nextStepIndex: 0,
+      distanceToNextStepM: 0,
+      deviationM: dist,
+      isOffRoute: dist > offRouteThresholdM,
+      isArrived: dist <= arrivalThresholdM,
+    };
+  }
+
+  let bestScore = Number.POSITIVE_INFINITY;
+  let bestDist2D = Number.POSITIVE_INFINITY;
+  let bestPoint = plan.points[0]!;
+  let bestAlong = 0;
+  let bestSegIndex = 0;
+  let cumulative = 0;
+
+  for (let i = 0; i < plan.points.length - 1; i += 1) {
+    const a = plan.points[i]!;
+    const b = plan.points[i + 1]!;
+    const segLen = distance3D(a, b);
+    const proj = projectPointToSegment2D(position, a, b);
+    const interpY = a.y + (b.y - a.y) * proj.t;
+    const elevDiff = Math.abs(position.y - interpY);
+    const score = proj.distanceM + elevDiff * 0.5;
+    if (score < bestScore) {
+      bestScore = score;
+      bestDist2D = proj.distanceM;
+      bestPoint = { x: proj.x, y: interpY, z: proj.z };
+      bestAlong = cumulative + segLen * proj.t;
+      bestSegIndex = i;
+    }
+    cumulative += segLen;
+  }
+
+  const totalLen = Math.max(plan.totalDistanceM, cumulative);
+  const remaining = Math.max(0, totalLen - bestAlong);
+  const isOffRoute = bestDist2D > offRouteThresholdM;
+  const isArrived = remaining <= arrivalThresholdM && !isOffRoute;
+
+  const stepOffsets = computeStepOffsets(plan);
+  let nextStepIndex = options.minStepIndex ?? 0;
+  for (let i = nextStepIndex; i < stepOffsets.length; i += 1) {
+    nextStepIndex = i;
+    if (stepOffsets[i]! > bestAlong + 0.5) break;
+  }
+
+  return {
+    snappedPoint: bestPoint,
+    edgeId: resolveSnappedSegmentEdgeId(
+      plan,
+      bestSegIndex,
+      bestAlong,
+      stepOffsets,
+    ),
+    distanceAlongRouteM: bestAlong,
+    remainingDistanceM: remaining,
+    nextStepIndex,
+    distanceToNextStepM: Math.max(
+      0,
+      (stepOffsets[nextStepIndex] ?? totalLen) - bestAlong,
+    ),
+    deviationM: bestDist2D,
+    isOffRoute,
+    isArrived,
+  };
+}
+
+/**
+ * 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する
+ */
+export function computeHeadingDeg(from: WorldPoint, to: WorldPoint): number {
+  const deg = Math.atan2(to.x - from.x, to.z - from.z) * RAD_TO_DEG;
+  return ((deg % 360) + 360) % 360;
+}
+
+/**
+ * 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する
+ */
+export function classifyTurnManeuver(
+  turnAngleDeg: number,
+): RouteGuidanceManeuver {
+  const abs = Math.abs(turnAngleDeg);
+  if (abs < 20) return "straight";
+  if (abs >= 160) return "uturn";
+  if (turnAngleDeg > 0) {
+    if (abs < 60) return "slight-right";
+    if (abs < 120) return "right";
+    return "sharp-right";
+  }
+  if (abs < 60) return "slight-left";
+  if (abs < 120) return "left";
+  return "sharp-left";
+}
+
+/**
+ * 経路ホップ列からターンバイターン案内ステップ（マイクロステップ統合済み）を生成する
+ */
+export function buildGuidanceStepsFromHops(
+  hops: readonly GuidanceHop[],
+  nodeMap: Map<string, RoadNode>,
+  mode: TravelMode,
+): RouteGuidanceStep[] {
+  if (hops.length === 0) return [];
+  const steps: RouteGuidanceStep[] = [];
+  const firstPts = getOrientedEdgePoints(hops[0]!, nodeMap);
+  steps.push({
+    index: 0,
+    maneuver: "depart",
+    distanceM: hops[0]!.edge.lengthM,
+    instruction: formatStepInstruction("depart", hops[0]!.edge.name),
+    edgeId: hops[0]!.sourceEdgeId,
+    ...(hops[0]!.edge.name ? { name: hops[0]!.edge.name } : {}),
+    point: firstPts[0]!,
+    turnAngleDeg: 0,
+    travelMode: mode,
+  });
+
+  for (let i = 1; i < hops.length; i += 1) {
+    const prev = hops[i - 1]!;
+    const curr = hops[i]!;
+    const prevPts = getOrientedEdgePoints(prev, nodeMap);
+    const currPts = getOrientedEdgePoints(curr, nodeMap);
+    const turnAngle = shortestAngleDiffDeg(
+      computeHeadingDeg(
+        prevPts[prevPts.length - 2]!,
+        prevPts[prevPts.length - 1]!,
+      ),
+      computeHeadingDeg(currPts[0]!, currPts[1]!),
+    );
+    const maneuver = classifyTurnManeuver(turnAngle);
+    const last = steps[steps.length - 1]!;
+    const sameRoad = curr.edge.name === prev.edge.name;
+    const isMicroMerge =
+      sameRoad &&
+      last.distanceM < MICRO_STEP_THRESHOLD_M &&
+      Math.abs(turnAngle) < 60;
+
+    if ((maneuver === "straight" && sameRoad) || isMicroMerge) {
+      steps[steps.length - 1] = {
+        ...last,
+        distanceM: last.distanceM + curr.edge.lengthM,
+      };
+      continue;
+    }
+
+    steps.push({
+      index: steps.length,
+      maneuver,
+      distanceM: curr.edge.lengthM,
+      instruction: formatStepInstruction(maneuver, curr.edge.name),
+      edgeId: curr.sourceEdgeId,
+      ...(curr.edge.name ? { name: curr.edge.name } : {}),
+      point: currPts[0]!,
+      turnAngleDeg: turnAngle,
+      travelMode: mode,
+    });
+  }
+
+  const lastHop = hops[hops.length - 1]!;
+  const lastPts = getOrientedEdgePoints(lastHop, nodeMap);
+  steps.push({
+    index: steps.length,
+    maneuver: "arrive",
+    distanceM: 0,
+    instruction: MANEUVER_LABELS.arrive,
+    edgeId: lastHop.sourceEdgeId,
+    ...(lastHop.edge.name ? { name: lastHop.edge.name } : {}),
+    point: lastPts[lastPts.length - 1]!,
+    turnAngleDeg: 0,
+    travelMode: mode,
+  });
+  return steps;
+}
+
+/**
+ * 2 つの角度の最短符号付き差分（-180 〜 180）を返す
+ */
+export function shortestAngleDiffDeg(fromDeg: number, toDeg: number): number {
+  return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
+}
+
+// ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function resolveSnappedSegmentEdgeId(
+  plan: RoutePlan,
+  segIndex: number,
+  bestAlong: number,
+  stepOffsets: readonly number[],
+): string | null {
+  const mapped = PLAN_SEGMENT_EDGE_IDS.get(plan);
+  if (mapped && mapped.length > 0) {
+    return mapped[Math.min(segIndex, mapped.length - 1)] ?? null;
+  }
+  for (let i = stepOffsets.length - 1; i >= 0; i -= 1) {
+    if (bestAlong + 1e-6 >= (stepOffsets[i] ?? 0)) {
+      const edgeId = plan.steps[i]?.edgeId;
+      if (edgeId) return edgeId;
+    }
+  }
+  return (
+    plan.edgeIds[Math.min(segIndex, Math.max(0, plan.edgeIds.length - 1))] ??
+    null
+  );
+}
+
+function computeStepOffsets(plan: RoutePlan): number[] {
+  const offsets: number[] = [];
+  let acc = 0;
+  for (const step of plan.steps) {
+    offsets.push(acc);
+    acc += step.distanceM;
+  }
+  return offsets;
+}
+
+function formatStepInstruction(
+  maneuver: RouteGuidanceManeuver,
+  name?: string,
+): string {
+  const base = MANEUVER_LABELS[maneuver];
+  return name ? `${name}方面へ${base}` : base;
+}
+
+function getOrientedEdgePoints(
+  hop: GuidanceHop,
+  nodeMap: Map<string, RoadNode>,
+): readonly WorldPoint[] {
+  const pts = getEdgePoints(hop.edge, nodeMap);
+  return hop.reversed ? [...pts].reverse() : pts;
+}

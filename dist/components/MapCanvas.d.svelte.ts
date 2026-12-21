@@ -6,6 +6,8 @@ import type {
   MapFeature,
   MapFeatureHit,
   MapLayerSource,
+  MapOrientationMode,
+  MapSearchResult,
   MapViewport,
   PositionSample,
   PositionSnapshot,
@@ -13,6 +15,7 @@ import type {
   RouteGuidanceStep,
   RoutePlan,
   RouteProgress,
+  TravelMode,
   WorldCoordinateTransform,
 } from "../core/types.js";
 
@@ -28,12 +31,24 @@ export interface MapCanvasProps {
   readonly center?: GeoPoint;
   /** ズームレベル（`$bindable`） */
   readonly zoom?: number;
+  /** 時計回り回転角（度、`$bindable`、既定 `0` = North-Up） */
+  readonly bearingDeg?: number;
+  /** 地図回転追従モード（`$bindable`、既定 `"north-up"`） */
+  readonly orientationMode?: MapOrientationMode;
+  /** 現在地追従フラグ（`$bindable`、既定 `false`） */
+  readonly followPosition?: boolean;
   /** 最小ズームレベル */
   readonly minZoom?: number;
   /** 最大ズームレベル */
   readonly maxZoom?: number;
   /** 選択中の地物 */
   readonly selectedFeature?: MapFeature | null;
+  /** 親レイヤー非表示時でも強調表示する検索結果一覧 */
+  readonly highlightedFeatures?: readonly MapSearchResult[];
+  /** クリック時に建物内部の非表示 POI 逆引きを有効にするか（既定 `false`） */
+  readonly allowHiddenPoiSelect?: boolean;
+  /** 右上コンパス・現在地再追従ボタンを表示するか（既定 `true`） */
+  readonly showNavigationControls?: boolean;
   /** 描画する探索済み経路計画 */
   readonly routePlan?: RoutePlan | null;
   /** 現在地・方位サンプルまたはスナップショット */
@@ -46,6 +61,6 @@ export interface MapCanvasProps {
   readonly ariaLabel?: string;
 }
 
-/** HTML5 2D Canvas 地図コンポーネント（背景画像・XYZ タイル LRU・GeoJSON・経路・現在地） */
+/** HTML5 2D Canvas 地図コンポーネント（背景画像・XYZ タイル LRU・回転投影・GeoJSON・経路・現在地） */
 declare const MapCanvas: Component<MapCanvasProps>;
 export default MapCanvas;

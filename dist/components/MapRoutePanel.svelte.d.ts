@@ -6,6 +6,8 @@ import type {
   MapFeature,
   MapFeatureHit,
   MapLayerSource,
+  MapOrientationMode,
+  MapSearchResult,
   MapViewport,
   PositionSample,
   PositionSnapshot,
@@ -13,6 +15,7 @@ import type {
   RouteGuidanceStep,
   RoutePlan,
   RouteProgress,
+  TravelMode,
   WorldCoordinateTransform,
 } from "../core/types.js";
 
@@ -24,6 +27,12 @@ export interface MapRoutePanelProps {
   readonly startId?: string;
   /** 選択中の目的地 ID（`$bindable`） */
   readonly goalId?: string;
+  /** 移動手段モード（`$bindable`、既定 `"driving"`） */
+  readonly travelMode?: TravelMode;
+  /** 現在地選択肢を先頭に表示するか（既定 `false`） */
+  readonly hasCurrentPosition?: boolean;
+  /** 現在地選択肢の ID（既定 `"__current_position__"`） */
+  readonly currentPositionId?: string;
   /** 探索結果の経路計画（未探索時は `null`） */
   readonly routePlan: RoutePlan | null;
   /** 現在地の進行状況（省略可） */
@@ -34,8 +43,10 @@ export interface MapRoutePanelProps {
   readonly onClearRoute?: () => void;
   /** 案内ステップ選択時のコールバック */
   readonly onSelectStep?: (step: RouteGuidanceStep) => void;
+  /** 移動手段切替時のコールバック */
+  readonly onChangeTravelMode?: (mode: TravelMode) => void;
 }
 
-/** 出発地→目的地ルート探索・案内ステップ表示パネル */
+/** 出発地→目的地ルート探索・マルチモーダル切替・案内ステップ表示パネル */
 declare const MapRoutePanel: Component<MapRoutePanelProps>;
 export default MapRoutePanel;

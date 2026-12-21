@@ -44,7 +44,7 @@ const SVELTE_COMPONENT_SPECS = [
     name: "MapCanvas",
     propsName: "MapCanvasProps",
     description:
-      "HTML5 2D Canvas 地図コンポーネント（背景画像・XYZ タイル LRU・GeoJSON・経路・現在地）",
+      "HTML5 2D Canvas 地図コンポーネント（背景画像・XYZ タイル LRU・回転投影・GeoJSON・経路・現在地）",
     propsBody: `/** \`MapCanvas\` コンポーネントが受け取る Props */
 export interface MapCanvasProps {
   /** 表示対象のレイヤー群 */
@@ -57,12 +57,24 @@ export interface MapCanvasProps {
   readonly center?: GeoPoint;
   /** ズームレベル（\`$bindable\`） */
   readonly zoom?: number;
+  /** 時計回り回転角（度、\`$bindable\`、既定 \`0\` = North-Up） */
+  readonly bearingDeg?: number;
+  /** 地図回転追従モード（\`$bindable\`、既定 \`"north-up"\`） */
+  readonly orientationMode?: MapOrientationMode;
+  /** 現在地追従フラグ（\`$bindable\`、既定 \`false\`） */
+  readonly followPosition?: boolean;
   /** 最小ズームレベル */
   readonly minZoom?: number;
   /** 最大ズームレベル */
   readonly maxZoom?: number;
   /** 選択中の地物 */
   readonly selectedFeature?: MapFeature | null;
+  /** 親レイヤー非表示時でも強調表示する検索結果一覧 */
+  readonly highlightedFeatures?: readonly MapSearchResult[];
+  /** クリック時に建物内部の非表示 POI 逆引きを有効にするか（既定 \`false\`） */
+  readonly allowHiddenPoiSelect?: boolean;
+  /** 右上コンパス・現在地再追従ボタンを表示するか（既定 \`true\`） */
+  readonly showNavigationControls?: boolean;
   /** 描画する探索済み経路計画 */
   readonly routePlan?: RoutePlan | null;
   /** 現在地・方位サンプルまたはスナップショット */
@@ -123,7 +135,8 @@ export interface MapFeatureSheetProps {
   {
     name: "MapRoutePanel",
     propsName: "MapRoutePanelProps",
-    description: "出発地→目的地ルート探索・案内ステップ表示パネル",
+    description:
+      "出発地→目的地ルート探索・マルチモーダル切替・案内ステップ表示パネル",
     propsBody: `/** \`MapRoutePanel\` コンポーネントが受け取る Props */
 export interface MapRoutePanelProps {
   /** 出発地／目的地候補一覧 */
@@ -132,6 +145,12 @@ export interface MapRoutePanelProps {
   readonly startId?: string;
   /** 選択中の目的地 ID（\`$bindable\`） */
   readonly goalId?: string;
+  /** 移動手段モード（\`$bindable\`、既定 \`"driving"\`） */
+  readonly travelMode?: TravelMode;
+  /** 現在地選択肢を先頭に表示するか（既定 \`false\`） */
+  readonly hasCurrentPosition?: boolean;
+  /** 現在地選択肢の ID（既定 \`"__current_position__"\`） */
+  readonly currentPositionId?: string;
   /** 探索結果の経路計画（未探索時は \`null\`） */
   readonly routePlan: RoutePlan | null;
   /** 現在地の進行状況（省略可） */
@@ -142,6 +161,8 @@ export interface MapRoutePanelProps {
   readonly onClearRoute?: () => void;
   /** 案内ステップ選択時のコールバック */
   readonly onSelectStep?: (step: RouteGuidanceStep) => void;
+  /** 移動手段切替時のコールバック */
+  readonly onChangeTravelMode?: (mode: TravelMode) => void;
 }`,
   },
 ] as const;
@@ -153,6 +174,8 @@ const CORE_TYPE_IMPORTS = `import type {
   MapFeature,
   MapFeatureHit,
   MapLayerSource,
+  MapOrientationMode,
+  MapSearchResult,
   MapViewport,
   PositionSample,
   PositionSnapshot,
@@ -160,6 +183,7 @@ const CORE_TYPE_IMPORTS = `import type {
   RouteGuidanceStep,
   RoutePlan,
   RouteProgress,
+  TravelMode,
   WorldCoordinateTransform,
 } from "./core/types.js";`;
 
@@ -341,13 +365,17 @@ export type {
   MapFeature,
   MapFeatureHit,
   MapLayerSource,
+  MapOrientationMode,
+  MapSearchResult,
   MapViewport,
   PositionSample,
   PositionSnapshot,
   RouteEndpointOption,
   RouteGuidanceStep,
+  RouteLeg,
   RoutePlan,
   RouteProgress,
+  TravelMode,
   WorldCoordinateTransform,
 } from "./core/types.js";
 `;

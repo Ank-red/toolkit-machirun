@@ -1,0 +1,232 @@
+import {
+  distance3D,
+  getEdgePoints,
+  projectPointToSegment2D,
+} from "./roadGraph.js";
+export const DEFAULT_OFF_ROUTE_THRESHOLD_M = 15;
+export const DEFAULT_ARRIVAL_THRESHOLD_M = 8;
+export const PLAN_SEGMENT_EDGE_IDS = new WeakMap();
+const MICRO_STEP_THRESHOLD_M = 8;
+const RAD_TO_DEG = 180 / Math.PI;
+export const MANEUVER_LABELS = {
+  depart: "出発します",
+  straight: "直進します",
+  "slight-right": "やや右方向へ進みます",
+  right: "右折します",
+  "sharp-right": "大きく右折します",
+  uturn: "U ターンします",
+  "sharp-left": "大きく左折します",
+  left: "左折します",
+  "slight-left": "やや左方向へ進みます",
+  "board-transit": "交通機関に乗車します",
+  "alight-transit": "交通機関を降車します",
+  "transfer-transit": "交通機関を乗り換えます",
+  arrive: "目的地に到着します",
+};
+export function evaluateRouteProgress(position, plan, options = {}) {
+  const offRouteThresholdM =
+    options.offRouteThresholdM ?? DEFAULT_OFF_ROUTE_THRESHOLD_M;
+  const arrivalThresholdM =
+    options.arrivalThresholdM ?? DEFAULT_ARRIVAL_THRESHOLD_M;
+  if (plan.points.length === 0) {
+    return {
+      snappedPoint: position,
+      edgeId: null,
+      distanceAlongRouteM: 0,
+      remainingDistanceM: 0,
+      nextStepIndex: 0,
+      distanceToNextStepM: 0,
+      deviationM: 0,
+      isOffRoute: false,
+      isArrived: true,
+    };
+  }
+  if (plan.points.length === 1) {
+    const pt = plan.points[0];
+    const dist = Math.hypot(position.x - pt.x, position.z - pt.z);
+    return {
+      snappedPoint: pt,
+      edgeId: plan.edgeIds[0] ?? null,
+      distanceAlongRouteM: 0,
+      remainingDistanceM: 0,
+      nextStepIndex: 0,
+      distanceToNextStepM: 0,
+      deviationM: dist,
+      isOffRoute: dist > offRouteThresholdM,
+      isArrived: dist <= arrivalThresholdM,
+    };
+  }
+  let bestScore = Number.POSITIVE_INFINITY;
+  let bestDist2D = Number.POSITIVE_INFINITY;
+  let bestPoint = plan.points[0];
+  let bestAlong = 0;
+  let bestSegIndex = 0;
+  let cumulative = 0;
+  for (let i = 0; i < plan.points.length - 1; i += 1) {
+    const a = plan.points[i];
+    const b = plan.points[i + 1];
+    const segLen = distance3D(a, b);
+    const proj = projectPointToSegment2D(position, a, b);
+    const interpY = a.y + (b.y - a.y) * proj.t;
+    const elevDiff = Math.abs(position.y - interpY);
+    const score = proj.distanceM + elevDiff * 0.5;
+    if (score < bestScore) {
+      bestScore = score;
+      bestDist2D = proj.distanceM;
+      bestPoint = { x: proj.x, y: interpY, z: proj.z };
+      bestAlong = cumulative + segLen * proj.t;
+      bestSegIndex = i;
+    }
+    cumulative += segLen;
+  }
+  const totalLen = Math.max(plan.totalDistanceM, cumulative);
+  const remaining = Math.max(0, totalLen - bestAlong);
+  const isOffRoute = bestDist2D > offRouteThresholdM;
+  const isArrived = remaining <= arrivalThresholdM && !isOffRoute;
+  const stepOffsets = computeStepOffsets(plan);
+  let nextStepIndex = options.minStepIndex ?? 0;
+  for (let i = nextStepIndex; i < stepOffsets.length; i += 1) {
+    nextStepIndex = i;
+    if (stepOffsets[i] > bestAlong + 0.5) break;
+  }
+  return {
+    snappedPoint: bestPoint,
+    edgeId: resolveSnappedSegmentEdgeId(
+      plan,
+      bestSegIndex,
+      bestAlong,
+      stepOffsets,
+    ),
+    distanceAlongRouteM: bestAlong,
+    remainingDistanceM: remaining,
+    nextStepIndex,
+    distanceToNextStepM: Math.max(
+      0,
+      (stepOffsets[nextStepIndex] ?? totalLen) - bestAlong,
+    ),
+    deviationM: bestDist2D,
+    isOffRoute,
+    isArrived,
+  };
+}
+export function computeHeadingDeg(from, to) {
+  const deg = Math.atan2(to.x - from.x, to.z - from.z) * RAD_TO_DEG;
+  return ((deg % 360) + 360) % 360;
+}
+export function classifyTurnManeuver(turnAngleDeg) {
+  const abs = Math.abs(turnAngleDeg);
+  if (abs < 20) return "straight";
+  if (abs >= 160) return "uturn";
+  if (turnAngleDeg > 0) {
+    if (abs < 60) return "slight-right";
+    if (abs < 120) return "right";
+    return "sharp-right";
+  }
+  if (abs < 60) return "slight-left";
+  if (abs < 120) return "left";
+  return "sharp-left";
+}
+export function buildGuidanceStepsFromHops(hops, nodeMap, mode) {
+  if (hops.length === 0) return [];
+  const steps = [];
+  const firstPts = getOrientedEdgePoints(hops[0], nodeMap);
+  steps.push({
+    index: 0,
+    maneuver: "depart",
+    distanceM: hops[0].edge.lengthM,
+    instruction: formatStepInstruction("depart", hops[0].edge.name),
+    edgeId: hops[0].sourceEdgeId,
+    ...(hops[0].edge.name ? { name: hops[0].edge.name } : {}),
+    point: firstPts[0],
+    turnAngleDeg: 0,
+    travelMode: mode,
+  });
+  for (let i = 1; i < hops.length; i += 1) {
+    const prev = hops[i - 1];
+    const curr = hops[i];
+    const prevPts = getOrientedEdgePoints(prev, nodeMap);
+    const currPts = getOrientedEdgePoints(curr, nodeMap);
+    const turnAngle = shortestAngleDiffDeg(
+      computeHeadingDeg(
+        prevPts[prevPts.length - 2],
+        prevPts[prevPts.length - 1],
+      ),
+      computeHeadingDeg(currPts[0], currPts[1]),
+    );
+    const maneuver = classifyTurnManeuver(turnAngle);
+    const last = steps[steps.length - 1];
+    const sameRoad = curr.edge.name === prev.edge.name;
+    const isMicroMerge =
+      sameRoad &&
+      last.distanceM < MICRO_STEP_THRESHOLD_M &&
+      Math.abs(turnAngle) < 60;
+    if ((maneuver === "straight" && sameRoad) || isMicroMerge) {
+      steps[steps.length - 1] = {
+        ...last,
+        distanceM: last.distanceM + curr.edge.lengthM,
+      };
+      continue;
+    }
+    steps.push({
+      index: steps.length,
+      maneuver,
+      distanceM: curr.edge.lengthM,
+      instruction: formatStepInstruction(maneuver, curr.edge.name),
+      edgeId: curr.sourceEdgeId,
+      ...(curr.edge.name ? { name: curr.edge.name } : {}),
+      point: currPts[0],
+      turnAngleDeg: turnAngle,
+      travelMode: mode,
+    });
+  }
+  const lastHop = hops[hops.length - 1];
+  const lastPts = getOrientedEdgePoints(lastHop, nodeMap);
+  steps.push({
+    index: steps.length,
+    maneuver: "arrive",
+    distanceM: 0,
+    instruction: MANEUVER_LABELS.arrive,
+    edgeId: lastHop.sourceEdgeId,
+    ...(lastHop.edge.name ? { name: lastHop.edge.name } : {}),
+    point: lastPts[lastPts.length - 1],
+    turnAngleDeg: 0,
+    travelMode: mode,
+  });
+  return steps;
+}
+export function shortestAngleDiffDeg(fromDeg, toDeg) {
+  return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
+}
+function resolveSnappedSegmentEdgeId(plan, segIndex, bestAlong, stepOffsets) {
+  const mapped = PLAN_SEGMENT_EDGE_IDS.get(plan);
+  if (mapped && mapped.length > 0) {
+    return mapped[Math.min(segIndex, mapped.length - 1)] ?? null;
+  }
+  for (let i = stepOffsets.length - 1; i >= 0; i -= 1) {
+    if (bestAlong + 0.000001 >= (stepOffsets[i] ?? 0)) {
+      const edgeId = plan.steps[i]?.edgeId;
+      if (edgeId) return edgeId;
+    }
+  }
+  return (
+    plan.edgeIds[Math.min(segIndex, Math.max(0, plan.edgeIds.length - 1))] ??
+    null
+  );
+}
+function computeStepOffsets(plan) {
+  const offsets = [];
+  let acc = 0;
+  for (const step of plan.steps) {
+    offsets.push(acc);
+    acc += step.distanceM;
+  }
+  return offsets;
+}
+function formatStepInstruction(maneuver, name) {
+  const base = MANEUVER_LABELS[maneuver];
+  return name ? `${name}方面へ${base}` : base;
+}
+function getOrientedEdgePoints(hop, nodeMap) {
+  const pts = getEdgePoints(hop.edge, nodeMap);
+  return hop.reversed ? [...pts].reverse() : pts;
+}
