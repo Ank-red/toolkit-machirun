@@ -1,35 +1,50 @@
 /**
- * 道路グラフスナップ・A* 経路探索・ターンバイターン案内モジュール
+ * 道路グラフスナップ・マルチモーダル時間最適 A* 経路探索モジュール
  *
- * 道路グラフ構築 API（`buildRoadGraphFromGeoJson` 等）も `./roadGraph.ts` から
- * 再エクスポートし、`@ankred/toolkit-machirun/routing` サブパスの単一窓口を提供する。
+ * 道路グラフ構築 API（`buildRoadGraphFromGeoJson` 等）および案内・進捗 API
+ * （`evaluateRouteProgress` 等）を再エクスポートし、`@ankred/toolkit-machirun/routing`
+ * サブパスの単一窓口を提供する。
  */
 import {
   buildRoadGraphFromGeoJson,
   DEFAULT_GRADE_SEPARATION_M,
   DEFAULT_SNAP_TOLERANCE_M,
 } from "./roadGraph.js";
+import {
+  classifyTurnManeuver,
+  computeHeadingDeg,
+  DEFAULT_ARRIVAL_THRESHOLD_M,
+  DEFAULT_OFF_ROUTE_THRESHOLD_M,
+  evaluateRouteProgress,
+} from "./routeGuidance.js";
 import type {
   BuildRoadGraphOptions,
   RoadGraphInputLayer,
 } from "./roadGraph.js";
+import type { EvaluateRouteProgressOptions } from "./routeGuidance.js";
 import type {
+  MapLayerSource,
   RoadGraph,
-  RouteGuidanceManeuver,
   RoutePlan,
-  RouteProgress,
+  TravelMode,
+  WorldCoordinateTransform,
   WorldPoint,
 } from "./types.js";
 export {
   buildRoadGraphFromGeoJson,
+  classifyTurnManeuver,
+  computeHeadingDeg,
+  DEFAULT_ARRIVAL_THRESHOLD_M,
   DEFAULT_GRADE_SEPARATION_M,
+  DEFAULT_OFF_ROUTE_THRESHOLD_M,
   DEFAULT_SNAP_TOLERANCE_M,
+  evaluateRouteProgress,
 };
-export type { BuildRoadGraphOptions, RoadGraphInputLayer };
-/** 既定のルート逸脱判定閾値（メートル） */
-export declare const DEFAULT_OFF_ROUTE_THRESHOLD_M = 15;
-/** 既定の目的地到達判定閾値（メートル） */
-export declare const DEFAULT_ARRIVAL_THRESHOLD_M = 8;
+export type {
+  BuildRoadGraphOptions,
+  EvaluateRouteProgressOptions,
+  RoadGraphInputLayer,
+};
 /** グラフスナップ結果 */
 export interface RoadSnapResult {
   /** スナップ先エッジ ID */
@@ -57,6 +72,8 @@ export interface SnapToRoadOptions {
   readonly maxElevationDiffM?: number;
   /** 進行方向逆行時の追加コスト（メートル相当、既定 `12`） */
   readonly headingPenaltyM?: number;
+  /** 対象移動手段でフィルタする場合に指定（省略時は全エッジ対象） */
+  readonly mode?: TravelMode;
 }
 /** 経路探索のオプション */
 export interface FindRouteOptions {
@@ -66,22 +83,19 @@ export interface FindRouteOptions {
   readonly averageSpeedMps?: number;
   /** スナップ許容鉛直差（メートル、既定 `2.5`） */
   readonly maxElevationDiffM?: number;
-}
-/** 進行状況評価のオプション */
-export interface EvaluateRouteProgressOptions {
-  /** ルート逸脱とみなす水平距離（メートル、既定 `15`） */
-  readonly offRouteThresholdM?: number;
-  /** 到着とみなす残距離（メートル、既定 `8`） */
-  readonly arrivalThresholdM?: number;
-  /** 現在の進行ステップ下限（逆戻り防止用、既定 `0`） */
-  readonly minStepIndex?: number;
+  /** 移動手段（既定 `"driving"`） */
+  readonly mode?: TravelMode;
+  /** `mode: "transit"` 時に用いる `bus-route` / `bus-stop` レイヤー群 */
+  readonly transitLayers?: readonly MapLayerSource[];
+  /** 公共交通レイヤー座標変換パラメータ（省略可） */
+  readonly coordinateTransform?: WorldCoordinateTransform;
 }
 /**
  * 現在地 `(x, y, z)` と進行角から道路グラフ上の最適エッジスナップ点を求める
  *
  * @param position 現在位置（ワールド座標）
  * @param graph 対象道路グラフ
- * @param options 方位・最大距離・鉛直差制限
+ * @param options 方位・最大距離・鉛直差制限・移動手段
  * @returns 最適スナップ結果（該当なしの場合は `null`）
  */
 export declare function snapPositionToRoadGraph(
@@ -90,12 +104,15 @@ export declare function snapPositionToRoadGraph(
   options?: SnapToRoadOptions,
 ): RoadSnapResult | null;
 /**
- * A* アルゴリズムで最短経路を探索し、折れ角からターンバイターン案内ステップを生成する
+ * 時間最適 A* アルゴリズムで経路を探索し、ターンバイターンまたは乗降案内を生成する
+ *
+ * `start` / `goal` が `WorldPoint` の場合は最寄り対応エッジ上へ一時仮想ノードを
+ * 分割挿入し、長い道路エッジの端点まで逆戻りする遠回りを防止する。
  *
  * @param graph 探索対象の道路グラフ
  * @param start 出発地（ノード ID またはワールド座標）
  * @param goal 目的地（ノード ID またはワールド座標）
- * @param options 方位・平均速度・鉛直差制限
+ * @param options 移動手段・方位・平均速度・公共交通レイヤー等
  * @returns 経路計画（到達不能な場合は `null`）
  */
 export declare function findRoute(
@@ -104,29 +121,3 @@ export declare function findRoute(
   goal: string | WorldPoint,
   options?: FindRouteOptions,
 ): RoutePlan | null;
-/**
- * 現在位置から経路計画上の進捗（残り距離・次案内距離・逸脱判定）を評価する
- *
- * @param position 現在位置（ワールド座標）
- * @param plan 追従中の経路計画
- * @param options 逸脱・到着閾値
- * @returns 進捗評価結果
- */
-export declare function evaluateRouteProgress(
-  position: WorldPoint,
-  plan: RoutePlan,
-  options?: EvaluateRouteProgressOptions,
-): RouteProgress;
-/**
- * 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する
- */
-export declare function computeHeadingDeg(
-  from: WorldPoint,
-  to: WorldPoint,
-): number;
-/**
- * 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する
- */
-export declare function classifyTurnManeuver(
-  turnAngleDeg: number,
-): RouteGuidanceManeuver;

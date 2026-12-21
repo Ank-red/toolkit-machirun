@@ -6,13 +6,23 @@
  */
 import { resolveManifestAssetUrl, validateMapAssetUrl } from "./assetUrl.js";
 import type {
+  FindNearestPlaceOptions,
+  SearchMapFeaturesOptions,
+} from "./search.js";
+import type {
   CategoryVisualSpec,
   MapFeatureCollection,
+  MapFeatureHit,
   MapLayerCategory,
   MapLayerManifestEntry,
+  MapLayerSource,
   MapManifestV2,
+  MapSearchResult,
+  MapViewport,
+  ScreenPoint,
 } from "./types.js";
 export { resolveManifestAssetUrl, validateMapAssetUrl };
+export type { FindNearestPlaceOptions, SearchMapFeaturesOptions };
 /** 既定の安全上限地物数 */
 export declare const DEFAULT_MAX_FEATURES = 50000;
 /** 既定のカテゴリ描画仕様レジストリ */
@@ -80,3 +90,29 @@ export declare function normalizeMapManifest(
 export declare function resolveCategorySpec(
   category: MapLayerCategory | string | undefined,
 ): CategoryVisualSpec;
+/**
+ * 表示・非表示を問わず全レイヤー横断で地図地物を検索する
+ *
+ * @param layers 検索対象の全レイヤー配列
+ * @param options 検索クエリ・カテゴリ・基準座標・上限件数
+ * @returns スコア降順（同点時は距離昇順）の検索結果一覧
+ */
+export declare function searchMapFeatures(
+  layers: readonly MapLayerSource[],
+  options?: SearchMapFeaturesOptions,
+): MapSearchResult[];
+/**
+ * スクリーンクリック位置の最寄り施設を解決する（建物内部の非表示 POI 逆引き対応）
+ *
+ * @param pointPx クリックされたスクリーン座標
+ * @param layers 全レイヤー配列
+ * @param viewport 現在のビューポート（回転角 `bearingDeg` 含む）
+ * @param options 許容距離・非表示 POI 逆引きフラグ
+ * @returns 解決されたヒット情報（該当なし時は `null`）
+ */
+export declare function findNearestPlaceAtScreenPoint(
+  pointPx: ScreenPoint,
+  layers: readonly MapLayerSource[],
+  viewport: MapViewport,
+  options?: FindNearestPlaceOptions,
+): MapFeatureHit | null;

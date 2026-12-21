@@ -1,37 +1,25 @@
 /**
  * HTML5 2D Canvas 地図描画ヘルパー（`MapCanvas.svelte` 内部用）
  *
- * 背景グリッド／画像／XYZ タイル、GeoJSON レイヤー、経路ポリライン、
- * 現在地・方位マーカーの描画を純粋関数群へ分離し、コンポーネントの肥大化を防ぐ。
+ * 背景描画（`mapCanvasBackground.ts`）、オーバーレイ描画（`mapCanvasOverlays.ts`）、
+ * 水平維持ラベルキュー（`mapCanvasLabels.ts`）を統括し、建物ポリゴンと道路 2 パス描画を実行する。
  */
+import type {
+  CanvasImageCacheEntry,
+  CanvasThemeColors,
+} from "./mapCanvasBackground.js";
 import type {
   MapBackgroundConfig,
   MapFeature,
   MapLayerSource,
+  MapSearchResult,
   MapViewport,
   PositionSample,
   PositionSnapshot,
   RoutePlan,
   WorldCoordinateTransform,
 } from "./types.js";
-/** タイル／背景画像の読込キャッシュエントリ */
-export interface CanvasImageCacheEntry {
-  /** 読込対象の画像要素 */
-  readonly image: HTMLImageElement;
-  /** 読込状態 */
-  status: "loading" | "loaded" | "error";
-}
-/** テーマ色トークン */
-export interface CanvasThemeColors {
-  /** 背景サーフェス色 */
-  readonly bgSurface: string;
-  /** 補助線／グリッド色 */
-  readonly outlineColor: string;
-  /** 強調プライマリ色 */
-  readonly primaryColor: string;
-  /** テキストラベル色 */
-  readonly onSurfaceColor: string;
-}
+export type { CanvasImageCacheEntry, CanvasThemeColors };
 /** 1 フレーム描画に必要な入力セット */
 export interface MapCanvasRenderParams {
   /** 2D 描画コンテキスト */
@@ -46,6 +34,8 @@ export interface MapCanvasRenderParams {
   readonly layers: readonly MapLayerSource[];
   /** 選択中地物 */
   readonly selectedFeature: MapFeature | null;
+  /** 親レイヤー非表示時でも強調表示する検索結果一覧 */
+  readonly highlightedFeatures?: readonly MapSearchResult[];
   /** 探索済み経路計画 */
   readonly routePlan: RoutePlan | null;
   /** 現在地サンプル／スナップショット */

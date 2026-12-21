@@ -6,6 +6,8 @@ import type {
   MapFeature,
   MapFeatureHit,
   MapLayerSource,
+  MapOrientationMode,
+  MapSearchResult,
   MapViewport,
   PositionSample,
   PositionSnapshot,
@@ -13,6 +15,7 @@ import type {
   RouteGuidanceStep,
   RoutePlan,
   RouteProgress,
+  TravelMode,
   WorldCoordinateTransform,
 } from "../core/types.js";
 

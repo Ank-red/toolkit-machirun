@@ -57,9 +57,18 @@ export function projectGeoToScreen(geo, viewport) {
     viewport.center.lat,
   );
   const targetWorld = lonLatToNormalizedMercator(geo.lon, geo.lat);
+  const dx = (targetWorld.x - centerWorld.x) * scale;
+  const dy = (targetWorld.y - centerWorld.y) * scale;
+  const bearing = viewport.bearingDeg ?? 0;
+  if (bearing === 0 || !Number.isFinite(bearing)) {
+    return { x: viewport.widthPx * 0.5 + dx, y: viewport.heightPx * 0.5 + dy };
+  }
+  const rad = -bearing * DEG_TO_RAD;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
   return {
-    x: viewport.widthPx * 0.5 + (targetWorld.x - centerWorld.x) * scale,
-    y: viewport.heightPx * 0.5 + (targetWorld.y - centerWorld.y) * scale,
+    x: viewport.widthPx * 0.5 + dx * cos - dy * sin,
+    y: viewport.heightPx * 0.5 + dx * sin + dy * cos,
   };
 }
 export function unprojectScreenToGeo(screen, viewport) {
@@ -69,9 +78,22 @@ export function unprojectScreenToGeo(screen, viewport) {
     viewport.center.lon,
     viewport.center.lat,
   );
-  const nx = centerWorld.x + (screen.x - viewport.widthPx * 0.5) / scale;
-  const ny = centerWorld.y + (screen.y - viewport.heightPx * 0.5) / scale;
-  return normalizedMercatorToLonLat(nx, ny);
+  const sx = screen.x - viewport.widthPx * 0.5;
+  const sy = screen.y - viewport.heightPx * 0.5;
+  const bearing = viewport.bearingDeg ?? 0;
+  let dx = sx;
+  let dy = sy;
+  if (bearing !== 0 && Number.isFinite(bearing)) {
+    const rad = bearing * DEG_TO_RAD;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    dx = sx * cos - sy * sin;
+    dy = sx * sin + sy * cos;
+  }
+  return normalizedMercatorToLonLat(
+    centerWorld.x + dx / scale,
+    centerWorld.y + dy / scale,
+  );
 }
 export function computeGeoBoundsFromFeatures(collections) {
   let minLon = Number.POSITIVE_INFINITY;
@@ -139,23 +161,20 @@ export function computeVisibleXyzTiles(viewport, config) {
     Math.floor(config.maxTiles ?? DEFAULT_MAX_XYZ_TILES),
   );
   let targetZoom = clamp(Math.round(viewport.zoom), safeMinZoom, safeMaxZoom);
-  const nw = unprojectScreenToGeo({ x: 0, y: 0 }, viewport);
-  const se = unprojectScreenToGeo(
-    { x: viewport.widthPx, y: viewport.heightPx },
-    viewport,
-  );
-  const viewMinLon = config.bounds
-    ? Math.max(nw.lon, config.bounds.minLon)
-    : nw.lon;
-  const viewMaxLon = config.bounds
-    ? Math.min(se.lon, config.bounds.maxLon)
-    : se.lon;
-  const viewMinLat = config.bounds
-    ? Math.max(se.lat, config.bounds.minLat)
-    : se.lat;
-  const viewMaxLat = config.bounds
-    ? Math.min(nw.lat, config.bounds.maxLat)
-    : nw.lat;
+  const { widthPx: w, heightPx: h } = viewport;
+  const corners = [
+    unprojectScreenToGeo({ x: 0, y: 0 }, viewport),
+    unprojectScreenToGeo({ x: w, y: 0 }, viewport),
+    unprojectScreenToGeo({ x: w, y: h }, viewport),
+    unprojectScreenToGeo({ x: 0, y: h }, viewport),
+  ];
+  const lons = corners.map((c) => c.lon);
+  const lats = corners.map((c) => c.lat);
+  const b = config.bounds;
+  const viewMinLon = Math.max(Math.min(...lons), b?.minLon ?? -1 / 0);
+  const viewMaxLon = Math.min(Math.max(...lons), b?.maxLon ?? 1 / 0);
+  const viewMinLat = Math.max(Math.min(...lats), b?.minLat ?? -1 / 0);
+  const viewMaxLat = Math.min(Math.max(...lats), b?.maxLat ?? 1 / 0);
   if (viewMinLon > viewMaxLon || viewMinLat > viewMaxLat) {
     return [];
   }

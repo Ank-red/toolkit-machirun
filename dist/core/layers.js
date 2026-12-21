@@ -3,6 +3,10 @@ import {
   resolveManifestAssetUrl,
   validateMapAssetUrl,
 } from "./assetUrl.js";
+import {
+  findNearestPlaceAtScreenPointWithResolver,
+  searchMapFeaturesWithResolver,
+} from "./search.js";
 
 export { resolveManifestAssetUrl, validateMapAssetUrl };
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -36,6 +40,16 @@ export const MAP_CATEGORY_SPECS = {
     lineWidth: 3,
     pointRadius: 4,
     zIndex: 20,
+    defaultVisible: true,
+  },
+  building: {
+    category: "building",
+    label: "建物・区画",
+    icon: "apartment",
+    defaultColor: "#546e7a",
+    lineWidth: 1,
+    pointRadius: 4,
+    zIndex: 10,
     defaultVisible: true,
   },
   public: {
@@ -150,6 +164,23 @@ export function resolveCategorySpec(category) {
     return MAP_CATEGORY_SPECS[category];
   }
   return MAP_CATEGORY_SPECS.custom;
+}
+export function searchMapFeatures(layers, options = {}) {
+  return searchMapFeaturesWithResolver(layers, resolveCategorySpec, options);
+}
+export function findNearestPlaceAtScreenPoint(
+  pointPx,
+  layers,
+  viewport,
+  options = {},
+) {
+  return findNearestPlaceAtScreenPointWithResolver(
+    pointPx,
+    layers,
+    viewport,
+    resolveCategorySpec,
+    options,
+  );
 }
 function isPlainRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);

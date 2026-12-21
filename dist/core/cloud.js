@@ -27,8 +27,9 @@ const ENDPOINT_CATEGORY_PRIORITY = {
   tourism: 3,
   landmark: 2,
   shop: 1,
+  building: 0,
 };
-const ROAD_GRAPH_CATEGORIES = new Set(["road", "bus-route"]);
+const ROAD_GRAPH_CATEGORIES = new Set(["road"]);
 export function normalizeMapCatalog(raw, catalogUrl) {
   const parsed =
     typeof raw === "string"
@@ -401,9 +402,91 @@ function validateRoadGraph(raw) {
     ) {
       throw new Error("道路グラフのエッジ定義が不正です。");
     }
-    edges.push(item);
+    edges.push(sanitizeRoadEdge(item));
   }
   return { schemaVersion: 1, nodes, edges };
+}
+function sanitizeRoadEdge(item) {
+  const oneWay = typeof item.oneWay === "boolean" ? item.oneWay : undefined;
+  const widthM =
+    typeof item.widthM === "number" &&
+    Number.isFinite(item.widthM) &&
+    item.widthM >= 0
+      ? item.widthM
+      : undefined;
+  const name =
+    typeof item.name === "string" && item.name.length > 0
+      ? item.name
+      : undefined;
+  const roadClass =
+    item.roadClass === "arterial" ||
+    item.roadClass === "street" ||
+    item.roadClass === "footway" ||
+    item.roadClass === "transit"
+      ? item.roadClass
+      : undefined;
+  const allowedModes = Array.isArray(item.allowedModes)
+    ? item.allowedModes.filter(
+        (m) => m === "driving" || m === "transit" || m === "walking",
+      )
+    : undefined;
+  const speedLimitKmh =
+    typeof item.speedLimitKmh === "number" &&
+    Number.isFinite(item.speedLimitKmh) &&
+    item.speedLimitKmh > 0
+      ? item.speedLimitKmh
+      : undefined;
+  const supportCount =
+    typeof item.supportCount === "number" &&
+    Number.isFinite(item.supportCount) &&
+    item.supportCount >= 0
+      ? item.supportCount
+      : undefined;
+  const routeId =
+    typeof item.routeId === "string" && item.routeId.length > 0
+      ? item.routeId
+      : undefined;
+  const routeColor =
+    typeof item.routeColor === "string" && item.routeColor.length > 0
+      ? item.routeColor
+      : undefined;
+  const points = parseEdgePoints(item.points);
+  return {
+    id: item.id,
+    from: item.from,
+    to: item.to,
+    lengthM: item.lengthM,
+    layerId: typeof item.layerId === "string" ? item.layerId : "road",
+    ...(oneWay !== undefined ? { oneWay } : {}),
+    ...(widthM !== undefined ? { widthM } : {}),
+    ...(name ? { name } : {}),
+    ...(points ? { points } : {}),
+    ...(roadClass ? { roadClass } : {}),
+    ...(allowedModes && allowedModes.length > 0 ? { allowedModes } : {}),
+    ...(speedLimitKmh !== undefined ? { speedLimitKmh } : {}),
+    ...(supportCount !== undefined ? { supportCount } : {}),
+    ...(routeId ? { routeId } : {}),
+    ...(routeColor ? { routeColor } : {}),
+  };
+}
+function parseEdgePoints(raw) {
+  if (!Array.isArray(raw)) return;
+  const pts = [];
+  for (const pt of raw) {
+    if (
+      !isPlainRecord(pt) ||
+      typeof pt.x !== "number" ||
+      typeof pt.y !== "number" ||
+      typeof pt.z !== "number" ||
+      !Number.isFinite(pt.x) ||
+      !Number.isFinite(pt.y) ||
+      !Number.isFinite(pt.z)
+    ) {
+      return;
+    }
+    pts.push({ x: pt.x, y: pt.y, z: pt.z });
+  }
+  return pts.length >= 2 ? pts : undefined;
 }
 function findNearestRoadNode(feature, roadGraph, transform, maxSnapDistanceM) {
   const anchor = extractFeatureAnchorPosition(feature);
