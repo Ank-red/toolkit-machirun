@@ -32,6 +32,8 @@ export interface FetchCloudMapOptions {
   readonly fetchFn?: typeof fetch;
   /** リクエスト中断シグナル（省略可） */
   readonly signal?: AbortSignal;
+  /** キャッシュを無視して最新データを再取得するか（`true` で `cache: "no-store"` と `_cb` クエリを付与） */
+  readonly bustCache?: boolean;
   /** マニフェストに座標変換が含まれない場合の既定値 */
   readonly defaultCoordinateTransform?: WorldCoordinateTransform;
   /** スポット→最寄り道路ノードのスナップ許容距離（メートル、既定 `200`） */
@@ -108,9 +110,11 @@ export declare function resolveFeatureNearestRoadNodeId(
 /**
  * クラウド地図カタログ／マニフェスト・全レイヤー・道路グラフを一括取得・正規化する
  *
- * ETag キャッシュが機能するよう `cache: "no-store"` は指定しない。
- * `roadGraphUrl` が未設定または取得・検証に失敗した場合は、`road` / `bus-route`
- * レイヤーから道路グラフを自動構築する。
+ * 通常時は `manifest.dataVersion` または `manifest.generatedAt` を `v` クエリとして
+ * 道路グラフ・各レイヤー URL に自動付与し、マニフェスト更新直後の古いキャッシュ参照を防ぐ。
+ * `bustCache: true` 指定時は全リクエストに `cache: "no-store"` と `_cb` クエリを付与する
+ * （カスタム HTTP ヘッダーは追加せず CORS プリフライトを増やさない）。
+ * `roadGraphUrl` が未設定または取得・検証に失敗した場合は、`road` レイヤーから道路グラフを自動構築する。
  *
  * @param options 取得先 URL・対象ワールド・`fetch` 差し替え等のオプション
  * @returns 地図描画・経路探索にそのまま利用できる `CloudMapBundle`

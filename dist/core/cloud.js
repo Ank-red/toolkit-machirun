@@ -161,6 +161,8 @@ export async function fetchCloudMapBundle(options = {}) {
   if (typeof fetchFn !== "function") {
     throw new Error("この実行環境では fetch API が利用できません。");
   }
+  const bustCache = options.bustCache === true;
+  const cacheBuster = bustCache ? String(Date.now()) : undefined;
   let catalog = null;
   let world = null;
   let targetManifestUrl;
@@ -175,7 +177,12 @@ export async function fetchCloudMapBundle(options = {}) {
     if (!catalogUrl) {
       throw new Error("catalogUrl が許可されない URL 形式です。");
     }
-    const rawCatalog = await fetchJson(fetchFn, catalogUrl, options.signal);
+    const rawCatalog = await fetchJson(
+      fetchFn,
+      catalogUrl,
+      options.signal,
+      cacheBuster,
+    );
     catalog = normalizeMapCatalog(rawCatalog, catalogUrl);
     const targetWorldId = options.worldId ?? catalog.defaultWorldId;
     world = catalog.worlds.find((entry) => entry.id === targetWorldId) ?? null;
@@ -194,17 +201,26 @@ export async function fetchCloudMapBundle(options = {}) {
     fetchFn,
     targetManifestUrl,
     options.signal,
+    cacheBuster,
   );
   const manifest = normalizeMapManifest(rawManifest, {
     manifestUrl: targetManifestUrl,
   });
+  const versionToken =
+    manifest.dataVersion?.trim() || manifest.generatedAt?.trim() || undefined;
   const coordinateTransform =
     manifest.coordinateTransform ??
     options.defaultCoordinateTransform ??
     DEFAULT_WORLD_COORDINATE_TRANSFORM;
   const layers = await Promise.all(
     manifest.layers.map(async (entry) => {
-      const rawGeo = await fetchJson(fetchFn, entry.url, options.signal);
+      const rawGeo = await fetchJson(
+        fetchFn,
+        entry.url,
+        options.signal,
+        cacheBuster,
+        versionToken,
+      );
       const parsed = parseSafeGeoJson(rawGeo);
       const collection = isPlanarWorldGeoJson(parsed)
         ? convertWorldGeoJsonToCrs84(parsed, coordinateTransform)
@@ -222,6 +238,8 @@ export async function fetchCloudMapBundle(options = {}) {
         fetchFn,
         manifest.roadGraphUrl,
         options.signal,
+        cacheBuster,
+        versionToken,
       );
       roadGraph = validateRoadGraph(rawGraph);
     } catch {
@@ -552,8 +570,23 @@ function extractFeatureAnchorPosition(feature) {
     }
   }
 }
-async function fetchJson(fetchFn, url, signal) {
-  const response = await fetchFn(url, signal ? { signal } : undefined);
+function appendQueryParam(rawUrl, key, value) {
+  const hashIdx = rawUrl.indexOf("#");
+  const base = hashIdx >= 0 ? rawUrl.slice(0, hashIdx) : rawUrl;
+  const hash = hashIdx >= 0 ? rawUrl.slice(hashIdx) : "";
+  return `${base}${base.includes("?") ? "&" : "?"}${encodeURIComponent(key)}=${encodeURIComponent(value)}${hash}`;
+}
+async function fetchJson(fetchFn, rawUrl, signal, cacheBuster, versionToken) {
+  let url = versionToken ? appendQueryParam(rawUrl, "v", versionToken) : rawUrl;
+  if (cacheBuster) url = appendQueryParam(url, "_cb", cacheBuster);
+  const init =
+    signal || cacheBuster
+      ? {
+          ...(signal ? { signal } : {}),
+          ...(cacheBuster ? { cache: "no-store" } : {}),
+        }
+      : undefined;
+  const response = await fetchFn(url, init);
   if (!response.ok) {
     throw new Error(`リソース取得に失敗しました (${response.status}): ${url}`);
   }
