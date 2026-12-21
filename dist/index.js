@@ -59,6 +59,27 @@ export {
   snapPositionToRoadGraph,
 } from "./core/routing.js";
 export {
+  buildSequentialStopsRoute,
+  composeActiveMultiStopRoute,
+} from "./core/multiStopRoute.js";
+export {
+  DEFAULT_STOP_GEO_DELTA_DEG,
+  normalizeStopNameForMatch,
+  resolveStopSequenceWorldPoints,
+} from "./core/stopMatching.js";
+export {
+  clearMiniMapCanvasCache,
+  computeAutoZoomMiniMapViewport,
+  DEFAULT_CRUISING_AHEAD_M,
+  DEFAULT_MINIMAP_ZOOM_SMOOTHING,
+  DEFAULT_VR_MINIMAP_THEME,
+  MAX_MINIMAP_ZOOM,
+  MIN_MINIMAP_ZOOM,
+  renderMapCanvasFrame,
+  renderNavigationMiniMapDataUrl,
+  renderNavigationMiniMapPngBase64,
+} from "./core/vrMiniMap.js";
+export {
   decryptTelemetryBatch,
   DEFAULT_BUCKET_DURATION_MS,
   DEFAULT_MAX_BUFFER_SIZE,

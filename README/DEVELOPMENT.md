@@ -11,6 +11,10 @@ toolkit-machirun/
 ├── src/
 │   ├── index.ts                 # ルート公開窓口
 │   ├── svelte.ts                # ./svelte サブパス窓口
+│   ├── routing/
+│   │   └── index.ts             # ./routing サブパス窓口
+│   ├── vr-minimap/
+│   │   └── index.ts             # ./vr-minimap サブパス窓口
 │   ├── main.ts                  # プレイグラウンド起動（exports 対象外）
 │   ├── App.svelte               # 合成データ検証プレイグラウンド
 │   ├── app.css                  # プレイグラウンド最小レイアウト
@@ -20,6 +24,9 @@ toolkit-machirun/
 │   │   ├── geo.ts
 │   │   ├── layers.ts
 │   │   ├── routing.ts
+│   │   ├── stopMatching.ts
+│   │   ├── multiStopRoute.ts
+│   │   ├── vrMiniMap.ts
 │   │   ├── position.ts
 │   │   └── telemetry.ts
 │   └── components/              # BeerCSS v5 + Svelte 5 汎用地図 UI

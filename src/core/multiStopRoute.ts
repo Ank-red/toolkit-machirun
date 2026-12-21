@@ -1,0 +1,298 @@
+/**
+ * 連続停留所ルートキャッシュ構築・動的マルチストップ合成モジュール
+ *
+ * 解決済み停留所列間の静的区間を事前探索・キャッシュし、現在地から目標停留所までの
+ * 動的アプローチ区間と残余キャッシュ区間を高速結合して単一の `RoutePlan` を返す。
+ */
+
+// ─── ① 外部・標準モジュール import ───────────────────────────
+
+import { distance3D, ROUTING_EPSILON } from "./roadGraph.ts";
+import { PLAN_SEGMENT_EDGE_IDS } from "./routeGuidance.ts";
+import { findRoute } from "./routing.ts";
+
+// ─── ② 型インポート ─────────────────────────────────────────
+
+import type { ResolvedStopWorldPoint } from "./stopMatching.ts";
+import type {
+  RoadGraph,
+  RouteGuidanceStep,
+  RouteLeg,
+  RoutePlan,
+  TravelMode,
+  WorldPoint,
+} from "./types.ts";
+
+// ─── ④ 型・インターフェース定義 ─────────────────────────────
+
+/** 解決済み停留所列に対する静的区間ルートキャッシュ */
+export interface SequentialStopsRoute {
+  /** 対象停留所一覧 */
+  readonly stops: readonly ResolvedStopWorldPoint[];
+  /** 連続区間ルート一覧（長さ `max(0, stops.length - 1)`、到達不能／未解決は `null`） */
+  readonly legs: readonly (RoutePlan | null)[];
+  /** 全有効区間を連結した全体 `RoutePlan`（有効区間なし時は `null`） */
+  readonly fullRoute: RoutePlan | null;
+  /** 探索時に適用された移動手段 */
+  readonly travelMode: TravelMode;
+}
+
+/** `buildSequentialStopsRoute` のオプション */
+export interface BuildSequentialStopsRouteOptions {
+  /** 移動手段（既定 `"driving"`） */
+  readonly mode?: TravelMode;
+  /** スナップ許容鉛直差（メートル、省略可） */
+  readonly maxElevationDiffM?: number;
+  /** 所要時間推定用の平均速度（メートル/秒、省略可） */
+  readonly averageSpeedMps?: number;
+}
+
+/** `composeActiveMultiStopRoute` のオプション */
+export interface ComposeActiveMultiStopRouteOptions {
+  /** 現在のワールド座標（指定時は先頭に `currentPosition → stops[targetStopIndex]` を動的探索） */
+  readonly currentPosition?: WorldPoint | null;
+  /** 現在の進行方位角（度、省略可） */
+  readonly currentYawDeg?: number;
+  /** 次に目指す停留所のインデックス（0 〜 `stops.length - 1`） */
+  readonly targetStopIndex: number;
+  /** 動的探索に使う移動手段（省略時はキャッシュ作成時の `travelMode`） */
+  readonly mode?: TravelMode;
+  /** スナップ許容鉛直差（メートル、省略可） */
+  readonly maxElevationDiffM?: number;
+  /** 所要時間推定用の平均速度（メートル/秒、省略可） */
+  readonly averageSpeedMps?: number;
+}
+
+interface MergeableRouteSegment {
+  readonly plan: RoutePlan;
+  readonly arrivalStopName: string;
+  readonly departureStopName?: string;
+}
+
+// ─── ⑤ 公開関数 ─────────────────────────────────────────────
+
+/**
+ * 解決済み停留所列間の静的区間ルートを事前探索・キャッシュする
+ *
+ * @param roadGraph 探索対象の道路グラフ
+ * @param stops 解決済み停留所配列
+ * @param options 移動手段・鉛直差許容・平均速度
+ * @returns 区間キャッシュおよび全行程 `RoutePlan`
+ */
+export function buildSequentialStopsRoute(
+  roadGraph: RoadGraph,
+  stops: readonly ResolvedStopWorldPoint[],
+  options: BuildSequentialStopsRouteOptions = {},
+): SequentialStopsRoute {
+  const mode: TravelMode = options.mode ?? "driving";
+  const legs: (RoutePlan | null)[] = [];
+  const mergeSegments: MergeableRouteSegment[] = [];
+
+  for (let i = 0; i < stops.length - 1; i += 1) {
+    const fromStop = stops[i]!;
+    const toStop = stops[i + 1]!;
+    if (!fromStop.point || !toStop.point) {
+      legs.push(null);
+      continue;
+    }
+    const legPlan = findRoute(roadGraph, fromStop.point, toStop.point, {
+      mode,
+      ...(options.maxElevationDiffM !== undefined
+        ? { maxElevationDiffM: options.maxElevationDiffM }
+        : {}),
+      ...(options.averageSpeedMps !== undefined
+        ? { averageSpeedMps: options.averageSpeedMps }
+        : {}),
+    });
+    legs.push(legPlan);
+    if (legPlan) {
+      mergeSegments.push({
+        plan: legPlan,
+        departureStopName: fromStop.name,
+        arrivalStopName: toStop.name,
+      });
+    }
+  }
+
+  return {
+    stops,
+    legs,
+    fullRoute:
+      mergeSegments.length > 0
+        ? mergeStopRouteSegments(mergeSegments, mode)
+        : null,
+    travelMode: mode,
+  };
+}
+
+/**
+ * 現在地から目標停留所までの動的区間と、残余キャッシュ区間を高速結合して
+ * 単一の `RoutePlan`（各停留所の到着案内ステップ付き）を合成する
+ *
+ * @param roadGraph 探索対象の道路グラフ
+ * @param sequential 事前構築済みの静的区間キャッシュ
+ * @param options 現在位置・目標停留所インデックス等
+ * @returns 合成された単一 `RoutePlan`（有効区間がない場合は `null`）
+ */
+export function composeActiveMultiStopRoute(
+  roadGraph: RoadGraph,
+  sequential: SequentialStopsRoute,
+  options: ComposeActiveMultiStopRouteOptions,
+): RoutePlan | null {
+  const { stops, legs } = sequential;
+  if (stops.length === 0) return null;
+
+  const targetIdx = Math.min(
+    stops.length - 1,
+    Math.max(0, Math.floor(options.targetStopIndex)),
+  );
+  const mode: TravelMode = options.mode ?? sequential.travelMode;
+  const segments: MergeableRouteSegment[] = [];
+
+  if (options.currentPosition) {
+    const targetStop = stops[targetIdx]!;
+    if (targetStop.point) {
+      const approach = findRoute(
+        roadGraph,
+        options.currentPosition,
+        targetStop.point,
+        {
+          mode,
+          ...(options.currentYawDeg !== undefined
+            ? { startYawDeg: options.currentYawDeg }
+            : {}),
+          ...(options.maxElevationDiffM !== undefined
+            ? { maxElevationDiffM: options.maxElevationDiffM }
+            : {}),
+          ...(options.averageSpeedMps !== undefined
+            ? { averageSpeedMps: options.averageSpeedMps }
+            : {}),
+        },
+      );
+      if (approach) {
+        segments.push({
+          plan: approach,
+          arrivalStopName: targetStop.name,
+        });
+      }
+    }
+  }
+
+  for (let i = targetIdx; i < legs.length; i += 1) {
+    const cached = legs[i];
+    const fromStop = stops[i];
+    const toStop = stops[i + 1];
+    if (!cached || !fromStop || !toStop) continue;
+    segments.push({
+      plan: cached,
+      departureStopName: fromStop.name,
+      arrivalStopName: toStop.name,
+    });
+  }
+
+  return segments.length > 0 ? mergeStopRouteSegments(segments, mode) : null;
+}
+
+// ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function mergeStopRouteSegments(
+  segments: readonly MergeableRouteSegment[],
+  travelMode: TravelMode,
+): RoutePlan {
+  const points: WorldPoint[] = [];
+  const nodeIds: string[] = [];
+  const edgeIds: string[] = [];
+  const segmentEdgeIds: string[] = [];
+  const steps: RouteGuidanceStep[] = [];
+  const legs: RouteLeg[] = [];
+  let totalDistanceM = 0;
+  let totalDurationSec = 0;
+  let hasDuration = false;
+
+  for (let sIdx = 0; sIdx < segments.length; sIdx += 1) {
+    const seg = segments[sIdx]!;
+    const { plan } = seg;
+    const planSegEdges = PLAN_SEGMENT_EDGE_IDS.get(plan);
+    totalDistanceM += plan.totalDistanceM;
+    if (plan.estimatedDurationSec !== undefined) {
+      totalDurationSec += plan.estimatedDurationSec;
+      hasDuration = true;
+    }
+
+    for (let i = 0; i < plan.points.length; i += 1) {
+      const pt = plan.points[i]!;
+      if (
+        points.length > 0 &&
+        i === 0 &&
+        distance3D(points[points.length - 1]!, pt) <= ROUTING_EPSILON
+      ) {
+        continue;
+      }
+      if (points.length > 0) {
+        const edgeId =
+          planSegEdges?.[Math.max(0, i - 1)] ??
+          plan.edgeIds[Math.min(i, Math.max(0, plan.edgeIds.length - 1))] ??
+          "";
+        segmentEdgeIds.push(edgeId);
+      }
+      points.push(pt);
+    }
+
+    for (let i = 0; i < plan.nodeIds.length; i += 1) {
+      const id = plan.nodeIds[i]!;
+      if (nodeIds.length > 0 && i === 0 && nodeIds[nodeIds.length - 1] === id) {
+        continue;
+      }
+      nodeIds.push(id);
+    }
+    edgeIds.push(...plan.edgeIds);
+
+    if (plan.legs && plan.legs.length > 0) {
+      legs.push(...plan.legs);
+    } else if (plan.points.length >= 2) {
+      legs.push({
+        mode: plan.travelMode ?? travelMode,
+        points: plan.points,
+        distanceM: plan.totalDistanceM,
+        durationSec: plan.estimatedDurationSec ?? 0,
+      });
+    }
+
+    for (const step of plan.steps) {
+      if (step.maneuver === "arrive") {
+        steps.push({
+          ...step,
+          index: steps.length,
+          distanceM: 0,
+          name: seg.arrivalStopName,
+          instruction: `「${seg.arrivalStopName}」に到着します`,
+        });
+      } else if (step.maneuver === "depart" && seg.departureStopName) {
+        steps.push({
+          ...step,
+          index: steps.length,
+          name: seg.departureStopName,
+          instruction: `「${seg.departureStopName}」を出発します`,
+        });
+      } else {
+        steps.push({
+          ...step,
+          index: steps.length,
+        });
+      }
+    }
+  }
+
+  const merged: RoutePlan = {
+    points,
+    nodeIds,
+    edgeIds,
+    totalDistanceM,
+    steps,
+    ...(hasDuration ? { estimatedDurationSec: totalDurationSec } : {}),
+    travelMode,
+    legs,
+  };
+  PLAN_SEGMENT_EDGE_IDS.set(merged, segmentEdgeIds);
+  return merged;
+}
