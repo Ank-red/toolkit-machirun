@@ -37,6 +37,7 @@ import type {
   MapViewport,
   PositionSample,
   PositionSnapshot,
+  RoadStructure,
   RoutePlan,
   WorldCoordinateTransform,
 } from "./types.ts";
@@ -47,6 +48,9 @@ export type { CanvasImageCacheEntry, CanvasThemeColors };
 
 const ROAD_CASING_MIN_ZOOM = 13;
 const FOOTWAY_MIN_ZOOM = 14.5;
+const FOOTWAY_DASH_PATTERN: readonly number[] = [4, 4];
+const TUNNEL_DASH_PATTERN: readonly number[] = [8, 5];
+const TUNNEL_ALPHA_FACTOR = 0.58;
 
 const LABEL_MIN_ZOOM_BY_CATEGORY: Record<MapLayerCategory, number> = {
   "bus-stop": 12,
@@ -93,6 +97,8 @@ export interface MapCanvasRenderParams {
 interface RoadSegmentDrawItem {
   readonly coords: readonly GeoPosition[];
   readonly roadClass: "arterial" | "street" | "footway" | "transit";
+  readonly structure: RoadStructure;
+  readonly isTunnel: boolean;
   readonly color: string;
   readonly width: number;
   readonly isSelected: boolean;
@@ -296,6 +302,18 @@ function drawRoadLayerTwoPass(
         : "street";
     if (roadClass === "footway" && vp.zoom < FOOTWAY_MIN_ZOOM) continue;
 
+    const rawStructure = feature.properties.structure;
+    const structure: RoadStructure =
+      rawStructure === "surface" ||
+      rawStructure === "bridge" ||
+      rawStructure === "tunnel"
+        ? rawStructure
+        : feature.properties.isTunnel === true
+          ? "tunnel"
+          : "surface";
+    const isTunnel =
+      feature.properties.isTunnel === true || structure === "tunnel";
+
     const isSelected = isSameFeature(selectedFeature, feature);
     const color = feature.properties.color ?? layerColor;
     const baseWidth =
@@ -310,6 +328,8 @@ function drawRoadLayerTwoPass(
       segments.push({
         coords: geometry.coordinates,
         roadClass,
+        structure,
+        isTunnel,
         color,
         width: baseWidth,
         isSelected,
@@ -320,6 +340,8 @@ function drawRoadLayerTwoPass(
         segments.push({
           coords: line,
           roadClass,
+          structure,
+          isTunnel,
           color,
           width: baseWidth,
           isSelected,
@@ -329,31 +351,87 @@ function drawRoadLayerTwoPass(
     }
   }
 
-  segments.sort(
-    (a, b) => roadClassRank(a.roadClass) - roadClassRank(b.roadClass),
-  );
+  const tunnelSegments = segments
+    .filter((seg) => seg.isTunnel)
+    .sort((a, b) => roadClassRank(a.roadClass) - roadClassRank(b.roadClass));
+  const surfaceSegments = segments
+    .filter((seg) => !seg.isTunnel)
+    .sort((a, b) => roadClassRank(a.roadClass) - roadClassRank(b.roadClass));
+
   const useCasing = vp.zoom >= ROAD_CASING_MIN_ZOOM;
+  const baseAlpha =
+    typeof ctx.globalAlpha === "number" && Number.isFinite(ctx.globalAlpha)
+      ? ctx.globalAlpha
+      : 1;
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
+  // トンネル区間は通常地上道路より下層（先頭パス）に分離描画する
+  if (tunnelSegments.length > 0) {
+    drawRoadSegmentPass(
+      ctx,
+      tunnelSegments,
+      vp,
+      useCasing,
+      true,
+      baseAlpha,
+      theme,
+      labelQueue,
+    );
+  }
+  if (surfaceSegments.length > 0) {
+    drawRoadSegmentPass(
+      ctx,
+      surfaceSegments,
+      vp,
+      useCasing,
+      false,
+      baseAlpha,
+      theme,
+      labelQueue,
+    );
+  }
+
+  ctx.setLineDash([]);
+  ctx.globalAlpha = baseAlpha;
+  ctx.restore();
+}
+
+function drawRoadSegmentPass(
+  ctx: CanvasRenderingContext2D,
+  segments: readonly RoadSegmentDrawItem[],
+  vp: MapViewport,
+  useCasing: boolean,
+  isTunnelPass: boolean,
+  baseAlpha: number,
+  theme: CanvasThemeColors,
+  labelQueue: CanvasLabelQueue,
+): void {
+  const alphaScale = isTunnelPass ? TUNNEL_ALPHA_FACTOR : 1;
   for (const seg of segments) {
     if (seg.coords.length < 2) continue;
     if (seg.roadClass === "footway" && !seg.isSelected) continue;
     if (!useCasing && !seg.isSelected) continue;
     tracePolyline(ctx, seg.coords, vp);
-    ctx.setLineDash([]);
+    ctx.setLineDash(isTunnelPass ? [...TUNNEL_DASH_PATTERN] : []);
     ctx.strokeStyle = seg.isSelected ? theme.primaryColor : theme.bgSurface;
-    ctx.globalAlpha = seg.isSelected ? 1 : 0.88;
+    ctx.globalAlpha = baseAlpha * (seg.isSelected ? 1 : 0.88) * alphaScale;
     ctx.lineWidth = seg.isSelected ? seg.width + 5 : seg.width + 3;
     ctx.stroke();
   }
 
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = baseAlpha * alphaScale;
   for (const seg of segments) {
     if (seg.coords.length < 2) continue;
     tracePolyline(ctx, seg.coords, vp);
-    ctx.setLineDash(seg.roadClass === "footway" ? [4, 4] : []);
+    ctx.setLineDash(
+      isTunnelPass
+        ? [...TUNNEL_DASH_PATTERN]
+        : seg.roadClass === "footway"
+          ? [...FOOTWAY_DASH_PATTERN]
+          : [],
+    );
     ctx.strokeStyle = seg.color;
     ctx.lineWidth = seg.width;
     ctx.stroke();
@@ -367,8 +445,6 @@ function drawRoadLayerTwoPass(
       labelQueue,
     );
   }
-  ctx.setLineDash([]);
-  ctx.restore();
 }
 
 function drawPolygon(

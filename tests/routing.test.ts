@@ -119,6 +119,231 @@ describe("routing: 道路グラフ構築と立体交差分離", () => {
       findRoute(graph, { x: 100, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }),
     ).toBeNull();
   });
+
+  test("structure / isTunnel 属性を RoadEdge に伝搬・正規化する", () => {
+    const collection: MapFeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 0, 0],
+              [50, 0, 0],
+            ],
+          },
+          properties: { structure: "surface", name: "地上区間" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 20, 0],
+              [50, 20, 0],
+            ],
+          },
+          properties: { structure: "bridge", name: "橋梁区間" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 40, 0],
+              [50, 40, 0],
+            ],
+          },
+          properties: { structure: "tunnel", name: "トンネル区間A" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 60, 0],
+              [50, 60, 0],
+            ],
+          },
+          properties: { isTunnel: true, name: "トンネル区間B" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 80, 0],
+              [50, 80, 0],
+            ],
+          },
+          properties: {
+            structure: "tunnel",
+            isTunnel: false,
+            name: "トンネル優先",
+          },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 100, 0],
+              [50, 100, 0],
+            ],
+          },
+          properties: { isTunnel: false, name: "明示非トンネル" },
+        },
+      ],
+    };
+
+    const graph = buildRoadGraphFromGeoJson([{ layerId: "road", collection }]);
+    const byName = new Map(graph.edges.map((e) => [e.name, e]));
+    expect(byName.get("地上区間")?.structure).toBe("surface");
+    expect(byName.get("地上区間")?.isTunnel).toBeUndefined();
+    expect(byName.get("橋梁区間")?.structure).toBe("bridge");
+    expect(byName.get("橋梁区間")?.isTunnel).toBeUndefined();
+    expect(byName.get("トンネル区間A")?.structure).toBe("tunnel");
+    expect(byName.get("トンネル区間A")?.isTunnel).toBe(true);
+    expect(byName.get("トンネル区間B")?.structure).toBe("tunnel");
+    expect(byName.get("トンネル区間B")?.isTunnel).toBe(true);
+    expect(byName.get("トンネル優先")?.structure).toBe("tunnel");
+    expect(byName.get("トンネル優先")?.isTunnel).toBe(true);
+    expect(byName.get("明示非トンネル")?.structure).toBeUndefined();
+    expect(byName.get("明示非トンネル")?.isTunnel).toBe(false);
+  });
+
+  test("トンネルと地上道路は |Δy| <= gradeSeparationM でも途中交差・途中 T 字スナップしない", () => {
+    const collection: MapFeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [-50, 0, 0],
+              [50, 0, 0],
+            ],
+          },
+          properties: { name: "地上東西線", structure: "surface" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, -50, 1],
+              [0, 50, 1],
+            ],
+          },
+          properties: { name: "トンネル南北線", isTunnel: true },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [20, 0.5, 0],
+              [20, 30, 0],
+            ],
+          },
+          properties: { name: "地上T字支線", structure: "surface" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 20, 1],
+              [30, 20, 1],
+            ],
+          },
+          properties: { name: "地上発トンネル途中接近" },
+        },
+      ],
+    };
+
+    const graph = buildRoadGraphFromGeoJson([{ layerId: "road", collection }]);
+    // トンネル南北線と地上東西線は分割されない
+    const tunnelMainEdges = graph.edges.filter(
+      (e) => e.name === "トンネル南北線",
+    );
+    expect(tunnelMainEdges).toHaveLength(1);
+    expect(tunnelMainEdges[0]?.structure).toBe("tunnel");
+    expect(tunnelMainEdges[0]?.isTunnel).toBe(true);
+
+    // 地上道路同士（地上東西線と地上T字支線）は従来通り T 字スナップで分割される
+    const surfaceMainEdges = graph.edges.filter((e) => e.name === "地上東西線");
+    expect(surfaceMainEdges).toHaveLength(2);
+
+    // トンネル南北線と地上東西線は到達不能
+    expect(
+      findRoute(graph, { x: -50, y: 0, z: 0 }, { x: 0, y: 1, z: 50 }),
+    ).toBeNull();
+    // 地上からトンネル途中へ近接した線も接続されない
+    expect(
+      findRoute(graph, { x: 30, y: 1, z: 20 }, { x: 0, y: 1, z: 50 }),
+    ).toBeNull();
+  });
+
+  test("坑口ノードの共有端点ではトンネルと地上道路が接続し、別地上道路へもスナップできる", () => {
+    const collection: MapFeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [-50, 0, 0],
+              [0, 0, 0],
+            ],
+          },
+          properties: { name: "地上アプローチ", structure: "surface" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 0, 0],
+              [60, 0, 0],
+            ],
+          },
+          properties: { name: "地下本線", structure: "tunnel" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, -30, 0],
+              [0, 30, 0],
+            ],
+          },
+          properties: { name: "坑口交差地上線", structure: "surface" },
+        },
+      ],
+    };
+
+    const graph = buildRoadGraphFromGeoJson([{ layerId: "road", collection }]);
+    // 地上アプローチ → 地下本線 は坑口ノード共有で接続される
+    const route = findRoute(
+      graph,
+      { x: -50, y: 0, z: 0 },
+      { x: 60, y: 0, z: 0 },
+    );
+    expect(route).not.toBeNull();
+    expect(route!.totalDistanceM).toBeCloseTo(110, 4);
+
+    // 地下本線自体は途中分割されない
+    expect(graph.edges.filter((e) => e.name === "地下本線")).toHaveLength(1);
+    // 共有坑口ノードには非トンネル端点属性も含まれるため、坑口交差地上線との T 字接続は許可される
+    expect(graph.edges.filter((e) => e.name === "坑口交差地上線")).toHaveLength(
+      2,
+    );
+  });
 });
 
 describe("routing: スナップ・案内分類・進行評価", () => {

@@ -173,6 +173,7 @@ export type {
   RoadEdge,
   RoadGraph,
   RoadNode,
+  RoadStructure,
   RouteEndpointOption,
   RouteGuidanceManeuver,
   RouteGuidanceStep,

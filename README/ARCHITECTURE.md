@@ -5,7 +5,7 @@
 ## 1. 戦区サマリー & レイヤー別モジュール一覧
 
 - 解析対象モジュール数: **29**
-- 総行数: **11,769** 行
+- 総行数: **11,925** 行
 - 800 行超ファイル数: **0**
 - doc 未記載の公開要素数: **0**
 
@@ -14,17 +14,17 @@
 | `scripts`        | `scripts/buildExports.ts`         |  592 | node_modules/@ankred/toolkit-machirun 配下が Vite 6/7/8 (Rolldown)・Astro・                     |
 | `src`            | `src/app.d.ts`                    |    3 | —                                                                                               |
 | `src/core`       | `src/core/assetUrl.ts`            |  177 | 地図アセット・マニフェスト相対 URL の安全検証・解決モジュール（./layers.ts から再エクスポート） |
-| `src/core`       | `src/core/cloud.ts`               |  793 | クラウド地図カタログ・バンドル取得モジュール                                                    |
+| `src/core`       | `src/core/cloud.ts`               |  794 | クラウド地図カタログ・バンドル取得モジュール                                                    |
 | `src/core`       | `src/core/cloudTelemetry.ts`      |  374 | オプトイン式クラウドテレメトリ送信アダプタ（./cloud.ts から再エクスポート）                     |
 | `src/core`       | `src/core/geo.ts`                 |  789 | 座標変換・Web Mercator タイル算出・地物当たり判定モジュール                                     |
 | `src/core`       | `src/core/layers.ts`              |  711 | 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール                                 |
 | `src/core`       | `src/core/mapCanvasBackground.ts` |  312 | 地図背景（グリッド／画像／XYZ タイル）およびスケールバー描画モジュール                          |
 | `src/core`       | `src/core/mapCanvasLabels.ts`     |  202 | 地図ラベルキュー・2D AABB 衝突回避モジュール（mapCanvasRenderer.ts 内部用）                     |
 | `src/core`       | `src/core/mapCanvasOverlays.ts`   |  312 | 地図オーバーレイ（マルチモーダル経路・検索ハイライト・現在地マーカー）描画モジュール            |
-| `src/core`       | `src/core/mapCanvasRenderer.ts`   |  581 | HTML5 2D Canvas 地図描画ヘルパー（MapCanvas.svelte 内部用）                                     |
+| `src/core`       | `src/core/mapCanvasRenderer.ts`   |  657 | HTML5 2D Canvas 地図描画ヘルパー（MapCanvas.svelte 内部用）                                     |
 | `src/core`       | `src/core/multiStopRoute.ts`      |  299 | 連続停留所ルートキャッシュ構築・動的マルチストップ合成モジュール                                |
 | `src/core`       | `src/core/position.ts`            |  421 | 位置追跡・平滑化・進行方向自動方位補正モジュール                                                |
-| `src/core`       | `src/core/roadGraph.ts`           |  581 | 道路グラフ自動構築モジュール（内部共通・./routing から再エクスポート）                          |
+| `src/core`       | `src/core/roadGraph.ts`           |  648 | 道路グラフ自動構築モジュール（内部共通・./routing から再エクスポート）                          |
 | `src/core`       | `src/core/routeGuidance.ts`       |  363 | 経路案内ステップ生成・マイクロステップ統合・進行状況評価モジュール                              |
 | `src/core`       | `src/core/routing.ts`             |  646 | 道路グラフスナップ・マルチモーダル時間最適 A* 経路探索モジュール                                |
 | `src/core`       | `src/core/search.ts`              |  416 | 地図地物の横断検索・建物ポリゴンからの非表示 POI 逆引きモジュール                               |
@@ -32,9 +32,9 @@
 | `src/core`       | `src/core/telemetry.ts`           |  771 | オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール                                   |
 | `src/core`       | `src/core/transitGraphData.ts`    |  470 | 公共交通（transit）データ抽出・路線停留所紐付け・案内生成ヘルパー                               |
 | `src/core`       | `src/core/transitRouting.ts`      |  459 | 公共交通（transit）動的マルチモーダル経路探索モジュール（routing.ts 内部用）                    |
-| `src/core`       | `src/core/types.ts`               |  762 | 特定ワールド・アプリ固有の名称を持たない汎用地図・経路探索・位置追跡・                          |
+| `src/core`       | `src/core/types.ts`               |  773 | 特定ワールド・アプリ固有の名称を持たない汎用地図・経路探索・位置追跡・                          |
 | `src/core`       | `src/core/vrMiniMap.ts`           |  742 | VR ミニマップ用自動ズームビューポート算出・オフスクリーン描画モジュール                         |
-| `src`            | `src/index.ts`                    |  192 | Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・                           |
+| `src`            | `src/index.ts`                    |  193 | Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・                           |
 | `src`            | `src/main.ts`                     |    9 | —                                                                                               |
 | `src/routing`    | `src/routing/index.ts`            |   43 | 道路グラフ自動構築・スナップ・マルチモーダル時間最適 A* 経路探索・                              |
 | `src`            | `src/svelte.ts`                   |  160 | BeerCSS v5 + Svelte 5 ベースの地図・パネル・詳細シートコンポーネントと                          |
@@ -232,6 +232,7 @@ flowchart LR
 | `type`                | `MapManifest`                        | `src/core/types.ts`               | 地図マニフェスト（v1 / v2 Union）                                                        |
 | `interface`           | `MapLayerSource`                     | `src/core/types.ts`               | 読み込み済みレイヤーデータ                                                               |
 | `interface`           | `MapFeatureHit`                      | `src/core/types.ts`               | 当たり判定結果                                                                           |
+| `type`                | `RoadStructure`                      | `src/core/types.ts`               | 道路区間の構造種別（地上・橋梁・トンネル）                                               |
 | `interface`           | `RoadNode`                           | `src/core/types.ts`               | 道路ネットワークのノード（交差点・端点・中間接続点）                                     |
 | `interface`           | `RoadEdge`                           | `src/core/types.ts`               | 道路ネットワークのエッジ（有向または双方向区間）                                         |
 | `interface`           | `RoadGraph`                          | `src/core/types.ts`               | 経路探索用道路グラフ                                                                     |

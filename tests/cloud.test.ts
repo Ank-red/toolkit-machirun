@@ -817,3 +817,92 @@ describe("cloud: CloudTelemetrySender オプトイン・URL 注入・E2EE／平�
     sender.dispose();
   });
 });
+
+describe("cloud: 道路グラフ検証における structure / isTunnel 保持", () => {
+  test("有効な structure と boolean isTunnel を保持し、不正値はドロップする", async () => {
+    const manifestUrl = "https://maps.example.test/tunnel/manifest.json";
+    const graphUrl = "https://maps.example.test/tunnel/graph.json";
+    const roadGraph = {
+      schemaVersion: 1,
+      nodes: [
+        { id: "n0", x: 0, y: 0, z: 0, layerId: "road" },
+        { id: "n1", x: 10, y: 0, z: 0, layerId: "road" },
+        { id: "n2", x: 20, y: 0, z: 0, layerId: "road" },
+        { id: "n3", x: 30, y: 0, z: 0, layerId: "road" },
+      ],
+      edges: [
+        {
+          id: "e-surface",
+          from: "n0",
+          to: "n1",
+          lengthM: 10,
+          layerId: "road",
+          structure: "surface",
+          isTunnel: false,
+        },
+        {
+          id: "e-bridge",
+          from: "n1",
+          to: "n2",
+          lengthM: 10,
+          layerId: "road",
+          structure: "bridge",
+        },
+        {
+          id: "e-tunnel",
+          from: "n2",
+          to: "n3",
+          lengthM: 10,
+          layerId: "road",
+          structure: "tunnel",
+          isTunnel: true,
+        },
+        {
+          id: "e-invalid",
+          from: "n0",
+          to: "n3",
+          lengthM: 30,
+          layerId: "road",
+          structure: "viaduct",
+          isTunnel: "yes",
+        },
+      ],
+    };
+
+    const mockFetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith(manifestUrl)) {
+        return new Response(
+          JSON.stringify({
+            schemaVersion: 2,
+            generatedAt: "2026-01-01T00:00:00Z",
+            roadGraphUrl: graphUrl,
+            layers: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.startsWith(graphUrl)) {
+        return new Response(JSON.stringify(roadGraph), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    const bundle = await fetchCloudMapBundle({
+      manifestUrl,
+      fetchFn: mockFetch,
+    });
+    const byId = new Map(bundle.roadGraph.edges.map((e) => [e.id, e]));
+    expect(byId.get("e-surface")?.structure).toBe("surface");
+    expect(byId.get("e-surface")?.isTunnel).toBe(false);
+    expect(byId.get("e-bridge")?.structure).toBe("bridge");
+    expect(byId.get("e-bridge")?.isTunnel).toBeUndefined();
+    expect(byId.get("e-tunnel")?.structure).toBe("tunnel");
+    expect(byId.get("e-tunnel")?.isTunnel).toBe(true);
+    expect(byId.get("e-invalid")?.structure).toBeUndefined();
+    expect(byId.get("e-invalid")?.isTunnel).toBeUndefined();
+  });
+});
