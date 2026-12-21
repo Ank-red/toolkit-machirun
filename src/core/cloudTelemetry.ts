@@ -24,6 +24,7 @@ import type {
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
 const DEFAULT_FLUSH_INTERVAL_MS = 60_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -142,9 +143,14 @@ export class CloudTelemetrySender {
   }
 
   /**
-   * 未送信バッファを公開鍵の有無に応じて E2EE 封筒または `plain-v1` で送信する
+   * 未送信バッファをバケットごとに公開鍵の有無に応じて E2EE 封筒または `plain-v1` で非破壊送信する
    *
-   * @returns 送信を実行した場合 `true`、スキップまたは失敗時 `false`
+   * 各バッチは `postBatchFn` の成功後にのみバッファから消費される。
+   * 公開鍵取得の通信障害・非 2xx・不正 JSON、または送信失敗・タイムアウト時は
+   * 未送信バッチを破棄せず次回リトライに保持し、`onError` を通知する。
+   * サーバーが明示的に `{ enabled: false }` を返した場合もバッファを保持してスキップする。
+   *
+   * @returns 1 件以上の未送信バッチをすべて送信完了した場合 `true`、スキップまたは失敗時 `false`
    */
   async flush(): Promise<boolean> {
     if (
@@ -172,28 +178,44 @@ export class CloudTelemetrySender {
 
     this.#flushing = true;
     try {
-      const payload = this.#collector.drainPayload();
-      if (!payload) return false;
+      const batches = this.#collector.peekPendingBatches();
+      if (batches.length === 0) return false;
 
       const keyResponse = await this.#fetchPubKeyFn(safePubKeyUrl);
       if (!this.#enabled || this.#disposed) return false;
-      if (keyResponse && keyResponse.enabled === false) return false;
+      if (!keyResponse) {
+        throw new Error("テレメトリ公開鍵レスポンスを取得できませんでした。");
+      }
+      if (keyResponse.enabled === false) return false;
 
-      const recipientKey = extractValidRecipientKey(keyResponse?.recipientKey);
-      const bodyJson = recipientKey
-        ? JSON.stringify(
-            await encryptTelemetryBatch(payload, recipientKey, {
-              bucketDurationMs: payload.bucketDurationMs,
-            }),
-          )
-        : JSON.stringify({
-            schemaVersion: 1,
-            mode: "plain-v1",
-            payload,
-          } satisfies PlainTelemetryBatchV1);
+      const recipientKey = extractValidRecipientKey(keyResponse.recipientKey);
+      if (
+        keyResponse.recipientKey !== null &&
+        keyResponse.recipientKey !== undefined &&
+        !recipientKey
+      ) {
+        throw new Error("テレメトリ受信側公開鍵の形式が不正です。");
+      }
 
-      if (!this.#enabled || this.#disposed) return false;
-      await this.#postBatchFn(safeEndpoint, bodyJson);
+      for (const batch of batches) {
+        if (!this.#enabled || this.#disposed) return false;
+        const bodyJson = recipientKey
+          ? JSON.stringify(
+              await encryptTelemetryBatch(batch.payload, recipientKey, {
+                bucketDurationMs: batch.payload.bucketDurationMs,
+              }),
+            )
+          : JSON.stringify({
+              schemaVersion: 1,
+              mode: "plain-v1",
+              payload: batch.payload,
+            } satisfies PlainTelemetryBatchV1);
+
+        if (!this.#enabled || this.#disposed) return false;
+        await this.#postBatchFn(safeEndpoint, bodyJson);
+        if (!this.#enabled || this.#disposed) return false;
+        this.#collector.commitBatch(batch.consumedCount);
+      }
       return true;
     } catch (err) {
       this.#onError?.(err);
@@ -280,31 +302,72 @@ function extractValidRecipientKey(
   return raw;
 }
 
-async function defaultFetchPublicKey(
-  url: string,
-): Promise<CloudTelemetryPublicKeyResponse | null> {
-  const response = await globalThis.fetch(url);
-  if (!response.ok) return null;
-  const data = (await response.json()) as unknown;
-  if (!isPlainRecord(data) || typeof data.enabled !== "boolean") return null;
-  const key = isPlainRecord(data.recipientKey)
-    ? extractValidRecipientKey(
-        data.recipientKey as unknown as TelemetryPublicKeyConfig,
-      )
-    : null;
+function createRequestTimeout(timeoutMs: number = DEFAULT_REQUEST_TIMEOUT_MS): {
+  signal: AbortSignal;
+  dispose: () => void;
+} {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(
+      new Error(`テレメトリ通信がタイムアウトしました (${timeoutMs}ms)`),
+    );
+  }, timeoutMs);
   return {
-    enabled: data.enabled,
-    recipientKey: key,
+    signal: controller.signal,
+    dispose: () => clearTimeout(timer),
   };
 }
 
+async function defaultFetchPublicKey(
+  url: string,
+): Promise<CloudTelemetryPublicKeyResponse> {
+  const timeout = createRequestTimeout();
+  try {
+    const response = await globalThis.fetch(url, { signal: timeout.signal });
+    if (!response.ok) {
+      throw new Error(
+        `テレメトリ公開鍵の取得に失敗しました (${response.status})`,
+      );
+    }
+    const data = (await response.json()) as unknown;
+    if (!isPlainRecord(data) || typeof data.enabled !== "boolean") {
+      throw new Error("テレメトリ公開鍵レスポンスの形式が不正です。");
+    }
+    let key: TelemetryPublicKeyConfig | null = null;
+    if (data.recipientKey !== null && data.recipientKey !== undefined) {
+      key = isPlainRecord(data.recipientKey)
+        ? extractValidRecipientKey(
+            data.recipientKey as unknown as TelemetryPublicKeyConfig,
+          )
+        : null;
+      if (!key) {
+        throw new Error(
+          "テレメトリ公開鍵レスポンスの recipientKey が不正です。",
+        );
+      }
+    }
+    return {
+      enabled: data.enabled,
+      recipientKey: key,
+    };
+  } finally {
+    timeout.dispose();
+  }
+}
+
 async function defaultPostBatch(url: string, bodyJson: string): Promise<void> {
-  const response = await globalThis.fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: bodyJson,
-  });
-  if (!response.ok) {
-    throw new Error(`テレメトリ送信に失敗しました (${response.status})`);
+  const timeout = createRequestTimeout();
+  try {
+    const response = await globalThis.fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: bodyJson,
+      signal: timeout.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`テレメトリ送信に失敗しました (${response.status})`);
+    }
+  } finally {
+    timeout.dispose();
   }
 }

@@ -130,6 +130,7 @@ export {
   TelemetryCollector,
   type EncryptTelemetryOptions,
   type GeneratedTelemetryKeyPair,
+  type PendingTelemetryBatch,
   type TelemetryCollectorOptions,
 } from "./core/telemetry.js";
 export type {

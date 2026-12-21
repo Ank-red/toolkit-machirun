@@ -7,7 +7,9 @@ const IV_BYTES = 12;
 export const DEFAULT_BUCKET_DURATION_MS = 60000;
 export const DEFAULT_SAMPLE_TIME_STEP_MS = 1000;
 export const DEFAULT_MIN_DISTANCE_M = 5;
-export const DEFAULT_MAX_BUFFER_SIZE = 500;
+export const DEFAULT_MAX_BUFFER_SIZE = 2000;
+const MAX_CONTINUITY_GAP_MS = 30000;
+const MAX_CONTINUITY_DISTANCE_M = 45;
 export async function generateTelemetryKeyPair(keyId) {
   assertNonEmptyKeyId(keyId);
   const cryptoApi = getSubtleCrypto();
@@ -171,8 +173,8 @@ export class TelemetryCollector {
   #maxBufferSize;
   #onFlush;
   #sessionId = null;
-  #bucketStartMs = null;
   #lastRecorded = null;
+  #lastCommittedSample = null;
   #buffer = [];
   constructor(options = {}) {
     this.#optedIn = options.optedIn === true;
@@ -240,15 +242,188 @@ export class TelemetryCollector {
     if (this.#sessionId === null) {
       this.#sessionId = createRandomSessionId();
     }
-    if (this.#bucketStartMs === null) {
-      this.#bucketStartMs =
-        Math.floor(sample.timestampMs / this.#bucketDurationMs) *
-        this.#bucketDurationMs;
-    }
-    const rawOffset = Math.max(0, sample.timestampMs - this.#bucketStartMs);
-    const offsetMs =
-      Math.floor(rawOffset / this.#sampleTimeStepMs) * this.#sampleTimeStepMs;
+    const timestampMs =
+      this.#lastRecorded !== null &&
+      sample.timestampMs < this.#lastRecorded.timestampMs
+        ? this.#lastRecorded.timestampMs
+        : sample.timestampMs;
     const entry = {
+      timestampMs,
+      x: sample.x,
+      y: sample.y,
+      z: sample.z,
+      ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
+        ? { yawDeg: sample.yawDeg }
+        : {}),
+      ...(sample.speedMps !== undefined &&
+      Number.isFinite(sample.speedMps) &&
+      sample.speedMps >= 0
+        ? { speedMps: sample.speedMps }
+        : {}),
+    };
+    if (this.#buffer.length >= this.#maxBufferSize) {
+      this.#buffer.shift();
+    }
+    this.#buffer.push(entry);
+    this.#lastRecorded = entry;
+    return true;
+  }
+  peekPendingBatches() {
+    if (
+      !this.#optedIn ||
+      this.#buffer.length === 0 ||
+      this.#sessionId === null
+    ) {
+      return [];
+    }
+    const batches = [];
+    let startIdx = 0;
+    while (startIdx < this.#buffer.length) {
+      const first = this.#buffer[startIdx];
+      const bucketStartMs = this.#computeBucketStartMs(first.timestampMs);
+      let endIdx = startIdx + 1;
+      while (
+        endIdx < this.#buffer.length &&
+        this.#computeBucketStartMs(this.#buffer[endIdx].timestampMs) ===
+          bucketStartMs
+      ) {
+        endIdx += 1;
+      }
+      const prevTail =
+        batches.length === 0
+          ? this.#lastCommittedSample
+          : (this.#buffer[startIdx - 1] ?? null);
+      const samples = [];
+      if (prevTail !== null && isContinuousSample(prevTail, first)) {
+        const anchorOffsetMs =
+          prevTail.timestampMs < bucketStartMs
+            ? 0
+            : this.#toBoundedOffsetMs(prevTail.timestampMs, bucketStartMs);
+        samples.push(this.#toBatchSample(prevTail, anchorOffsetMs));
+      }
+      for (let i = startIdx; i < endIdx; i += 1) {
+        const sample = this.#buffer[i];
+        samples.push(
+          this.#toBatchSample(
+            sample,
+            this.#toBoundedOffsetMs(sample.timestampMs, bucketStartMs),
+          ),
+        );
+      }
+      batches.push({
+        payload: {
+          schemaVersion: 1,
+          sessionId: this.#sessionId,
+          bucketStartMs,
+          bucketDurationMs: this.#bucketDurationMs,
+          samples,
+        },
+        consumedCount: endIdx - startIdx,
+      });
+      startIdx = endIdx;
+    }
+    return batches;
+  }
+  commitBatch(consumedCount) {
+    if (!Number.isFinite(consumedCount) || consumedCount <= 0) {
+      return;
+    }
+    const removeCount = Math.min(
+      this.#buffer.length,
+      Math.floor(consumedCount),
+    );
+    if (removeCount <= 0) {
+      return;
+    }
+    const removed = this.#buffer.splice(0, removeCount);
+    const tail = removed[removed.length - 1];
+    if (tail) {
+      this.#lastCommittedSample = tail;
+    }
+  }
+  drainPayload() {
+    if (
+      !this.#optedIn ||
+      this.#buffer.length === 0 ||
+      this.#sessionId === null
+    ) {
+      return null;
+    }
+    const first = this.#buffer[0];
+    const bucketStartMs = this.#computeBucketStartMs(first.timestampMs);
+    const samples = this.#buffer.map((sample) =>
+      this.#toBatchSample(
+        sample,
+        this.#toRawOffsetMs(sample.timestampMs, bucketStartMs),
+      ),
+    );
+    const payload = {
+      schemaVersion: 1,
+      sessionId: this.#sessionId,
+      bucketStartMs,
+      bucketDurationMs: this.#bucketDurationMs,
+      samples,
+    };
+    this.#lastCommittedSample =
+      this.#buffer[this.#buffer.length - 1] ?? this.#lastCommittedSample;
+    this.#buffer = [];
+    return payload;
+  }
+  async flush() {
+    if (!this.#optedIn || !this.#recipientKey) {
+      return null;
+    }
+    const batches = this.peekPendingBatches();
+    if (batches.length === 0) {
+      return null;
+    }
+    let lastEnvelope = null;
+    for (const batch of batches) {
+      if (!this.#optedIn || !this.#recipientKey) {
+        return lastEnvelope;
+      }
+      const envelope = await encryptTelemetryBatch(
+        batch.payload,
+        this.#recipientKey,
+        { bucketDurationMs: this.#bucketDurationMs },
+      );
+      if (this.#onFlush) {
+        await this.#onFlush(envelope);
+      }
+      if (!this.#optedIn) {
+        return lastEnvelope;
+      }
+      this.commitBatch(batch.consumedCount);
+      lastEnvelope = envelope;
+    }
+    return lastEnvelope;
+  }
+  clear() {
+    this.#buffer = [];
+    this.#lastRecorded = null;
+    this.#lastCommittedSample = null;
+    this.#sessionId = null;
+  }
+  #computeBucketStartMs(timestampMs) {
+    return (
+      Math.floor(timestampMs / this.#bucketDurationMs) * this.#bucketDurationMs
+    );
+  }
+  #toRawOffsetMs(timestampMs, bucketStartMs) {
+    const rawOffset = Math.max(0, timestampMs - bucketStartMs);
+    return (
+      Math.floor(rawOffset / this.#sampleTimeStepMs) * this.#sampleTimeStepMs
+    );
+  }
+  #toBoundedOffsetMs(timestampMs, bucketStartMs) {
+    const maxOffset = Math.max(
+      0,
+      this.#bucketDurationMs - this.#sampleTimeStepMs,
+    );
+    return Math.min(maxOffset, this.#toRawOffsetMs(timestampMs, bucketStartMs));
+  }
+  #toBatchSample(sample, offsetMs) {
+    return {
       offsetMs,
       x: this.#roundCoord(sample.x),
       y: this.#roundCoord(sample.y),
@@ -262,58 +437,18 @@ export class TelemetryCollector {
         ? { speedMps: Math.round(sample.speedMps * 10) / 10 }
         : {}),
     };
-    if (this.#buffer.length >= this.#maxBufferSize) {
-      this.#buffer.shift();
-    }
-    this.#buffer.push(entry);
-    this.#lastRecorded = { x: sample.x, y: sample.y, z: sample.z };
-    return true;
-  }
-  drainPayload() {
-    if (
-      !this.#optedIn ||
-      this.#buffer.length === 0 ||
-      this.#sessionId === null ||
-      this.#bucketStartMs === null
-    ) {
-      return null;
-    }
-    const payload = {
-      schemaVersion: 1,
-      sessionId: this.#sessionId,
-      bucketStartMs: this.#bucketStartMs,
-      bucketDurationMs: this.#bucketDurationMs,
-      samples: [...this.#buffer],
-    };
-    this.#buffer = [];
-    this.#bucketStartMs = null;
-    return payload;
-  }
-  async flush() {
-    if (!this.#optedIn || !this.#recipientKey) {
-      return null;
-    }
-    const payload = this.drainPayload();
-    if (!payload) {
-      return null;
-    }
-    const envelope = await encryptTelemetryBatch(payload, this.#recipientKey, {
-      bucketDurationMs: this.#bucketDurationMs,
-    });
-    if (this.#onFlush) {
-      await this.#onFlush(envelope);
-    }
-    return envelope;
-  }
-  clear() {
-    this.#buffer = [];
-    this.#lastRecorded = null;
-    this.#sessionId = null;
-    this.#bucketStartMs = null;
   }
   #roundCoord(value) {
     return Math.round(value * this.#coordFactor) / this.#coordFactor;
   }
+}
+function isContinuousSample(prev, next) {
+  const dt = next.timestampMs - prev.timestampMs;
+  if (dt < 0 || dt > MAX_CONTINUITY_GAP_MS) {
+    return false;
+  }
+  const dist = Math.hypot(next.x - prev.x, next.y - prev.y, next.z - prev.z);
+  return dist <= MAX_CONTINUITY_DISTANCE_M;
 }
 function getSubtleCrypto() {
   const subtle = globalThis.crypto?.subtle;

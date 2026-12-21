@@ -55,9 +55,14 @@ export declare class CloudTelemetrySender {
    */
   recordSample(sample: PositionSample): boolean;
   /**
-   * 未送信バッファを公開鍵の有無に応じて E2EE 封筒または `plain-v1` で送信する
+   * 未送信バッファをバケットごとに公開鍵の有無に応じて E2EE 封筒または `plain-v1` で非破壊送信する
    *
-   * @returns 送信を実行した場合 `true`、スキップまたは失敗時 `false`
+   * 各バッチは `postBatchFn` の成功後にのみバッファから消費される。
+   * 公開鍵取得の通信障害・非 2xx・不正 JSON、または送信失敗・タイムアウト時は
+   * 未送信バッチを破棄せず次回リトライに保持し、`onError` を通知する。
+   * サーバーが明示的に `{ enabled: false }` を返した場合もバッファを保持してスキップする。
+   *
+   * @returns 1 件以上の未送信バッチをすべて送信完了した場合 `true`、スキップまたは失敗時 `false`
    */
   flush(): Promise<boolean>;
   /**

@@ -131,6 +131,7 @@ export {
   TelemetryCollector,
   type EncryptTelemetryOptions,
   type GeneratedTelemetryKeyPair,
+  type PendingTelemetryBatch,
   type TelemetryCollectorOptions,
 } from "./core/telemetry.ts";
 export type {
