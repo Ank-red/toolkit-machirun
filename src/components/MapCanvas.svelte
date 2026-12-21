@@ -94,7 +94,9 @@
     tileSize: background.kind === "xyz" ? (background.tileSize ?? 256) : 256,
   });
 
-  function scheduleRender(): void {
+  function scheduleRender(renderDeps?: readonly unknown[]): void {
+    // 非同期 rAF 描画の前に依存配列を同期評価させ、トランスパイラによる依存読取の削除を防ぐ
+    if (renderDeps !== undefined && renderDeps.length === 0) return;
     if (rafId !== 0) return;
     rafId = requestAnimationFrame(() => {
       rafId = 0;
@@ -309,18 +311,19 @@
   }
 
   $effect(() => {
-    void layers;
-    void background;
-    void coordinateTransform;
-    void center;
-    void zoom;
-    void widthPx;
-    void heightPx;
-    void selectedFeature;
-    void routePlan;
-    void position;
-    void renderTick;
-    scheduleRender();
+    scheduleRender([
+      layers,
+      background,
+      coordinateTransform,
+      center,
+      zoom,
+      widthPx,
+      heightPx,
+      selectedFeature,
+      routePlan,
+      position,
+      renderTick,
+    ]);
   });
 
   onMount(() => {

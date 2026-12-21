@@ -45,7 +45,8 @@
     heightPx,
     tileSize: background.kind === "xyz" ? (background.tileSize ?? 256) : 256,
   });
-  function scheduleRender() {
+  function scheduleRender(renderDeps) {
+    if (renderDeps !== undefined && renderDeps.length === 0) return;
     if (rafId !== 0) return;
     rafId = requestAnimationFrame(() => {
       rafId = 0;
@@ -233,7 +234,19 @@
     zoomAroundPoint(zoom + (event.deltaY < 0 ? 0.5 : -0.5), pt.x, pt.y);
   }
   $effect(() => {
-    scheduleRender();
+    scheduleRender([
+      layers,
+      background,
+      coordinateTransform,
+      center,
+      zoom,
+      widthPx,
+      heightPx,
+      selectedFeature,
+      routePlan,
+      position,
+      renderTick,
+    ]);
   });
   onMount(() => {
     const el = containerEl;

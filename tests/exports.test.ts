@@ -5,6 +5,20 @@ import { buildToolkitMachirunExports } from "../scripts/buildExports.ts";
 
 const ROOT_DIR = path.resolve(import.meta.dir, "..");
 
+const MAP_CANVAS_EFFECT_DEPENDENCIES = [
+  "layers",
+  "background",
+  "coordinateTransform",
+  "center",
+  "zoom",
+  "widthPx",
+  "heightPx",
+  "selectedFeature",
+  "routePlan",
+  "position",
+  "renderTick",
+] as const;
+
 describe("exports: dist/ 成果物同期検証", () => {
   test(
     "package.json の全 exports エントリが存在し、src/ 生成結果と一致する",
@@ -69,4 +83,72 @@ describe("exports: dist/ 成果物同期検証", () => {
     },
     { timeout: 20_000 },
   );
+
+  test("dist/components/*.svelte の $effect リアクティブ依存が保持されている", () => {
+    const componentSpecs = [
+      {
+        file: "MapCanvas.svelte",
+        requiredIdentifiers: MAP_CANVAS_EFFECT_DEPENDENCIES,
+      },
+      {
+        file: "MapLayerPanel.svelte",
+        requiredIdentifiers: ["background"] as const,
+      },
+    ];
+
+    for (const spec of componentSpecs) {
+      const content = readFileSync(
+        path.join(ROOT_DIR, "dist", "components", spec.file),
+        "utf8",
+      );
+      expect(content).not.toMatch(/<script[^>]*\blang=["']ts["']/);
+
+      const effectBlocks = extractEffectBlocks(content);
+      expect(
+        effectBlocks.length,
+        `dist/components/${spec.file} に $effect ブロックがない`,
+      ).toBeGreaterThan(0);
+
+      const combinedEffects = effectBlocks.join("\n");
+      for (const ident of spec.requiredIdentifiers) {
+        expect(
+          new RegExp(`\\b${ident}\\b`).test(combinedEffects),
+          `dist/components/${spec.file} の $effect から依存識別子 ${ident} が消失している`,
+        ).toBe(true);
+      }
+    }
+  });
 });
+
+function extractEffectBlocks(source: string): string[] {
+  const blocks: string[] = [];
+  const marker = "$effect(";
+  let searchFrom = 0;
+
+  while (searchFrom < source.length) {
+    const start = source.indexOf(marker, searchFrom);
+    if (start === -1) break;
+    const openBrace = source.indexOf("{", start + marker.length);
+    if (openBrace === -1) break;
+
+    let depth = 0;
+    let closeBrace = -1;
+    for (let i = openBrace; i < source.length; i += 1) {
+      const ch = source[i];
+      if (ch === "{") depth += 1;
+      else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          closeBrace = i;
+          break;
+        }
+      }
+    }
+    if (closeBrace === -1) break;
+
+    blocks.push(source.slice(openBrace + 1, closeBrace));
+    searchFrom = closeBrace + 1;
+  }
+
+  return blocks;
+}
