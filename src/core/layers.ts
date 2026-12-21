@@ -12,9 +12,17 @@ import {
   resolveManifestAssetUrl,
   validateMapAssetUrl,
 } from "./assetUrl.ts";
+import {
+  findNearestPlaceAtScreenPointWithResolver,
+  searchMapFeaturesWithResolver,
+} from "./search.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
+import type {
+  FindNearestPlaceOptions,
+  SearchMapFeaturesOptions,
+} from "./search.ts";
 import type {
   CategoryVisualSpec,
   GeoBounds,
@@ -22,18 +30,24 @@ import type {
   LegacyMapLayerEntry,
   MapFeature,
   MapFeatureCollection,
+  MapFeatureHit,
   MapFeatureProperties,
   MapGeometry,
   MapLayerCategory,
   MapLayerManifestEntry,
+  MapLayerSource,
   MapManifestV2,
+  MapSearchResult,
   MapTileManifestEntry,
+  MapViewport,
+  ScreenPoint,
   WorldCoordinateTransform,
 } from "./types.ts";
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
 export { resolveManifestAssetUrl, validateMapAssetUrl };
+export type { FindNearestPlaceOptions, SearchMapFeaturesOptions };
 
 /** プロトタイプ汚染防止のために拒否する危険なオブジェクトキー */
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -72,6 +86,16 @@ export const MAP_CATEGORY_SPECS: Record<MapLayerCategory, CategoryVisualSpec> =
       lineWidth: 3,
       pointRadius: 4,
       zIndex: 20,
+      defaultVisible: true,
+    },
+    building: {
+      category: "building",
+      label: "建物・区画",
+      icon: "apartment",
+      defaultColor: "#546e7a",
+      lineWidth: 1,
+      pointRadius: 4,
+      zIndex: 10,
       defaultVisible: true,
     },
     public: {
@@ -257,6 +281,44 @@ export function resolveCategorySpec(
     return MAP_CATEGORY_SPECS[category];
   }
   return MAP_CATEGORY_SPECS.custom;
+}
+
+/**
+ * 表示・非表示を問わず全レイヤー横断で地図地物を検索する
+ *
+ * @param layers 検索対象の全レイヤー配列
+ * @param options 検索クエリ・カテゴリ・基準座標・上限件数
+ * @returns スコア降順（同点時は距離昇順）の検索結果一覧
+ */
+export function searchMapFeatures(
+  layers: readonly MapLayerSource[],
+  options: SearchMapFeaturesOptions = {},
+): MapSearchResult[] {
+  return searchMapFeaturesWithResolver(layers, resolveCategorySpec, options);
+}
+
+/**
+ * スクリーンクリック位置の最寄り施設を解決する（建物内部の非表示 POI 逆引き対応）
+ *
+ * @param pointPx クリックされたスクリーン座標
+ * @param layers 全レイヤー配列
+ * @param viewport 現在のビューポート（回転角 `bearingDeg` 含む）
+ * @param options 許容距離・非表示 POI 逆引きフラグ
+ * @returns 解決されたヒット情報（該当なし時は `null`）
+ */
+export function findNearestPlaceAtScreenPoint(
+  pointPx: ScreenPoint,
+  layers: readonly MapLayerSource[],
+  viewport: MapViewport,
+  options: FindNearestPlaceOptions = {},
+): MapFeatureHit | null {
+  return findNearestPlaceAtScreenPointWithResolver(
+    pointPx,
+    layers,
+    viewport,
+    resolveCategorySpec,
+    options,
+  );
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
