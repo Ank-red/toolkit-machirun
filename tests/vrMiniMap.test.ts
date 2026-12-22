@@ -4,12 +4,18 @@ import {
   clearMiniMapCanvasCache,
   computeAutoZoomMiniMapViewport,
   DEFAULT_VR_MINIMAP_THEME,
+  filterMiniMapLayers,
   MAX_MINIMAP_ZOOM,
   MIN_MINIMAP_ZOOM,
   renderMapCanvasFrame,
   renderNavigationMiniMapDataUrl,
   renderNavigationMiniMapPngBase64,
+  renderNavigationMiniMapRgba,
 } from "../src/vr-minimap/index.ts";
+import {
+  filterMiniMapLayers as rootFilterMiniMapLayers,
+  renderNavigationMiniMapRgba as rootRenderNavigationMiniMapRgba,
+} from "../src/index.ts";
 import { isDarkColor } from "../src/core/mapCanvasRenderer.ts";
 
 import type {
@@ -922,5 +928,178 @@ describe("mapCanvasRenderer: トンネル下層・長破線・透過描画", () 
       },
     });
     expect(vpLap2.zoom).toBeLessThan(vpLap1Ref.zoom);
+  });
+});
+
+describe("vrMiniMap: レイヤー絞り込み・Raw RGBA 出力・公開エントリ", () => {
+  test("filterMiniMapLayers が building / road のみ保持し POI 等の大量レイヤーを除外する", () => {
+    const makeLayer = (
+      id: string,
+      category: MapLayerSource["entry"]["category"],
+    ): MapLayerSource => ({
+      entry: { id, name: id, category, url: `/${id}.geojson` },
+      visible: true,
+      collection: { type: "FeatureCollection", features: [] },
+    });
+
+    const layers: MapLayerSource[] = [
+      makeLayer("l-building", "building"),
+      makeLayer("l-road", "road"),
+      makeLayer("l-bus-stop", "bus-stop"),
+      makeLayer("l-bus-route", "bus-route"),
+      makeLayer("l-public", "public"),
+      makeLayer("l-tourism", "tourism"),
+      makeLayer("l-shop", "shop"),
+      makeLayer("l-landmark", "landmark"),
+      makeLayer("l-custom", "custom"),
+    ];
+
+    const filtered = filterMiniMapLayers(layers);
+    expect(filtered.map((layer) => layer.entry.id)).toEqual([
+      "l-building",
+      "l-road",
+    ]);
+    expect(rootFilterMiniMapLayers).toBe(filterMiniMapLayers);
+    expect(rootRenderNavigationMiniMapRgba).toBe(renderNavigationMiniMapRgba);
+  });
+
+  test("renderNavigationMiniMapRgba が toDataURL 非経由で byteOffset 対応の独立 RGBA コピーを返し、POI を除外する", () => {
+    clearMiniMapCanvasCache();
+    const origDocument = globalThis.document;
+    const vp = computeAutoZoomMiniMapViewport({
+      position: { x: 0, y: 0, z: 0, yawDeg: 0 },
+      widthPx: 2,
+      heightPx: 2,
+      coordinateTransform: SYNTHETIC_TRANSFORM,
+    });
+
+    expect(renderNavigationMiniMapRgba({ viewport: vp, layers: [] })).toBe(
+      null,
+    );
+
+    const backingBuffer = new Uint8ClampedArray(20);
+    // 先頭 4 バイトはダミーとし、byteOffset = 4 のビューを返す
+    const offsetView = backingBuffer.subarray(4, 20);
+    offsetView.set([
+      11, 22, 33, 255, 44, 55, 66, 255, 77, 88, 99, 255, 100, 110, 120, 255,
+    ]);
+
+    let toDataUrlCalled = 0;
+    let fillCount = 0;
+    let getImageDataCalls = 0;
+    let createdCount = 0;
+    const base = createRecordingCanvasContext(1);
+    const mockCtx = {
+      ...(base.ctx as unknown as Record<string, unknown>),
+      fill() {
+        fillCount += 1;
+      },
+      getImageData: () => {
+        getImageDataCalls += 1;
+        if (getImageDataCalls === 2) {
+          throw new Error("SecurityError: tainted canvas");
+        }
+        return { data: offsetView, width: 2, height: 2 };
+      },
+    };
+
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => {
+        createdCount += 1;
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => mockCtx,
+          toDataURL: () => {
+            toDataUrlCalled += 1;
+            return "data:image/png;base64,AAAA";
+          },
+        };
+      },
+    };
+
+    try {
+      const shopLayer: MapLayerSource = {
+        entry: {
+          id: "shop",
+          name: "店舗",
+          category: "shop",
+          url: "/shop.geojson",
+        },
+        visible: true,
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [139.0, 35.0] },
+              properties: { name: "対象外店舗" },
+            },
+          ],
+        },
+      };
+
+      const result = renderNavigationMiniMapRgba({
+        viewport: vp,
+        layers: [shopLayer],
+      });
+      expect(result).not.toBeNull();
+      expect(toDataUrlCalled).toBe(0);
+      expect(fillCount).toBe(0);
+      expect(result!.width).toBe(2);
+      expect(result!.height).toBe(2);
+      expect(result!.zoom).toBe(vp.zoom);
+      expect(result!.aheadDistanceM).toBeGreaterThan(0);
+      expect(result!.rgba).toHaveLength(16);
+      expect([...result!.rgba.slice(0, 4)]).toEqual([11, 22, 33, 255]);
+
+      // 元バッファを書き換えても返却済みコピーは影響を受けない
+      offsetView[0] = 250;
+      expect(result!.rgba[0]).toBe(11);
+
+      // 2回目: getImageData 例外でキャッシュ破棄 → 3回目で再生成される
+      expect(
+        renderNavigationMiniMapRgba({ viewport: vp, layers: [] }),
+      ).toBeNull();
+      expect(
+        renderNavigationMiniMapRgba({ viewport: vp, layers: [] }),
+      ).not.toBeNull();
+      expect(createdCount).toBe(2);
+    } finally {
+      (globalThis as { document?: unknown }).document = origDocument;
+      clearMiniMapCanvasCache();
+    }
+  });
+
+  test("同一 RoadGraph 参照の繰り返し評価で次数キャッシュが安定動作する", () => {
+    const graph: RoadGraph = {
+      schemaVersion: 1,
+      nodes: [
+        { id: "s", x: 0, y: 0, z: 0, layerId: "road" },
+        { id: "j", x: 0, y: 0, z: 180, layerId: "road" },
+        { id: "n", x: 0, y: 0, z: 300, layerId: "road" },
+        { id: "e", x: 80, y: 0, z: 180, layerId: "road" },
+      ],
+      edges: [
+        { id: "e1", from: "s", to: "j", lengthM: 180, layerId: "road" },
+        { id: "e2", from: "j", to: "n", lengthM: 120, layerId: "road" },
+        { id: "e3", from: "j", to: "e", lengthM: 80, layerId: "road" },
+      ],
+    };
+    const first = computeAutoZoomMiniMapViewport({
+      position: { x: 0, y: 0, z: 0, yawDeg: 0 },
+      widthPx: 360,
+      heightPx: 360,
+      coordinateTransform: SYNTHETIC_TRANSFORM,
+      roadGraph: graph,
+    });
+    const second = computeAutoZoomMiniMapViewport({
+      position: { x: 0, y: 0, z: 0, yawDeg: 0 },
+      widthPx: 360,
+      heightPx: 360,
+      coordinateTransform: SYNTHETIC_TRANSFORM,
+      roadGraph: graph,
+    });
+    expect(second).toEqual(first);
   });
 });
