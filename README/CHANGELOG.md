@@ -1,5 +1,16 @@
 # 更新履歴
 
+## [1.0.0] - 2026-12-22
+
+### 🛠️ 変更・改善
+
+- 地図とミニマップの画面外描画を省略し更新負荷を軽減 ([`558b467`](https://github.com/Ank-red/toolkit-machirun/commit/558b467))
+
+### 🐛 修正
+
+- 狭い画面での経路・レイヤー・詳細パネルの表示崩れを解消 ([`cbf0be2`](https://github.com/Ank-red/toolkit-machirun/commit/cbf0be2))
+- 経路探索・案内・地図表示・検索・記録の不具合を修正 ([`aab2637`](https://github.com/Ank-red/toolkit-machirun/commit/aab2637))
+
 ## [1.0.0-pre.5] - 2026-12-22
 
 ### ✨ 追加

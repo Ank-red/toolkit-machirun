@@ -5,7 +5,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "version": "1.0.0-pre.5",
+  "version": "1.0.0",
   "type": "module",
   "description": "ANKRED Machirun 共通地図・経路探索・位置追跡・E2EE テレメトリ基盤",
   "author": {
