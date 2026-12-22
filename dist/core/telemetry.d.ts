@@ -67,6 +67,8 @@ export interface PendingTelemetryBatch {
   readonly payload: TelemetryBatchPayload;
   /** 送信成功時に `commitBatch()` で消費する実サンプル件数（境界アンカー複製分を除く） */
   readonly consumedCount: number;
+  /** バッチ末尾サンプルの単調増加シーケンス番号（非同期 `shift()` 競合防御用） */
+  readonly lastSeq?: number;
 }
 /**
  * テレメトリ受信用の ECDH P-256 鍵ペアを WebCrypto で生成する
@@ -145,9 +147,13 @@ export declare class TelemetryCollector {
   /**
    * 送信成功したバッチの実サンプル件数をバッファ先頭から確定削除し、境界アンカー元を更新する
    *
+   * `upToSeq` 指定時は `seq <= upToSeq` のサンプルのみ削除し、非同期送信中の
+   * `shift()` 競合による未送信サンプルの誤削除を防ぐ。
+   *
    * @param consumedCount `peekPendingBatches()` が返した `consumedCount`（アンカー複製分を除く）
+   * @param upToSeq 削除上限シーケンス番号（省略時は件数基準削除）
    */
-  commitBatch(consumedCount: number): void;
+  commitBatch(consumedCount: number, upToSeq?: number): void;
   /**
    * バッファ内の未送信バッチを取り出して内部バッファを空にする（既存互換 API）
    *

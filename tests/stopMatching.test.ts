@@ -345,4 +345,73 @@ describe("stopMatching: 連続停留所ルートキャッシュ・動的合成",
       composeActiveMultiStopRoute(roadGraph, cached, { targetStopIndex: 0 }),
     ).toBe(null);
   });
+
+  test("未解決区間が途中に混在してもワープ直線連結せず、segmentEdgeIds がずれない", () => {
+    const roadGraph = buildRoadGraphFromGeoJson([
+      {
+        layerId: "road",
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [10, 0],
+                  [110, 0],
+                ],
+              },
+              properties: { name: "西区間" },
+            },
+            {
+              type: "Feature",
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [310, 0],
+                  [410, 0],
+                ],
+              },
+              properties: { name: "東区間" },
+            },
+          ],
+        },
+      },
+    ]);
+    const resolved = resolveStopSequenceWorldPoints(
+      [
+        { name: "S1", location: { x: 10, z: 0 } },
+        { name: "S2", location: { x: 110, z: 0 } },
+        { name: "S3", location: { x: 310, z: 0 } },
+        { name: "S4", location: { x: 410, z: 0 } },
+      ],
+      [],
+      SYNTHETIC_TRANSFORM,
+    );
+    const cached = buildSequentialStopsRoute(roadGraph, resolved);
+    expect(cached.legs[0]).not.toBeNull();
+    expect(cached.legs[1]).toBeNull();
+    expect(cached.legs[2]).not.toBeNull();
+    expect(cached.fullRoute).toBeNull();
+
+    // targetStopIndex=0 ではギャップ手前の S1->S2 区間のみ返りワープ直線を含まない
+    const active = composeActiveMultiStopRoute(roadGraph, cached, {
+      targetStopIndex: 0,
+    });
+    expect(active).not.toBeNull();
+    expect(active!.totalDistanceM).toBeCloseTo(100, 1);
+    expect(active!.points[active!.points.length - 1]?.x).toBeCloseTo(110, 1);
+
+    // 現在地から目標停留所へ到達不能（approach === null）なら後続区間だけ繋がず null
+    const unreachableApproach = composeActiveMultiStopRoute(roadGraph, cached, {
+      currentPosition: { x: 360, y: 0, z: 0 },
+      targetStopIndex: 0,
+    });
+    expect(unreachableApproach).toBeNull();
+
+    // evaluateRouteProgress が合成後の各セグメント edgeId を正確に返す
+    const prog = evaluateRouteProgress({ x: 60, y: 0, z: 0 }, active!);
+    expect(prog.edgeId).toBe(cached.legs[0]!.edgeIds[0]!);
+  });
 });

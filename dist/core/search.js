@@ -156,7 +156,10 @@ export function findNearestPlaceAtScreenPointWithResolver(
       }
     }
   }
-  return bestInside ?? bestNearby ?? visibleHit;
+  if (visibleHit) {
+    return bestInside ?? visibleHit;
+  }
+  return bestNearby;
 }
 export function extractFeatureCenter(feature) {
   const { geometry } = feature;
@@ -202,7 +205,7 @@ export function extractFeatureCenter(feature) {
   }
 }
 function normalizeText(value) {
-  return value.normalize("NFC").trim().toLowerCase();
+  return value.normalize("NFKC").trim().toLowerCase();
 }
 function extractPrimaryNames(feature) {
   const props = feature.properties;

@@ -173,6 +173,7 @@ export class TelemetryCollector {
   #maxBufferSize;
   #onFlush;
   #sessionId = null;
+  #nextSeq = 1;
   #lastRecorded = null;
   #lastCommittedSample = null;
   #buffer = [];
@@ -248,6 +249,7 @@ export class TelemetryCollector {
         ? this.#lastRecorded.timestampMs
         : sample.timestampMs;
     const entry = {
+      seq: this.#nextSeq++,
       timestampMs,
       x: sample.x,
       y: sample.y,
@@ -319,27 +321,28 @@ export class TelemetryCollector {
           samples,
         },
         consumedCount: endIdx - startIdx,
+        lastSeq: this.#buffer[endIdx - 1].seq,
       });
       startIdx = endIdx;
     }
     return batches;
   }
-  commitBatch(consumedCount) {
-    if (!Number.isFinite(consumedCount) || consumedCount <= 0) {
-      return;
+  commitBatch(consumedCount, upToSeq) {
+    let removeCount = 0;
+    if (upToSeq !== undefined && Number.isFinite(upToSeq)) {
+      while (
+        removeCount < this.#buffer.length &&
+        this.#buffer[removeCount].seq <= upToSeq
+      ) {
+        removeCount += 1;
+      }
+    } else if (Number.isFinite(consumedCount) && consumedCount > 0) {
+      removeCount = Math.min(this.#buffer.length, Math.floor(consumedCount));
     }
-    const removeCount = Math.min(
-      this.#buffer.length,
-      Math.floor(consumedCount),
-    );
-    if (removeCount <= 0) {
-      return;
-    }
+    if (removeCount <= 0) return;
     const removed = this.#buffer.splice(0, removeCount);
     const tail = removed[removed.length - 1];
-    if (tail) {
-      this.#lastCommittedSample = tail;
-    }
+    if (tail) this.#lastCommittedSample = tail;
   }
   drainPayload() {
     if (
@@ -377,9 +380,14 @@ export class TelemetryCollector {
     if (batches.length === 0) {
       return null;
     }
+    const activeSessionId = this.#sessionId;
     let lastEnvelope = null;
     for (const batch of batches) {
-      if (!this.#optedIn || !this.#recipientKey) {
+      if (
+        !this.#optedIn ||
+        !this.#recipientKey ||
+        this.#sessionId !== activeSessionId
+      ) {
         return lastEnvelope;
       }
       const envelope = await encryptTelemetryBatch(
@@ -390,10 +398,10 @@ export class TelemetryCollector {
       if (this.#onFlush) {
         await this.#onFlush(envelope);
       }
-      if (!this.#optedIn) {
+      if (!this.#optedIn || this.#sessionId !== activeSessionId) {
         return lastEnvelope;
       }
-      this.commitBatch(batch.consumedCount);
+      this.commitBatch(batch.consumedCount, batch.lastSeq);
       lastEnvelope = envelope;
     }
     return lastEnvelope;
@@ -429,7 +437,7 @@ export class TelemetryCollector {
       y: this.#roundCoord(sample.y),
       z: this.#roundCoord(sample.z),
       ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
-        ? { yawDeg: Math.round(((sample.yawDeg % 360) + 360) % 360) }
+        ? { yawDeg: Math.round(((sample.yawDeg % 360) + 360) % 360) % 360 }
         : {}),
       ...(sample.speedMps !== undefined &&
       Number.isFinite(sample.speedMps) &&

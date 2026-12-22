@@ -1,5 +1,8 @@
 import { distance3D, ROUTING_EPSILON } from "./roadGraph.js";
-import { PLAN_SEGMENT_EDGE_IDS } from "./routeGuidance.js";
+import {
+  PLAN_SEGMENT_EDGE_IDS,
+  PLAN_SEGMENT_IS_TUNNEL,
+} from "./routeGuidance.js";
 import { findRoute } from "./routing.js";
 export function buildSequentialStopsRoute(roadGraph, stops, options = {}) {
   const mode = options.mode ?? "driving";
@@ -30,11 +33,12 @@ export function buildSequentialStopsRoute(roadGraph, stops, options = {}) {
       });
     }
   }
+  const hasUnresolvedLeg = legs.some((leg) => leg === null);
   return {
     stops,
     legs,
     fullRoute:
-      mergeSegments.length > 0
+      !hasUnresolvedLeg && mergeSegments.length > 0
         ? mergeStopRouteSegments(mergeSegments, mode)
         : null,
     travelMode: mode,
@@ -51,37 +55,39 @@ export function composeActiveMultiStopRoute(roadGraph, sequential, options) {
   const segments = [];
   if (options.currentPosition) {
     const targetStop = stops[targetIdx];
-    if (targetStop.point) {
-      const approach = findRoute(
-        roadGraph,
-        options.currentPosition,
-        targetStop.point,
-        {
-          mode,
-          ...(options.currentYawDeg !== undefined
-            ? { startYawDeg: options.currentYawDeg }
-            : {}),
-          ...(options.maxElevationDiffM !== undefined
-            ? { maxElevationDiffM: options.maxElevationDiffM }
-            : {}),
-          ...(options.averageSpeedMps !== undefined
-            ? { averageSpeedMps: options.averageSpeedMps }
-            : {}),
-        },
-      );
-      if (approach) {
-        segments.push({
-          plan: approach,
-          arrivalStopName: targetStop.name,
-        });
-      }
+    if (!targetStop.point) {
+      return null;
     }
+    const approach = findRoute(
+      roadGraph,
+      options.currentPosition,
+      targetStop.point,
+      {
+        mode,
+        ...(options.currentYawDeg !== undefined
+          ? { startYawDeg: options.currentYawDeg }
+          : {}),
+        ...(options.maxElevationDiffM !== undefined
+          ? { maxElevationDiffM: options.maxElevationDiffM }
+          : {}),
+        ...(options.averageSpeedMps !== undefined
+          ? { averageSpeedMps: options.averageSpeedMps }
+          : {}),
+      },
+    );
+    if (!approach) {
+      return null;
+    }
+    segments.push({
+      plan: approach,
+      arrivalStopName: targetStop.name,
+    });
   }
   for (let i = targetIdx; i < legs.length; i += 1) {
     const cached = legs[i];
     const fromStop = stops[i];
     const toStop = stops[i + 1];
-    if (!cached || !fromStop || !toStop) continue;
+    if (!cached || !fromStop || !toStop) break;
     segments.push({
       plan: cached,
       departureStopName: fromStop.name,
@@ -95,6 +101,7 @@ function mergeStopRouteSegments(segments, travelMode) {
   const nodeIds = [];
   const edgeIds = [];
   const segmentEdgeIds = [];
+  const segmentIsTunnel = [];
   const steps = [];
   const legs = [];
   let totalDistanceM = 0;
@@ -103,7 +110,17 @@ function mergeStopRouteSegments(segments, travelMode) {
   for (let sIdx = 0; sIdx < segments.length; sIdx += 1) {
     const seg = segments[sIdx];
     const { plan } = seg;
+    if (plan.points.length === 0) continue;
+    const firstPt = plan.points[0];
+    if (
+      points.length > 0 &&
+      distance3D(points[points.length - 1], firstPt) >
+        Math.max(ROUTING_EPSILON, 0.001)
+    ) {
+      break;
+    }
     const planSegEdges = PLAN_SEGMENT_EDGE_IDS.get(plan);
+    const planSegTunnels = PLAN_SEGMENT_IS_TUNNEL.get(plan);
     totalDistanceM += plan.totalDistanceM;
     if (plan.estimatedDurationSec !== undefined) {
       totalDurationSec += plan.estimatedDurationSec;
@@ -111,19 +128,19 @@ function mergeStopRouteSegments(segments, travelMode) {
     }
     for (let i = 0; i < plan.points.length; i += 1) {
       const pt = plan.points[i];
-      if (
-        points.length > 0 &&
-        i === 0 &&
-        distance3D(points[points.length - 1], pt) <= ROUTING_EPSILON
-      ) {
+      if (points.length > 0 && i === 0) {
         continue;
       }
       if (points.length > 0) {
+        const prevIdx = i - 1;
         const edgeId =
-          planSegEdges?.[Math.max(0, i - 1)] ??
-          plan.edgeIds[Math.min(i, Math.max(0, plan.edgeIds.length - 1))] ??
+          planSegEdges?.[prevIdx] ??
+          plan.edgeIds[
+            Math.min(prevIdx, Math.max(0, plan.edgeIds.length - 1))
+          ] ??
           "";
         segmentEdgeIds.push(edgeId);
+        segmentIsTunnel.push(planSegTunnels?.[prevIdx] ?? false);
       }
       points.push(pt);
     }
@@ -180,5 +197,6 @@ function mergeStopRouteSegments(segments, travelMode) {
     legs,
   };
   PLAN_SEGMENT_EDGE_IDS.set(merged, segmentEdgeIds);
+  PLAN_SEGMENT_IS_TUNNEL.set(merged, segmentIsTunnel);
   return merged;
 }

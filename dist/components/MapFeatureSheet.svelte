@@ -69,14 +69,14 @@
 </script>
 
 {#if hit}
-  <article class="border no-elevate">
-    <div class="row">
-      <i class="primary-text">{spec.icon}</i>
+  <article class="border no-elevate ank-feature-sheet">
+    <div class="row ank-sheet-header">
+      <i class="primary-text ank-sheet-icon">{spec.icon}</i>
       <h6 class="small max ank-sheet-title">{title}</h6>
       {#if onClose}
         <button
           type="button"
-          class="transparent circle small"
+          class="transparent circle small ank-sheet-close"
           aria-label="閉じる"
           onclick={onClose}
         >
@@ -85,25 +85,33 @@
       {/if}
     </div>
 
-    <div class="row wrap">
-      <span class="chip small">{spec.label}</span>
+    <div class="row wrap ank-sheet-chips">
+      <span class="chip small ank-sheet-chip"
+        ><span class="ank-chip-text">{spec.label}</span></span
+      >
       {#if showTechnicalMeta}
-        <span class="chip small border">{hit.geometryType}</span>
-        <span class="chip small border">{hit.layerId}</span>
+        <span class="chip small border ank-sheet-chip"
+          ><span class="ank-chip-text">{hit.geometryType}</span></span
+        >
+        <span class="chip small border ank-sheet-chip"
+          ><span class="ank-chip-text">{hit.layerId}</span></span
+        >
       {/if}
       {#if hit.feature.properties.tags}
         {#each hit.feature.properties.tags as tag (tag)}
-          <span class="chip small">{tag}</span>
+          <span class="chip small ank-sheet-chip"
+            ><span class="ank-chip-text">{tag}</span></span
+          >
         {/each}
       {/if}
     </div>
 
     {#if hit.feature.properties.description}
-      <p>{hit.feature.properties.description}</p>
+      <p class="ank-sheet-desc">{hit.feature.properties.description}</p>
     {/if}
 
     {#if extraEntries.length > 0}
-      <table class="border small">
+      <table class="border small ank-sheet-table">
         <tbody>
           {#each extraEntries as row (row.key)}
             <tr>
@@ -143,14 +151,63 @@
 {/if}
 
 <style>
+  .ank-feature-sheet {
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-sheet-header {
+    align-items: flex-start;
+    min-inline-size: 0;
+  }
+
+  .ank-sheet-icon,
+  .ank-sheet-close {
+    flex-shrink: 0;
+  }
+
   .ank-sheet-title {
-    min-width: 0;
+    line-height: 1.35;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .ank-sheet-chips {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-sheet-chip {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-chip-text {
+    min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .ank-sheet-desc {
+    overflow-wrap: anywhere;
+  }
+
+  .ank-sheet-table {
+    inline-size: 100%;
+    table-layout: fixed;
+  }
+
+  .ank-sheet-table th {
+    inline-size: 38%;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+  }
+
   .ank-sheet-value {
     overflow-wrap: anywhere;
+    vertical-align: top;
   }
 </style>

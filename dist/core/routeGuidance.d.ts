@@ -22,6 +22,11 @@ export declare const PLAN_SEGMENT_EDGE_IDS: WeakMap<
   RoutePlan,
   readonly string[]
 >;
+/** `findRoute` が生成した `RoutePlan` とポリライン各セグメントのトンネル属性対応表 */
+export declare const PLAN_SEGMENT_IS_TUNNEL: WeakMap<
+  RoutePlan,
+  readonly boolean[]
+>;
 /** マヌーバごとの日本語案内ラベル */
 export declare const MANEUVER_LABELS: Record<RouteGuidanceManeuver, string>;
 /** 進行状況評価のオプション */
@@ -32,6 +37,8 @@ export interface EvaluateRouteProgressOptions {
   readonly arrivalThresholdM?: number;
   /** 現在の進行ステップ下限（逆戻り防止用、既定 `0`） */
   readonly minStepIndex?: number;
+  /** 現在地がトンネル内かどうかの任意ヒント（指定時は別階層セグメントへ強いペナルティ） */
+  readonly isTunnel?: boolean;
 }
 /** 経路ホップ表現（`routing.ts` 内部共通） */
 export interface GuidanceHop {

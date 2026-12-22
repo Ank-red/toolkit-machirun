@@ -1,12 +1,16 @@
 import {
+  DEFAULT_GRADE_SEPARATION_M,
   distance3D,
   getEdgePoints,
   projectPointToSegment2D,
+  ROUTING_EPSILON,
 } from "./roadGraph.js";
 export const DEFAULT_OFF_ROUTE_THRESHOLD_M = 15;
 export const DEFAULT_ARRIVAL_THRESHOLD_M = 8;
 export const PLAN_SEGMENT_EDGE_IDS = new WeakMap();
+export const PLAN_SEGMENT_IS_TUNNEL = new WeakMap();
 const MICRO_STEP_THRESHOLD_M = 8;
+const TUNNEL_MISMATCH_PENALTY_M = 100;
 const RAD_TO_DEG = 180 / Math.PI;
 export const MANEUVER_LABELS = {
   depart: "出発します",
@@ -56,6 +60,7 @@ export function evaluateRouteProgress(position, plan, options = {}) {
       isArrived: dist <= arrivalThresholdM,
     };
   }
+  const segTunnels = PLAN_SEGMENT_IS_TUNNEL.get(plan);
   let bestScore = Number.POSITIVE_INFINITY;
   let bestDist2D = Number.POSITIVE_INFINITY;
   let bestPoint = plan.points[0];
@@ -69,7 +74,18 @@ export function evaluateRouteProgress(position, plan, options = {}) {
     const proj = projectPointToSegment2D(position, a, b);
     const interpY = a.y + (b.y - a.y) * proj.t;
     const elevDiff = Math.abs(position.y - interpY);
-    const score = proj.distanceM + elevDiff * 0.5;
+    const elevPenalty =
+      elevDiff > DEFAULT_GRADE_SEPARATION_M
+        ? elevDiff * 4 + 10
+        : elevDiff * 1.5;
+    const segTunnel = segTunnels?.[i];
+    const tunnelPenalty =
+      options.isTunnel !== undefined &&
+      segTunnel !== undefined &&
+      segTunnel !== options.isTunnel
+        ? TUNNEL_MISMATCH_PENALTY_M
+        : 0;
+    const score = proj.distanceM + elevPenalty + tunnelPenalty;
     if (score < bestScore) {
       bestScore = score;
       bestDist2D = proj.distanceM;
@@ -146,16 +162,25 @@ export function buildGuidanceStepsFromHops(hops, nodeMap, mode) {
     const curr = hops[i];
     const prevPts = getOrientedEdgePoints(prev, nodeMap);
     const currPts = getOrientedEdgePoints(curr, nodeMap);
-    const turnAngle = shortestAngleDiffDeg(
-      computeHeadingDeg(
-        prevPts[prevPts.length - 2],
-        prevPts[prevPts.length - 1],
-      ),
-      computeHeadingDeg(currPts[0], currPts[1]),
-    );
+    const exitHeading = resolveExitHeadingDeg(prevPts);
+    const entryHeading = resolveEntryHeadingDeg(currPts);
+    const turnAngle =
+      exitHeading !== null && entryHeading !== null
+        ? shortestAngleDiffDeg(exitHeading, entryHeading)
+        : 0;
     const maneuver = classifyTurnManeuver(turnAngle);
     const last = steps[steps.length - 1];
-    const sameRoad = curr.edge.name === prev.edge.name;
+    const prevName = prev.edge.name?.trim();
+    const currName = curr.edge.name?.trim();
+    const prevTunnel = isEdgeTunnel(prev.edge);
+    const currTunnel = isEdgeTunnel(curr.edge);
+    const enteringTunnel = !prevTunnel && currTunnel;
+    const sameRoad = Boolean(
+      prevName &&
+      currName &&
+      prevName === currName &&
+      prevTunnel === currTunnel,
+    );
     const isMicroMerge =
       sameRoad &&
       last.distanceM < MICRO_STEP_THRESHOLD_M &&
@@ -171,7 +196,11 @@ export function buildGuidanceStepsFromHops(hops, nodeMap, mode) {
       index: steps.length,
       maneuver,
       distanceM: curr.edge.lengthM,
-      instruction: formatStepInstruction(maneuver, curr.edge.name),
+      instruction: formatStepInstruction(
+        maneuver,
+        curr.edge.name,
+        enteringTunnel,
+      ),
       edgeId: curr.sourceEdgeId,
       ...(curr.edge.name ? { name: curr.edge.name } : {}),
       point: currPts[0],
@@ -222,9 +251,41 @@ function computeStepOffsets(plan) {
   }
   return offsets;
 }
-function formatStepInstruction(maneuver, name) {
+function formatStepInstruction(maneuver, name, enteringTunnel = false) {
+  if (enteringTunnel) {
+    if (maneuver === "straight") {
+      return name ? `${name}（トンネル）に入ります` : "トンネルに入ります";
+    }
+    const base = name
+      ? `${name}方面へ${MANEUVER_LABELS[maneuver]}`
+      : MANEUVER_LABELS[maneuver];
+    return `${base}（トンネルに入ります）`;
+  }
   const base = MANEUVER_LABELS[maneuver];
   return name ? `${name}方面へ${base}` : base;
+}
+function isEdgeTunnel(edge) {
+  return edge.isTunnel === true || edge.structure === "tunnel";
+}
+function resolveExitHeadingDeg(pts) {
+  for (let i = pts.length - 1; i >= 1; i -= 1) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (Math.hypot(b.x - a.x, b.z - a.z) > ROUTING_EPSILON) {
+      return computeHeadingDeg(a, b);
+    }
+  }
+  return null;
+}
+function resolveEntryHeadingDeg(pts) {
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    if (Math.hypot(b.x - a.x, b.z - a.z) > ROUTING_EPSILON) {
+      return computeHeadingDeg(a, b);
+    }
+  }
+  return null;
 }
 function getOrientedEdgePoints(hop, nodeMap) {
   const pts = getEdgePoints(hop.edge, nodeMap);

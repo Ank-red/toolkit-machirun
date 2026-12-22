@@ -44,10 +44,11 @@
   let bgImageUrl = "";
   let bgImageEntry = null;
   let rafId = 0;
-  const activePointers = new Map();
+  let activePointers = new Map();
   let dragStartPoint = null;
   let didDragMove = false;
   let lastPinchDist = 0;
+  let prevOrientationMode = orientationMode;
   const currentViewport = $derived({
     center,
     zoom,
@@ -248,6 +249,18 @@
     }
     if (activePointers.size === 0) {
       dragStartPoint = null;
+      didDragMove = false;
+      lastPinchDist = 0;
+    }
+  }
+  function handlePointerCancel(event) {
+    activePointers.delete(event.pointerId);
+    if (canvasEl?.hasPointerCapture(event.pointerId)) {
+      canvasEl.releasePointerCapture(event.pointerId);
+    }
+    if (activePointers.size === 0) {
+      dragStartPoint = null;
+      didDragMove = false;
       lastPinchDist = 0;
     }
   }
@@ -276,6 +289,9 @@
     const mode = orientationMode;
     const yaw = position?.yawDeg;
     const currentBearing = untrack(() => bearingDeg);
+    const switchedToHeadingUp =
+      mode === "heading-up" && prevOrientationMode !== "heading-up";
+    prevOrientationMode = mode;
     if (mode === "north-up") {
       if (currentBearing !== 0) {
         bearingDeg = 0;
@@ -283,12 +299,10 @@
       return;
     }
     if (yaw !== undefined && Number.isFinite(yaw)) {
-      const diff = shortestAngleDiffDeg(currentBearing, wrap360(yaw));
-      if (Math.abs(diff) > 0.05) {
-        bearingDeg =
-          Math.abs(diff) <= 0.5
-            ? wrap360(yaw)
-            : wrap360(currentBearing + diff * 0.5);
+      const targetBearing = wrap360(yaw);
+      const diff = shortestAngleDiffDeg(currentBearing, targetBearing);
+      if (switchedToHeadingUp || Math.abs(diff) > 0.05) {
+        bearingDeg = targetBearing;
       }
     }
   });
@@ -364,7 +378,7 @@
     onpointerdown={handlePointerDown}
     onpointermove={handlePointerMove}
     onpointerup={handlePointerUp}
-    onpointercancel={handlePointerUp}
+    onpointercancel={handlePointerCancel}
     onwheel={handleWheel}
   ></canvas>
 
@@ -410,7 +424,8 @@
   .ank-map-canvas-host {
     block-size: 100%;
     inline-size: 100%;
-    min-block-size: 240px;
+    min-block-size: var(--ank-map-min-height, 180px);
+    min-inline-size: 0;
     overflow: hidden;
     position: relative;
     touch-action: none;

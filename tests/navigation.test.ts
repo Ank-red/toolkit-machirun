@@ -401,6 +401,86 @@ describe("layers/search: 横断検索・建物ポリゴン非表示 POI 逆引�
     });
     expect(disabled?.feature.id).toBe("b-1");
   });
+
+  test("NFKC 正規化で全角英数・半角カナを一致させ、建物クリック時は外部近傍 POI より建物を優先する", () => {
+    const nfkcLayers: MapLayerSource[] = [
+      {
+        entry: {
+          id: "bldg",
+          name: "建物",
+          category: "building",
+          url: "/b.geojson",
+          zIndex: 10,
+        },
+        visible: true,
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              id: "b-main",
+              geometry: {
+                type: "Polygon",
+                coordinates: [
+                  [
+                    [0, 0],
+                    [0.002, 0],
+                    [0.002, 0.002],
+                    [0, 0.002],
+                    [0, 0],
+                  ],
+                ],
+              },
+              properties: { name: "ＡＢＣビル" },
+            },
+          ],
+        },
+      },
+      {
+        entry: {
+          id: "hidden-outside",
+          name: "店舗",
+          category: "shop",
+          url: "/s.geojson",
+        },
+        visible: false,
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              id: "s-outside",
+              geometry: { type: "Point", coordinates: [-0.0001, 0.0005] },
+              properties: { name: "ｶﾌｪ" },
+            },
+          ],
+        },
+      },
+    ];
+
+    expect(
+      searchMapFeatures(nfkcLayers, { query: "abc" }).map((r) => r.feature.id),
+    ).toEqual(["b-main"]);
+    expect(
+      searchMapFeatures(nfkcLayers, { query: "カフェ" }).map(
+        (r) => r.feature.id,
+      ),
+    ).toEqual(["s-outside"]);
+
+    const vp: MapViewport = {
+      center: { lon: 0.001, lat: 0.001 },
+      zoom: 16,
+      widthPx: 800,
+      heightPx: 600,
+    };
+    // 建物内部かつ外部 POI から近い位置をクリック -> 建物内部 POI は無いため建物自体が返る
+    const insideNearEdge = projectGeoToScreen(
+      { lon: 0.00005, lat: 0.0005 },
+      vp,
+    );
+    const hit = findNearestPlaceAtScreenPoint(insideNearEdge, nfkcLayers, vp);
+    expect(hit?.feature.id).toBe("b-main");
+  });
 });
 
 describe("routing/cloud: マルチモーダル経路探索・仮想分割・正確な進捗 edgeId", () => {
