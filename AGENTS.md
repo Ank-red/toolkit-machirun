@@ -15,7 +15,7 @@
 
 ## 2. プロジェクト概要・固有ドキュメント
 
-**ANKRED Toolkit Machirun (`@ankred/toolkit-machirun`)** は、複数アプリ間で共通利用できる地図描画・Web Mercator XYZ タイル制御・安全な GeoJSON 正規化・立体交差対応道路グラフ構築と A* 経路探索・位置追跡・オプトイン式 WebCrypto E2EE テレメトリ基盤ライブラリ（Public / デュアルライセンス `MPL-2.0 OR GPL-3.0-only`）。
+**ANKRED Toolkit Machirun (`@ankred/toolkit-machirun`)** は、複数アプリ間で共通利用できる地図描画・Web Mercator XYZ タイル制御・安全な GeoJSON 正規化・立体交差対応道路グラフ構築と A* 経路探索・位置追跡・オプトイン式 WebCrypto E2EE テレメトリ基盤ライブラリ（Public / ライセンス `MPL-2.0`）。
 
 - 利用ガイド・API 概要: [`README.md`](./README.md)
 - 開発者向けガイド: [`README/DEVELOPMENT.md`](./README/DEVELOPMENT.md)
@@ -33,7 +33,7 @@
 - **特定ワールド／アプリ情報の混入厳禁**: ソース・テスト・プレイグラウンド・ドキュメントに特定ワールド名・路線名・地名・アプリ専用ロジックを一切ハードコードしてはならない。
 - **テレメトリの Fail-Closed 原則**: `TelemetryCollector` は既定 `optedIn = false` を維持し、未同意時の記録・送信を完全 No-Op に保つ。プレイヤー名・ワールド ID を収集・保持しない。
 - **外部暗号／GIS ライブラリ不使用**: 暗号処理は WebCrypto 標準 API、座標計算・経路探索・Canvas 描画は純粋 TypeScript / Web 標準 API で完結させる。
-- **デュアルライセンス維持**: `MPL-2.0 OR GPL-3.0-only` と整合しないコードを持ち込まない。
+- **ライセンス維持**: `MPL-2.0` と整合しないコードを持ち込まない。
 
 ## 5. コミット規約
 

@@ -24,13 +24,11 @@
   "bugs": {
     "url": "https://github.com/Ank-red/toolkit-machirun/issues"
   },
-  "license": "MPL-2.0 OR GPL-3.0-only",
+  "license": "MPL-2.0",
   "sideEffects": false,
   "files": [
     "dist",
     "LICENSE",
-    "LICENSE-MPL-2.0",
-    "LICENSE-GPL-3.0",
     "README.md"
   ],
   "main": "./dist/index.js",
