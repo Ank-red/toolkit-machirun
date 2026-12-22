@@ -13,6 +13,13 @@ import {
   validateMapAssetUrl,
 } from "./assetUrl.ts";
 import {
+  basemapToBackgroundConfig,
+  isValidBasemapGeoBounds,
+  parseBasemapEntries,
+  resolveActiveBasemapId,
+  resolveSafeTileUrlTemplate,
+} from "./basemaps.ts";
+import {
   findNearestPlaceAtScreenPointWithResolver,
   searchMapFeaturesWithResolver,
 } from "./search.ts";
@@ -25,7 +32,6 @@ import type {
 } from "./search.ts";
 import type {
   CategoryVisualSpec,
-  GeoBounds,
   GeoPosition,
   LegacyMapLayerEntry,
   MapFeature,
@@ -46,7 +52,12 @@ import type {
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
-export { resolveManifestAssetUrl, validateMapAssetUrl };
+export {
+  basemapToBackgroundConfig,
+  resolveActiveBasemapId,
+  resolveManifestAssetUrl,
+  validateMapAssetUrl,
+};
 export type { FindNearestPlaceOptions, SearchMapFeaturesOptions };
 
 /** プロトタイプ汚染防止のために拒否する危険なオブジェクトキー */
@@ -87,6 +98,17 @@ export const MAP_CATEGORY_SPECS: Record<MapLayerCategory, CategoryVisualSpec> =
       pointRadius: 4,
       zIndex: 20,
       defaultVisible: true,
+    },
+    railway: {
+      category: "railway",
+      label: "鉄道路線",
+      icon: "train",
+      defaultColor: "#37474f",
+      lineWidth: 3.5,
+      pointRadius: 5,
+      zIndex: 35,
+      defaultVisible: true,
+      dashPattern: [8, 8],
     },
     building: {
       category: "building",
@@ -504,6 +526,17 @@ function normalizeManifestV2(
       ? raw.generatedAt
       : new Date().toISOString();
 
+  const basemaps = Array.isArray(raw.basemaps)
+    ? parseBasemapEntries(raw.basemaps, manifestUrl)
+    : undefined;
+  const defaultBasemapId =
+    basemaps &&
+    basemaps.length > 0 &&
+    typeof raw.defaultBasemapId === "string" &&
+    basemaps.some((entry) => entry.id === raw.defaultBasemapId)
+      ? raw.defaultBasemapId
+      : undefined;
+
   const result: MapManifestV2 = {
     schemaVersion: 2,
     generatedAt,
@@ -514,10 +547,12 @@ function normalizeManifestV2(
     ...(isValidTransform(raw.coordinateTransform)
       ? { coordinateTransform: raw.coordinateTransform }
       : {}),
-    ...(isValidGeoBounds(raw.bounds) ? { bounds: raw.bounds } : {}),
+    ...(isValidBasemapGeoBounds(raw.bounds) ? { bounds: raw.bounds } : {}),
     ...(Array.isArray(raw.tiles)
       ? { tiles: parseTileEntries(raw.tiles, manifestUrl) }
       : {}),
+    ...(basemaps ? { basemaps } : {}),
+    ...(defaultBasemapId ? { defaultBasemapId } : {}),
     ...(typeof raw.roadGraphUrl === "string"
       ? {
           roadGraphUrl: assertSafeMapAssetUrl(
@@ -669,53 +704,12 @@ function parseTileEntries(
       tileUrlTemplate: resolvedTemplate,
       minZoom,
       maxZoom,
-      ...(isValidGeoBounds(item.bounds) ? { bounds: item.bounds } : {}),
+      ...(isValidBasemapGeoBounds(item.bounds) ? { bounds: item.bounds } : {}),
       ...(typeof item.tileSize === "number" && Number.isFinite(item.tileSize)
         ? { tileSize: item.tileSize }
         : {}),
     };
   });
-}
-
-function resolveSafeTileUrlTemplate(
-  rawTemplate: string,
-  label: string,
-  manifestUrl?: string,
-): string {
-  // プレースホルダを URL エンコードされない一時トークンへ退避して検証・相対解決する
-  let suffix = "";
-  while (rawTemplate.includes(`__ANKTILE${suffix}_`)) suffix += "X";
-  const tokens: readonly (readonly [string, string])[] = [
-    ["{z}", `__ANKTILE${suffix}_Z__`],
-    ["{x}", `__ANKTILE${suffix}_X__`],
-    ["{-y}", `__ANKTILE${suffix}_NY__`],
-    ["{y}", `__ANKTILE${suffix}_Y__`],
-  ];
-  let tokenized = rawTemplate;
-  for (const [placeholder, token] of tokens) {
-    tokenized = tokenized.replaceAll(placeholder, token);
-  }
-  let resolved = assertSafeMapAssetUrl(tokenized, label, manifestUrl);
-  for (const [placeholder, token] of tokens) {
-    resolved = resolved.replaceAll(token, placeholder);
-  }
-  return resolved;
-}
-
-function isValidGeoBounds(raw: unknown): raw is GeoBounds {
-  if (!isPlainRecord(raw)) return false;
-  return (
-    typeof raw.minLon === "number" &&
-    typeof raw.minLat === "number" &&
-    typeof raw.maxLon === "number" &&
-    typeof raw.maxLat === "number" &&
-    Number.isFinite(raw.minLon) &&
-    Number.isFinite(raw.minLat) &&
-    Number.isFinite(raw.maxLon) &&
-    Number.isFinite(raw.maxLat) &&
-    raw.minLon <= raw.maxLon &&
-    raw.minLat <= raw.maxLat
-  );
 }
 
 function isValidTransform(raw: unknown): raw is WorldCoordinateTransform {

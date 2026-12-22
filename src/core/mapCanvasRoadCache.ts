@@ -17,6 +17,7 @@ import type {
   GeoPosition,
   MapFeature,
   MapFeatureCollection,
+  MapLayerCategory,
   MapViewport,
   RoadStructure,
 } from "./types.ts";
@@ -59,6 +60,8 @@ export interface CachedRoadLayerData {
   readonly tunnelSegments: readonly CachedRoadSegment[];
   /** 道路種別昇順ソート済みの地上・橋梁区間 */
   readonly surfaceSegments: readonly CachedRoadSegment[];
+  /** 道路描画パスから分離された鉄道路線区間 */
+  readonly railwaySegments: readonly CachedRoadSegment[];
 }
 
 /** 1 フレームの 2 パス描画にそのまま渡す解決済み道路セグメント */
@@ -84,10 +87,28 @@ export interface RoadSegmentDrawItem {
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
 /**
+ * 地物またはレイヤーカテゴリが鉄道路線か判定する
+ *
+ * @param feature 対象地物
+ * @param layerCategory 所属レイヤーカテゴリ（省略可）
+ * @returns 鉄道路線と判定された場合 `true`
+ */
+export function isRailwayFeature(
+  feature: MapFeature,
+  layerCategory?: MapLayerCategory,
+): boolean {
+  return (
+    layerCategory === "railway" ||
+    feature.properties.category === "railway" ||
+    feature.properties.featureKind === "railway"
+  );
+}
+
+/**
  * 道路 `MapFeatureCollection` から事前分類・ソート済みのセグメントデータをキャッシュ取得する
  *
  * @param collection 道路レイヤーの GeoJSON コレクション
- * @returns トンネル／地上別に道路種別昇順で整列されたキャッシュデータ
+ * @returns トンネル／地上／鉄道別に整列されたキャッシュデータ
  */
 export function getCachedRoadLayerData(
   collection: MapFeatureCollection,
@@ -97,6 +118,7 @@ export function getCachedRoadLayerData(
 
   const tunnelSegments: CachedRoadSegment[] = [];
   const surfaceSegments: CachedRoadSegment[] = [];
+  const railwaySegments: CachedRoadSegment[] = [];
 
   for (const feature of collection.features) {
     const rawClass = feature.properties.roadClass;
@@ -118,7 +140,11 @@ export function getCachedRoadLayerData(
           : "surface";
     const isTunnel =
       feature.properties.isTunnel === true || structure === "tunnel";
-    const target = isTunnel ? tunnelSegments : surfaceSegments;
+    const target = isRailwayFeature(feature)
+      ? railwaySegments
+      : isTunnel
+        ? tunnelSegments
+        : surfaceSegments;
     const { geometry } = feature;
 
     if (geometry.type === "LineString") {
@@ -155,7 +181,11 @@ export function getCachedRoadLayerData(
     (a, b) => roadClassRank(a.roadClass) - roadClassRank(b.roadClass),
   );
 
-  const data: CachedRoadLayerData = { tunnelSegments, surfaceSegments };
+  const data: CachedRoadLayerData = {
+    tunnelSegments,
+    surfaceSegments,
+    railwaySegments,
+  };
   roadLayerCache.set(collection, data);
   return data;
 }

@@ -46,14 +46,24 @@ const SVELTE_COMPONENT_SPECS = [
   {
     name: "MapCanvas",
     propsName: "MapCanvasProps",
+    exportsType:
+      "{ readonly fitToBounds: (bounds: GeoBounds, paddingPx?: number) => void }",
     description:
-      "HTML5 2D Canvas 地図コンポーネント（背景画像・XYZ タイル LRU・回転投影・GeoJSON・経路・現在地）",
+      "HTML5 2D Canvas 地図コンポーネント（背景画像・XYZ タイル LRU/Overzoom・回転投影・GeoJSON・鉄道・経路・現在地）",
     propsBody: `/** \`MapCanvas\` コンポーネントが受け取る Props */
 ${EXPORT_INTERFACE_KEYWORD} MapCanvasProps {
   /** 表示対象のレイヤー群 */
   readonly layers: readonly MapLayerSource[];
-  /** 背景描画設定（既定 \`{ kind: "none" }\`） */
+  /** 背景描画設定（既定 \`{ kind: "none" }\`、\`basemaps\` 指定時は未選択時のみ参照） */
   readonly background?: MapBackgroundConfig;
+  /** 切替可能な背景レイヤー定義一覧（省略時は \`background\` を使用） */
+  readonly basemaps?: readonly MapBasemapEntry[];
+  /** 選択中の背景レイヤー ID（\`$bindable\`） */
+  readonly activeBasemapId?: string;
+  /** 背景レイヤー切替時のコールバック */
+  readonly onBasemapChange?: (id: string) => void;
+  /** 複数背景がある場合に背景切替コントロールを表示するか（既定 \`true\`） */
+  readonly showBasemapSwitcher?: boolean;
   /** ワールド座標⇔地理座標変換（経路・現在地描画時に使用） */
   readonly coordinateTransform?: WorldCoordinateTransform;
   /** 中心地理座標（\`$bindable\`） */
@@ -66,10 +76,14 @@ ${EXPORT_INTERFACE_KEYWORD} MapCanvasProps {
   readonly orientationMode?: MapOrientationMode;
   /** 現在地追従フラグ（\`$bindable\`、既定 \`false\`） */
   readonly followPosition?: boolean;
-  /** 最小ズームレベル */
+  /** 最小ズームレベル（\`maxBounds\` 指定時は動的最小ズームと大きい方を採用） */
   readonly minZoom?: number;
   /** 最大ズームレベル */
   readonly maxZoom?: number;
+  /** パンおよび最小ズームを制限する地理境界（省略可） */
+  readonly maxBounds?: GeoBounds;
+  /** \`maxBounds\` パン制限の境界外側余白比率（既定 \`0.15\`） */
+  readonly maxBoundsPaddingRatio?: number;
   /** 選択中の地物 */
   readonly selectedFeature?: MapFeature | null;
   /** 親レイヤー非表示時でも強調表示する検索結果一覧 */
@@ -171,8 +185,10 @@ ${EXPORT_INTERFACE_KEYWORD} MapRoutePanelProps {
 ] as const;
 
 const CORE_TYPE_IMPORTS = `import type {
+  GeoBounds,
   GeoPoint,
   MapBackgroundConfig,
+  MapBasemapEntry,
   MapDataSourceOption,
   MapFeature,
   MapFeatureHit,
@@ -333,13 +349,17 @@ export async function buildToolkitMachirunExports(
 function buildComponentDts(
   spec: (typeof SVELTE_COMPONENT_SPECS)[number],
 ): string {
+  const componentType =
+    "exportsType" in spec
+      ? `Component<${spec.propsName}, ${spec.exportsType}>`
+      : `Component<${spec.propsName}>`;
   return `import type { Component } from "svelte";
 ${COMPONENT_TYPE_IMPORTS}
 
 ${spec.propsBody}
 
 /** ${spec.description} */
-declare const ${spec.name}: Component<${spec.propsName}>;
+declare const ${spec.name}: ${componentType};
 export default ${spec.name};
 `;
 }
@@ -348,10 +368,13 @@ function buildSvelteEntryDts(): string {
   const propsDecls = SVELTE_COMPONENT_SPECS.map((s) => s.propsBody).join(
     "\n\n",
   );
-  const componentDecls = SVELTE_COMPONENT_SPECS.map(
-    (s) =>
-      `/** ${s.description} */\nexport declare const ${s.name}: Component<${s.propsName}>;`,
-  ).join("\n\n");
+  const componentDecls = SVELTE_COMPONENT_SPECS.map((s) => {
+    const componentType =
+      "exportsType" in s
+        ? `Component<${s.propsName}, ${s.exportsType}>`
+        : `Component<${s.propsName}>`;
+    return `/** ${s.description} */\nexport declare const ${s.name}: ${componentType};`;
+  }).join("\n\n");
 
   return `import type { Component } from "svelte";
 ${CORE_TYPE_IMPORTS}
@@ -364,6 +387,8 @@ export type {
   GeoBounds,
   GeoPoint,
   MapBackgroundConfig,
+  MapBasemapEntry,
+  MapBasemapKind,
   MapDataSourceOption,
   MapFeature,
   MapFeatureHit,

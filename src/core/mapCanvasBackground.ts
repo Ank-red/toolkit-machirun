@@ -7,11 +7,16 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
-import { computeVisibleXyzTiles, projectGeoToScreen } from "./geo.ts";
+import {
+  computeVisibleXyzTiles,
+  expandTileUrlTemplate,
+  projectGeoToScreen,
+} from "./geo.ts";
 import { MAP_FONT_FAMILY } from "./mapCanvasLabels.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
+import type { TileCoord } from "./geo.ts";
 import type { GeoBounds, MapBackgroundConfig, MapViewport } from "./types.ts";
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
@@ -41,6 +46,18 @@ export interface CanvasThemeColors {
   readonly onSurfaceColor: string;
 }
 
+/** Overzoom 切り抜き元矩形（画像ピクセル座標） */
+export interface OverzoomTileCropRect {
+  /** 元画像上の切り抜き開始 X（px） */
+  readonly sx: number;
+  /** 元画像上の切り抜き開始 Y（px） */
+  readonly sy: number;
+  /** 元画像上の切り抜き幅（px） */
+  readonly sw: number;
+  /** 元画像上の切り抜き高さ（px） */
+  readonly sh: number;
+}
+
 /** 背景描画の入力パラメータ */
 export interface CanvasBackgroundDrawParams {
   /** 2D 描画コンテキスト */
@@ -55,9 +72,84 @@ export interface CanvasBackgroundDrawParams {
   readonly getBackgroundImage: (url: string) => CanvasImageCacheEntry | null;
   /** XYZ タイル画像取得関数 */
   readonly getTileImage: (url: string) => CanvasImageCacheEntry | null;
+  /** 新規通信を起こさずキャッシュ済みタイルのみ確認する関数（省略可） */
+  readonly peekTileImage?: (url: string) => CanvasImageCacheEntry | null;
 }
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
+
+/**
+ * 対象タイル座標を包含する指定ズームの親タイル座標を算出する
+ *
+ * @param tile 対象の子タイル座標
+ * @param parentZoom 取得したい親ズームレベル（`0 <= parentZoom <= tile.z`）
+ * @returns 親タイル座標（範囲外の場合は `null`）
+ */
+export function getParentTileCoord(
+  tile: TileCoord,
+  parentZoom: number,
+): TileCoord | null {
+  const safeParentZ = Math.floor(parentZoom);
+  if (
+    !Number.isFinite(safeParentZ) ||
+    safeParentZ < 0 ||
+    safeParentZ > tile.z
+  ) {
+    return null;
+  }
+  if (safeParentZ === tile.z) {
+    return { z: tile.z, x: tile.x, y: tile.y };
+  }
+  const scale = 2 ** (tile.z - safeParentZ);
+  return {
+    z: safeParentZ,
+    x: Math.floor(tile.x / scale),
+    y: Math.floor(tile.y / scale),
+  };
+}
+
+/**
+ * 親タイル画像から子タイル領域を切り抜くための元画像矩形（`sx, sy, sw, sh`）を算出する
+ *
+ * @param target 描画先の子タイル座標
+ * @param parent 描画元に使う親タイル座標（`parent.z <= target.z`）
+ * @param sourceWidthPx 親タイル元画像の幅（px、正の有限値）
+ * @param sourceHeightPx 親タイル元画像の高さ（px、既定 `sourceWidthPx`）
+ * @returns `drawImage` へそのまま渡せる切り抜き矩形（親子不整合・不正寸法時は `null`）
+ */
+export function computeOverzoomTileCrop(
+  target: TileCoord,
+  parent: TileCoord,
+  sourceWidthPx: number,
+  sourceHeightPx: number = sourceWidthPx,
+): OverzoomTileCropRect | null {
+  if (
+    parent.z > target.z ||
+    parent.z < 0 ||
+    !Number.isFinite(sourceWidthPx) ||
+    !Number.isFinite(sourceHeightPx) ||
+    sourceWidthPx <= 0 ||
+    sourceHeightPx <= 0
+  ) {
+    return null;
+  }
+  const scale = 2 ** (target.z - parent.z);
+  const expectedParentX = Math.floor(target.x / scale);
+  const expectedParentY = Math.floor(target.y / scale);
+  if (expectedParentX !== parent.x || expectedParentY !== parent.y) {
+    return null;
+  }
+  const offsetX = target.x - parent.x * scale;
+  const offsetY = target.y - parent.y * scale;
+  const sw = sourceWidthPx / scale;
+  const sh = sourceHeightPx / scale;
+  return {
+    sx: offsetX * sw,
+    sy: offsetY * sh,
+    sw,
+    sh,
+  };
+}
 
 /**
  * ビューポートから正規化済みの回転角（度）を取り出す
@@ -104,10 +196,25 @@ export function drawMapBackground(params: CanvasBackgroundDrawParams): void {
   }
 
   // タイル選出は回転後 4 隅逆投影で行い、画像配置のみ未回転矩形＋単一回転で二重回転を防ぐ
+  const safeMinZoom = Math.max(0, Math.min(22, Math.floor(background.minZoom)));
+  const safeMaxZoom = Math.max(
+    safeMinZoom,
+    Math.min(22, Math.floor(background.maxZoom)),
+  );
+  const nativeMaxZoom =
+    background.maxNativeZoom !== undefined &&
+    Number.isFinite(background.maxNativeZoom)
+      ? Math.max(
+          safeMinZoom,
+          Math.min(safeMaxZoom, Math.floor(background.maxNativeZoom)),
+        )
+      : safeMaxZoom;
+  const tileSize = background.tileSize ?? 256;
+
   const tiles = computeVisibleXyzTiles(viewport, {
     tileUrlTemplate: background.tileUrlTemplate,
-    minZoom: background.minZoom,
-    maxZoom: background.maxZoom,
+    minZoom: safeMinZoom,
+    maxZoom: safeMaxZoom,
     ...(background.bounds ? { bounds: background.bounds } : {}),
     ...(background.tileSize ? { tileSize: background.tileSize } : {}),
     maxTiles: 64,
@@ -116,27 +223,72 @@ export function drawMapBackground(params: CanvasBackgroundDrawParams): void {
   const alpha = Math.max(0, Math.min(1, background.opacity ?? 1));
   withCanvasRotation(ctx, viewport, (unrotatedVp) => {
     for (const tile of tiles) {
-      const entry = params.getTileImage(tile.url);
       const rect = boundsToScreenRect(tile.bounds, unrotatedVp);
+      if (rect.w <= 0 || rect.h <= 0) continue;
+
+      const requestedCoord: TileCoord =
+        tile.z > nativeMaxZoom
+          ? (getParentTileCoord(tile, nativeMaxZoom) ?? tile)
+          : tile;
+      const requestedUrl =
+        requestedCoord.z === tile.z
+          ? tile.url
+          : expandTileUrlTemplate(
+              background.tileUrlTemplate,
+              requestedCoord.z,
+              requestedCoord.x,
+              requestedCoord.y,
+            );
+      const entry = params.getTileImage(requestedUrl);
+
       if (entry?.status === "loaded") {
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.drawImage(entry.image, rect.x, rect.y, rect.w, rect.h);
-        ctx.restore();
-      } else {
-        drawPlaceholderRect(
+        drawTileWithCrop(
           ctx,
-          rect.x,
-          rect.y,
-          rect.w,
-          rect.h,
-          theme.outlineColor,
-          theme.onSurfaceColor,
-          entry?.status === "error"
-            ? `${tile.z}/${tile.x}/${tile.y} (エラー)`
-            : `${tile.z}/${tile.x}/${tile.y}`,
+          entry.image,
+          tile,
+          requestedCoord,
+          tileSize,
+          rect,
+          alpha,
         );
+        continue;
       }
+
+      // 対象（または maxNativeZoom 親）が未読込・エラー時はキャッシュ済みの祖先タイルを拡大描画する
+      const fallback = params.peekTileImage
+        ? findLoadedAncestorTile(
+            tile,
+            requestedCoord.z - 1,
+            safeMinZoom,
+            background.tileUrlTemplate,
+            params.peekTileImage,
+          )
+        : null;
+      if (fallback) {
+        drawTileWithCrop(
+          ctx,
+          fallback.entry.image,
+          tile,
+          fallback.coord,
+          tileSize,
+          rect,
+          alpha,
+        );
+        continue;
+      }
+
+      drawPlaceholderRect(
+        ctx,
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        theme.outlineColor,
+        theme.onSurfaceColor,
+        entry?.status === "error"
+          ? `${requestedCoord.z}/${requestedCoord.x}/${requestedCoord.y} (エラー)`
+          : `${requestedCoord.z}/${requestedCoord.x}/${requestedCoord.y}`,
+      );
     }
   });
 }
@@ -308,4 +460,73 @@ function boundsToScreenRect(
   const nw = projectGeoToScreen({ lon: bounds.minLon, lat: bounds.maxLat }, vp);
   const se = projectGeoToScreen({ lon: bounds.maxLon, lat: bounds.minLat }, vp);
   return { x: nw.x, y: nw.y, w: se.x - nw.x, h: se.y - nw.y };
+}
+
+function drawTileWithCrop(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  targetCoord: TileCoord,
+  sourceCoord: TileCoord,
+  fallbackTileSize: number,
+  rect: { x: number; y: number; w: number; h: number },
+  alpha: number,
+): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (sourceCoord.z < targetCoord.z) {
+    const imgW =
+      image.naturalWidth > 0
+        ? image.naturalWidth
+        : image.width > 0
+          ? image.width
+          : fallbackTileSize;
+    const imgH =
+      image.naturalHeight > 0
+        ? image.naturalHeight
+        : image.height > 0
+          ? image.height
+          : fallbackTileSize;
+    const crop = computeOverzoomTileCrop(targetCoord, sourceCoord, imgW, imgH);
+    if (crop) {
+      ctx.drawImage(
+        image,
+        crop.sx,
+        crop.sy,
+        crop.sw,
+        crop.sh,
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+      );
+      ctx.restore();
+      return;
+    }
+  }
+  ctx.drawImage(image, rect.x, rect.y, rect.w, rect.h);
+  ctx.restore();
+}
+
+function findLoadedAncestorTile(
+  target: TileCoord,
+  startZoom: number,
+  minZoom: number,
+  tileUrlTemplate: string,
+  peekTileImage: (url: string) => CanvasImageCacheEntry | null,
+): { coord: TileCoord; entry: CanvasImageCacheEntry } | null {
+  for (let z = startZoom; z >= minZoom; z -= 1) {
+    const coord = getParentTileCoord(target, z);
+    if (!coord) continue;
+    const url = expandTileUrlTemplate(
+      tileUrlTemplate,
+      coord.z,
+      coord.x,
+      coord.y,
+    );
+    const entry = peekTileImage(url);
+    if (entry?.status === "loaded") {
+      return { coord, entry };
+    }
+  }
+  return null;
 }
