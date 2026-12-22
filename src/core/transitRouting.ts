@@ -48,6 +48,9 @@ export const TRANSIT_LINE_SPEED_MPS = 8.5;
 /** 道路ノード⇔停留所、および停留所間の徒歩乗換最大水平距離（m） */
 const TRANSIT_WALK_LINK_MAX_M = 90;
 
+/** 道路ノード⇔停留所、および停留所間の徒歩リンク最大標高差（m） */
+const TRANSIT_WALK_LINK_MAX_ELEV_DIFF_M = 8;
+
 /** 初回乗車ペナルティ（秒） */
 const TRANSIT_BOARD_PENALTY_SEC = 75;
 
@@ -181,7 +184,14 @@ export function findTransitRoute(
   }
 
   if (transitEdgeCount === 0) return null;
-  appendWalkLinksAndTransfers(graph.nodes, stopNodes, allNodes, addEdge);
+  const tunnelOnlyNodeIds = collectTunnelOnlyNodeIds(graph.edges);
+  appendWalkLinksAndTransfers(
+    graph.nodes,
+    tunnelOnlyNodeIds,
+    stopNodes,
+    allNodes,
+    addEdge,
+  );
 
   return runTransitAStar(startNodeId, goalNodeId, allNodes, adjacency);
 }
@@ -222,17 +232,44 @@ function appendRoadWalkEdges(
   }
 }
 
+function collectTunnelOnlyNodeIds(edges: readonly RoadEdge[]): Set<string> {
+  const totalCount = new Map<string, number>();
+  const tunnelCount = new Map<string, number>();
+  for (const edge of edges) {
+    const isTunnel = edge.isTunnel === true || edge.structure === "tunnel";
+    for (const nodeId of [edge.from, edge.to]) {
+      totalCount.set(nodeId, (totalCount.get(nodeId) ?? 0) + 1);
+      if (isTunnel) {
+        tunnelCount.set(nodeId, (tunnelCount.get(nodeId) ?? 0) + 1);
+      }
+    }
+  }
+  const result = new Set<string>();
+  for (const [nodeId, total] of totalCount) {
+    if (total > 0 && (tunnelCount.get(nodeId) ?? 0) === total) {
+      result.add(nodeId);
+    }
+  }
+  return result;
+}
+
 function appendWalkLinksAndTransfers(
   roadNodes: readonly RoadNode[],
+  tunnelOnlyNodeIds: ReadonlySet<string>,
   stopNodes: readonly { nodeId: string; stop: TransitStop; routeKey: string }[],
   allNodes: Map<string, WorldPoint>,
   addEdge: (edge: TransitEdge) => void,
 ): void {
   let walkLinkCount = 0;
   for (const roadNode of roadNodes) {
+    // 地下トンネル内部ノードから地上停留所への天井貫通徒歩リンクを除外
+    if (tunnelOnlyNodeIds.has(roadNode.id)) continue;
     const rPt = nodeToPoint(roadNode);
     for (const sNode of stopNodes) {
       const sPt = allNodes.get(sNode.nodeId)!;
+      if (Math.abs(rPt.y - sPt.y) > TRANSIT_WALK_LINK_MAX_ELEV_DIFF_M) {
+        continue;
+      }
       if (Math.hypot(rPt.x - sPt.x, rPt.z - sPt.z) > TRANSIT_WALK_LINK_MAX_M) {
         continue;
       }
@@ -269,6 +306,9 @@ function appendWalkLinksAndTransfers(
       if (a.routeKey === b.routeKey) continue;
       const ptA = allNodes.get(a.nodeId)!;
       const ptB = allNodes.get(b.nodeId)!;
+      if (Math.abs(ptA.y - ptB.y) > TRANSIT_WALK_LINK_MAX_ELEV_DIFF_M) {
+        continue;
+      }
       if (Math.hypot(ptA.x - ptB.x, ptA.z - ptB.z) > TRANSIT_WALK_LINK_MAX_M) {
         continue;
       }
