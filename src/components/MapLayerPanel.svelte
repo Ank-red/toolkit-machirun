@@ -158,7 +158,7 @@
   }
 </script>
 
-<article class="border no-elevate">
+<article class="border no-elevate ank-layer-panel">
   <h6 class="small">
     {showAdvancedControls ? "レイヤーと背景" : "表示レイヤー"}
   </h6>
@@ -206,12 +206,10 @@
             style={`color: ${item.layer.entry.color ?? item.spec.defaultColor};`}
             >{item.spec.icon}</i
           >
-          <span class="max ank-layer-name">
-            {item.layer.entry.name}
-            <span class="small-text"
-              >({item.layer.collection.features.length})</span
-            >
-          </span>
+          <span class="max ank-layer-name">{item.layer.entry.name}</span>
+          <span class="small-text ank-layer-count"
+            >({item.layer.collection.features.length})</span
+          >
         </label>
       {/each}
     {/if}
@@ -220,9 +218,9 @@
   {#if showAdvancedControls}
     <div class="space"></div>
 
-    <fieldset>
+    <fieldset class="ank-bg-fieldset">
       <legend>背景レイヤー</legend>
-      <nav class="group connected">
+      <nav class="group connected ank-bg-group">
         <button
           type="button"
           class={background.kind === "none" ? "fill" : "border"}
@@ -258,7 +256,7 @@
           <label for={`${uid}-img-url`}>画像 URL</label>
         </div>
         <div class="grid">
-          <div class="s6">
+          <div class="s12 m6">
             <div class="field label border small">
               <input
                 id={`${uid}-min-lon`}
@@ -269,7 +267,7 @@
               <label for={`${uid}-min-lon`}>西端経度 (minLon)</label>
             </div>
           </div>
-          <div class="s6">
+          <div class="s12 m6">
             <div class="field label border small">
               <input
                 id={`${uid}-max-lon`}
@@ -280,7 +278,7 @@
               <label for={`${uid}-max-lon`}>東端経度 (maxLon)</label>
             </div>
           </div>
-          <div class="s6">
+          <div class="s12 m6">
             <div class="field label border small">
               <input
                 id={`${uid}-min-lat`}
@@ -291,7 +289,7 @@
               <label for={`${uid}-min-lat`}>南端緯度 (minLat)</label>
             </div>
           </div>
-          <div class="s6">
+          <div class="s12 m6">
             <div class="field label border small">
               <input
                 id={`${uid}-max-lat`}
@@ -354,9 +352,56 @@
 </article>
 
 <style>
-  .ank-layer-name {
-    min-width: 0;
+  .ank-layer-panel {
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-layer-panel :global(.list),
+  .ank-layer-panel :global(.field),
+  .ank-layer-panel select,
+  .ank-layer-panel :global(label.row) {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-layer-panel :global(.field > label) {
+    max-inline-size: calc(100% - 1.5rem);
     overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ank-layer-name {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ank-layer-count {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .ank-bg-fieldset {
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-bg-group {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-bg-group > button {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    overflow: hidden;
+    padding-inline: 0.4rem;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
