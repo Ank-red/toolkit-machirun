@@ -905,4 +905,129 @@ describe("cloud: 道路グラフ検証における structure / isTunnel 保持",
     expect(byId.get("e-invalid")?.structure).toBeUndefined();
     expect(byId.get("e-invalid")?.isTunnel).toBeUndefined();
   });
+
+  test("sanitizeRoadEdge 双方向正規化・タイル相対解決・maxZoom クランプ・コレクション単位平面判定", async () => {
+    const manifestUrl = "https://maps.example.test/v3/manifest.json";
+    const normalized = normalizeMapManifest(
+      {
+        schemaVersion: 2,
+        generatedAt: "2026-01-01T00:00:00Z",
+        layers: [],
+        tiles: [
+          {
+            id: "rel-tile",
+            name: "相対タイル",
+            tileUrlTemplate: "./tiles/{z}/{x}/{-y}.png",
+            minZoom: 14,
+            maxZoom: 10,
+          },
+        ],
+      },
+      { manifestUrl },
+    );
+    expect(normalized.tiles?.[0]?.tileUrlTemplate).toBe(
+      "https://maps.example.test/v3/tiles/{z}/{x}/{-y}.png",
+    );
+    expect(normalized.tiles?.[0]?.minZoom).toBe(14);
+    expect(normalized.tiles?.[0]?.maxZoom).toBe(14);
+
+    // structure: "tunnel" のみ -> isTunnel: true、isTunnel: true のみ -> structure: "tunnel"
+    const graphUrl = "https://maps.example.test/v3/graph.json";
+    const mockFetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith(manifestUrl)) {
+        return new Response(
+          JSON.stringify({
+            schemaVersion: 2,
+            generatedAt: "2026-01-01T00:00:00Z",
+            roadGraphUrl: graphUrl,
+            layers: [],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.startsWith(graphUrl)) {
+        return new Response(
+          JSON.stringify({
+            schemaVersion: 1,
+            nodes: [
+              { id: "n0", x: 0, y: 0, z: 0, layerId: "road" },
+              { id: "n1", x: 10, y: 0, z: 0, layerId: "road" },
+              { id: "n2", x: 20, y: 0, z: 0, layerId: "road" },
+            ],
+            edges: [
+              {
+                id: "only-struct",
+                from: "n0",
+                to: "n1",
+                lengthM: 10,
+                layerId: "road",
+                structure: "tunnel",
+              },
+              {
+                id: "only-flag",
+                from: "n1",
+                to: "n2",
+                lengthM: 10,
+                layerId: "road",
+                isTunnel: true,
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+
+    const bundle = await fetchCloudMapBundle({
+      manifestUrl,
+      fetchFn: mockFetch,
+    });
+    const byId = new Map(bundle.roadGraph.edges.map((e) => [e.id, e]));
+    expect(byId.get("only-struct")?.isTunnel).toBe(true);
+    expect(byId.get("only-flag")?.structure).toBe("tunnel");
+
+    // コレクション内に |x| > 180 の点があれば、同コレクションの [50, 50] も平面座標として最寄りノードへ一致
+    const planarLayers: MapLayerSource[] = [
+      {
+        entry: {
+          id: "stops",
+          name: "停留所",
+          category: "bus-stop",
+          url: "/stops.geojson",
+        },
+        visible: true,
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [50, 50] },
+              properties: { name: "平面原点近く" },
+            },
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [300, 0] },
+              properties: { name: "範囲外判定アンカー" },
+            },
+          ],
+        },
+      },
+    ];
+    const planarGraph: RoadGraph = {
+      schemaVersion: 1,
+      nodes: [{ id: "p0", x: 50, y: 0, z: 50, layerId: "road" }],
+      edges: [],
+    };
+    const endpoints = extractNamedRouteEndpoints(
+      planarLayers,
+      planarGraph,
+      SAMPLE_TRANSFORM,
+      20,
+    );
+    expect(endpoints).toEqual([
+      { id: "p0", label: "平面原点近く", category: "bus-stop" },
+    ]);
+  });
 });

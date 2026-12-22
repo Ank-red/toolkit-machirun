@@ -14,10 +14,11 @@ export function buildRoadGraphFromGeoJson(inputs, options = {}) {
   const defaultOneWay = options.defaultOneWay ?? false;
   const polylines = extractPolylines(inputs, options, defaultOneWay);
   const nodes = [];
-  const getOrCreateNode = (p, layerId) => {
+  const getOrCreateNode = (p, layerId, allowedNodeIds) => {
     let best = null;
     let bestDist = snapToleranceM;
     for (const node of nodes) {
+      if (allowedNodeIds && !allowedNodeIds.has(node.id)) continue;
       if (Math.abs(node.y - p.y) > gradeSeparationM) continue;
       const d = Math.hypot(node.x - p.x, node.z - p.z);
       if (d <= bestDist) {
@@ -34,6 +35,7 @@ export function buildRoadGraphFromGeoJson(inputs, options = {}) {
       layerId,
     };
     nodes.push(created);
+    allowedNodeIds?.add(created.id);
     return created;
   };
   const polylineSplits = new Map();
@@ -72,7 +74,24 @@ export function buildRoadGraphFromGeoJson(inputs, options = {}) {
     gradeSeparationM,
     addSplit,
   );
-  collectCrossingSplits(polylines, gradeSeparationM, getOrCreateNode, addSplit);
+  collectCrossingSplits(
+    polylines,
+    tunnelNodeIds,
+    nonTunnelNodeIds,
+    gradeSeparationM,
+    getOrCreateNode,
+    addSplit,
+  );
+  collectIntermediateVertexSnaps(
+    polylines,
+    endpointNodeIds,
+    tunnelNodeIds,
+    nonTunnelNodeIds,
+    snapToleranceM,
+    gradeSeparationM,
+    getOrCreateNode,
+    addSplit,
+  );
   const nodeMap = new Map();
   for (const n of nodes) nodeMap.set(n.id, n);
   const edges = buildEdgesFromPolylines(
@@ -151,15 +170,18 @@ function collectTJunctionSplits(
       for (const node of nodes) {
         if (!allowedNodeIds.has(node.id)) continue;
         const proj = projectPointToSegment2D(node, a, b);
-        if (proj.t <= ROUTING_EPSILON || proj.t >= 1 - ROUTING_EPSILON) {
-          continue;
-        }
+        const normalized = normalizePolylineSplit(
+          s,
+          proj.t,
+          poly.points.length,
+        );
+        if (!normalized) continue;
         const interpY = a.y + (b.y - a.y) * proj.t;
         if (
           Math.abs(node.y - interpY) <= gradeSeparationM &&
           proj.distanceM <= snapToleranceM
         ) {
-          addSplit(pIdx, s, proj.t, node.id);
+          addSplit(pIdx, normalized.segIndex, normalized.t, node.id);
         }
       }
     }
@@ -167,12 +189,15 @@ function collectTJunctionSplits(
 }
 function collectCrossingSplits(
   polylines,
+  tunnelNodeIds,
+  nonTunnelNodeIds,
   gradeSeparationM,
-  getOrCreateNode,
+  getOrCreateScopedNode,
   addSplit,
 ) {
   for (let i = 0; i < polylines.length; i += 1) {
     const polyA = polylines[i];
+    const allowedNodeIds = polyA.isTunnel ? tunnelNodeIds : nonTunnelNodeIds;
     for (let j = i + 1; j < polylines.length; j += 1) {
       const polyB = polylines[j];
       if (polyA.isTunnel !== polyB.isTunnel) continue;
@@ -189,20 +214,80 @@ function collectCrossingSplits(
           if (Math.abs(yA - yB) > gradeSeparationM) {
             continue;
           }
-          const node = getOrCreateNode(
+          const normA = normalizePolylineSplit(sa, hit.ta, polyA.points.length);
+          const normB = normalizePolylineSplit(sb, hit.tb, polyB.points.length);
+          if (!normA && !normB) continue;
+          const node = getOrCreateScopedNode(
             { x: hit.x, y: (yA + yB) * 0.5, z: hit.z },
             polyA.layerId,
+            allowedNodeIds,
           );
-          if (hit.ta > ROUTING_EPSILON && hit.ta < 1 - ROUTING_EPSILON) {
-            addSplit(i, sa, hit.ta, node.id);
+          if (normA) {
+            addSplit(i, normA.segIndex, normA.t, node.id);
           }
-          if (hit.tb > ROUTING_EPSILON && hit.tb < 1 - ROUTING_EPSILON) {
-            addSplit(j, sb, hit.tb, node.id);
+          if (normB) {
+            addSplit(j, normB.segIndex, normB.t, node.id);
           }
         }
       }
     }
   }
+}
+function collectIntermediateVertexSnaps(
+  polylines,
+  endpointNodeIds,
+  tunnelNodeIds,
+  nonTunnelNodeIds,
+  snapToleranceM,
+  gradeSeparationM,
+  getOrCreateScopedNode,
+  addSplit,
+) {
+  for (let i = 0; i < polylines.length; i += 1) {
+    const polyA = polylines[i];
+    if (polyA.points.length < 3) continue;
+    const allowedNodeIds = polyA.isTunnel ? tunnelNodeIds : nonTunnelNodeIds;
+    for (let j = 0; j < polylines.length; j += 1) {
+      if (i === j) continue;
+      const polyB = polylines[j];
+      if (polyA.isTunnel !== polyB.isTunnel) continue;
+      for (let va = 1; va < polyA.points.length - 1; va += 1) {
+        const pt = polyA.points[va];
+        for (let sb = 0; sb < polyB.points.length - 1; sb += 1) {
+          const b1 = polyB.points[sb];
+          const b2 = polyB.points[sb + 1];
+          const proj = projectPointToSegment2D(pt, b1, b2);
+          if (proj.distanceM > snapToleranceM) continue;
+          const interpY = b1.y + (b2.y - b1.y) * proj.t;
+          if (Math.abs(pt.y - interpY) > gradeSeparationM) continue;
+          const normB = normalizePolylineSplit(sb, proj.t, polyB.points.length);
+          if (!normB) {
+            const endNodeId =
+              sb === 0 && proj.t <= ROUTING_EPSILON
+                ? endpointNodeIds[j].start
+                : endpointNodeIds[j].end;
+            addSplit(i, va - 1, 1, endNodeId);
+            continue;
+          }
+          const node = getOrCreateScopedNode(pt, polyA.layerId, allowedNodeIds);
+          addSplit(i, va - 1, 1, node.id);
+          addSplit(j, normB.segIndex, normB.t, node.id);
+        }
+      }
+    }
+  }
+}
+function normalizePolylineSplit(segIndex, t, pointCount) {
+  const lastSegIndex = pointCount - 2;
+  if (segIndex === 0 && t <= ROUTING_EPSILON) return null;
+  if (segIndex === lastSegIndex && t >= 1 - ROUTING_EPSILON) return null;
+  if (segIndex > 0 && t <= ROUTING_EPSILON) {
+    return { segIndex: segIndex - 1, t: 1 };
+  }
+  if (segIndex < lastSegIndex && t >= 1 - ROUTING_EPSILON) {
+    return { segIndex, t: 1 };
+  }
+  return { segIndex, t };
 }
 function buildEdgesFromPolylines(
   polylines,
@@ -222,7 +307,6 @@ function buildEdgesFromPolylines(
     let currentPoints = [nodeToPoint(startNode)];
     let splitCursor = 0;
     for (let s = 0; s < poly.points.length - 1; s += 1) {
-      const a = poly.points[s];
       const b = poly.points[s + 1];
       while (
         splitCursor < splits.length &&
@@ -233,7 +317,12 @@ function buildEdgesFromPolylines(
         if (split.nodeId === currentFromId) continue;
         const targetNode = nodeMap.get(split.nodeId);
         const targetPt = nodeToPoint(targetNode);
-        currentPoints.push(targetPt);
+        if (
+          distance3D(currentPoints[currentPoints.length - 1], targetPt) >
+          ROUTING_EPSILON
+        ) {
+          currentPoints.push(targetPt);
+        }
         pushEdgeIfValid(
           edges,
           currentFromId,
@@ -245,18 +334,18 @@ function buildEdgesFromPolylines(
         currentPoints = [targetPt];
       }
       if (s < poly.points.length - 2) {
-        currentPoints.push(b);
+        if (
+          distance3D(currentPoints[currentPoints.length - 1], b) >
+          ROUTING_EPSILON
+        ) {
+          currentPoints.push(b);
+        }
       } else {
         const endNode = nodeMap.get(endpoints.end);
         const endPt = nodeToPoint(endNode);
         if (
           distance3D(currentPoints[currentPoints.length - 1], endPt) >
           ROUTING_EPSILON
-        ) {
-          currentPoints.push(endPt);
-        } else if (
-          currentPoints.length === 1 &&
-          distance3D(a, b) > ROUTING_EPSILON
         ) {
           currentPoints.push(endPt);
         }
@@ -453,6 +542,20 @@ function intersectSegments2D(a1, a2, b1, b2) {
   const rz = b1.z - a1.z;
   const ta = (rx * dbz - rz * dbx) / denom;
   const tb = (rx * daz - rz * dax) / denom;
-  if (ta < 0 || ta > 1 || tb < 0 || tb > 1) return null;
-  return { x: a1.x + ta * dax, z: a1.z + ta * daz, ta, tb };
+  if (
+    ta < -ROUTING_EPSILON ||
+    ta > 1 + ROUTING_EPSILON ||
+    tb < -ROUTING_EPSILON ||
+    tb > 1 + ROUTING_EPSILON
+  ) {
+    return null;
+  }
+  const clampedTa = Math.min(1, Math.max(0, ta));
+  const clampedTb = Math.min(1, Math.max(0, tb));
+  return {
+    x: a1.x + clampedTa * dax,
+    z: a1.z + clampedTa * daz,
+    ta: clampedTa,
+    tb: clampedTb,
+  };
 }

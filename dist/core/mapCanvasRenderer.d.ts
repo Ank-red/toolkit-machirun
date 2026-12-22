@@ -34,6 +34,8 @@ export interface MapCanvasRenderParams {
   readonly layers: readonly MapLayerSource[];
   /** 選択中地物 */
   readonly selectedFeature: MapFeature | null;
+  /** 選択中地物の所属レイヤー ID（異レイヤー連番 ID 衝突回避用、省略可） */
+  readonly selectedLayerId?: string | null;
   /** 親レイヤー非表示時でも強調表示する検索結果一覧 */
   readonly highlightedFeatures?: readonly MapSearchResult[];
   /** 探索済み経路計画 */
@@ -53,3 +55,10 @@ export interface MapCanvasRenderParams {
 export declare function renderMapCanvasFrame(
   params: MapCanvasRenderParams,
 ): void;
+/**
+ * CSS 色文字列（3/4/6/8 桁 hex・カンマ/スペース区切り `rgb()`/`rgba()`）が暗色か判定する
+ *
+ * @param color CSS 色文字列
+ * @returns 相対輝度が 128 未満（または解析不能時の既定）なら `true`
+ */
+export declare function isDarkColor(color: string): boolean;

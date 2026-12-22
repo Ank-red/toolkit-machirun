@@ -1,5 +1,6 @@
 <script>
   import { resolveCategorySpec } from "../core/layers.js";
+  import { isDarkColor } from "../core/mapCanvasRenderer.js";
   let {
     nodes = [],
     startId = $bindable(""),
@@ -47,6 +48,11 @@
     const minutes = Math.max(1, Math.round(sec / 60));
     return `約 ${minutes} 分`;
   }
+  function resolveBadgeStyle(bgColor) {
+    if (!bgColor) return;
+    const textColor = isDarkColor(bgColor) ? "#ffffff" : "#111827";
+    return `background-color: ${bgColor}; color: ${textColor};`;
+  }
   function selectTravelMode(mode) {
     if (travelMode === mode) return;
     travelMode = mode;
@@ -82,15 +88,15 @@
   );
 </script>
 
-<article class="border no-elevate">
+<article class="border no-elevate ank-route-panel">
   <h6 class="small">経路探索</h6>
 
-  <nav class="row wrap" aria-label="移動手段">
+  <nav class="row no-wrap ank-travel-modes" aria-label="移動手段">
     {#each TRAVEL_MODE_SPECS as spec (spec.mode)}
       <button
         type="button"
         class={[
-          "chip small",
+          "chip small ank-mode-btn",
           travelMode === spec.mode ? "fill primary" : "border",
         ]}
         aria-pressed={travelMode === spec.mode}
@@ -181,39 +187,39 @@
 
   {#if routePlan}
     <div class="space"></div>
-    <div class="row wrap">
-      <span class="chip small primary-container">
+    <div class="row wrap ank-chip-row">
+      <span class="chip small primary-container ank-summary-chip">
         <i>straighten</i>
         <span>{formatDistance(routePlan.totalDistanceM)}</span>
       </span>
       {#if routePlan.estimatedDurationSec !== undefined}
-        <span class="chip small border">
+        <span class="chip small border ank-summary-chip">
           <i>schedule</i>
           <span>{formatDuration(routePlan.estimatedDurationSec)}</span>
         </span>
       {/if}
       {#if progress?.isOffRoute}
-        <span class="chip small error-container">
+        <span class="chip small error-container ank-summary-chip">
           <i>warning</i>
           <span>ルート逸脱 ({formatDistance(progress.deviationM)})</span>
         </span>
       {:else if progress?.isArrived}
-        <span class="chip small primary-container">
+        <span class="chip small primary-container ank-summary-chip">
           <i>check_circle</i>
           <span>目的地付近</span>
         </span>
       {:else if progress}
-        <span class="chip small border">
+        <span class="chip small border ank-summary-chip">
           <span>残り {formatDistance(progress.remainingDistanceM)}</span>
         </span>
       {/if}
     </div>
 
     {#if routePlan.legs && routePlan.legs.length > 1}
-      <div class="row wrap">
+      <div class="row wrap ank-chip-row">
         {#each routePlan.legs as leg, idx (idx)}
           <span
-            class="chip small border"
+            class="chip small border ank-summary-chip"
             style={leg.mode === "transit" && leg.color
               ? `border-color: ${leg.color};`
               : undefined}
@@ -235,18 +241,18 @@
       </div>
     {/if}
 
-    <div class="list border">
+    <div class="list border ank-step-list">
       {#each routePlan.steps as step (step.index)}
         <button
           type="button"
           class={[
-            "transparent row padding ank-step-btn",
+            "transparent row ank-step-btn",
             progress?.nextStepIndex === step.index && "primary-container",
           ]}
           onclick={() => onSelectStep?.(step)}
         >
           <i
-            class="small"
+            class="small ank-step-icon"
             style={step.transitColor
               ? `color: ${step.transitColor};`
               : undefined}
@@ -257,9 +263,7 @@
             {#if step.transitLineName}
               <span
                 class="ank-line-badge"
-                style={step.transitColor
-                  ? `background-color: ${step.transitColor};`
-                  : undefined}
+                style={resolveBadgeStyle(step.transitColor)}
               >
                 {step.transitLineName}
               </span>
@@ -267,11 +271,13 @@
             {step.instruction}
           </span>
           {#if progress?.nextStepIndex === step.index && progress.distanceToNextStepM > 0}
-            <span class="small-text">
+            <span class="small-text ank-step-dist">
               あと {formatDistance(progress.distanceToNextStepM)}
             </span>
           {:else if step.distanceM > 0}
-            <span class="small-text">{formatDistance(step.distanceM)}</span>
+            <span class="small-text ank-step-dist"
+              >{formatDistance(step.distanceM)}</span
+            >
           {/if}
         </button>
       {/each}
@@ -280,28 +286,116 @@
 </article>
 
 <style>
-  .ank-step-btn {
-    border-radius: 0;
-    inline-size: 100%;
-    margin: 0;
+  .ank-route-panel {
+    box-sizing: border-box;
+    max-inline-size: 100%;
     min-inline-size: 0;
   }
 
-  .ank-step-text {
-    min-width: 0;
+  .ank-route-panel :global(.field),
+  .ank-route-panel select,
+  .ank-step-list {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-travel-modes {
+    gap: 0.25rem;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-mode-btn {
+    flex: 1 1 0;
+    gap: 0.25rem;
+    justify-content: center;
+    margin: 0;
+    min-inline-size: 0;
+    padding-inline: 0.4rem;
+    white-space: nowrap;
+  }
+
+  .ank-mode-btn > i {
+    flex-shrink: 0;
+    font-size: 1rem;
+  }
+
+  .ank-mode-btn > span {
+    min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ank-chip-row {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-summary-chip {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .ank-summary-chip > i {
+    flex-shrink: 0;
+  }
+
+  .ank-summary-chip > span {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ank-step-btn {
+    align-items: flex-start;
+    block-size: auto;
+    border-radius: 0;
+    gap: 0.5rem;
+    inline-size: 100%;
+    margin: 0;
+    min-block-size: 2.5rem;
+    min-inline-size: 0;
+    padding-block: 0.55rem;
+    padding-inline: 0.75rem;
+    text-align: start;
+    white-space: normal;
+  }
+
+  .ank-step-icon {
+    flex-shrink: 0;
+    margin-block-start: 0.1rem;
+    white-space: nowrap;
+  }
+
+  .ank-step-text {
+    flex: 1 1 auto;
+    line-height: 1.4;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .ank-step-dist {
+    flex-shrink: 0;
+    margin-block-start: 0.1rem;
     white-space: nowrap;
   }
 
   .ank-line-badge {
     background-color: var(--primary);
     border-radius: 0.25rem;
-    color: #ffffff;
+    color: var(--on-primary, #ffffff);
     display: inline-block;
     font-size: 0.72rem;
     font-weight: 600;
     margin-inline-end: 0.35rem;
+    max-inline-size: min(100%, 10rem);
+    overflow: hidden;
     padding: 0.05rem 0.35rem;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+    white-space: nowrap;
   }
 </style>

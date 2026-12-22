@@ -101,10 +101,13 @@ export interface PendingTelemetryBatch {
   readonly payload: TelemetryBatchPayload;
   /** 送信成功時に `commitBatch()` で消費する実サンプル件数（境界アンカー複製分を除く） */
   readonly consumedCount: number;
+  /** バッチ末尾サンプルの単調増加シーケンス番号（非同期 `shift()` 競合防御用） */
+  readonly lastSeq?: number;
 }
 
 /** 内部バッファに保持する生タイムスタンプ付き位置サンプル */
 interface BufferedTelemetrySample {
+  readonly seq: number;
   readonly timestampMs: number;
   readonly x: number;
   readonly y: number;
@@ -324,6 +327,7 @@ export class TelemetryCollector {
   readonly #onFlush: TelemetryCollectorOptions["onFlush"];
 
   #sessionId: string | null = null;
+  #nextSeq = 1;
   #lastRecorded: BufferedTelemetrySample | null = null;
   #lastCommittedSample: BufferedTelemetrySample | null = null;
   #buffer: BufferedTelemetrySample[] = [];
@@ -425,6 +429,7 @@ export class TelemetryCollector {
         : sample.timestampMs;
 
     const entry: BufferedTelemetrySample = {
+      seq: this.#nextSeq++,
       timestampMs,
       x: sample.x,
       y: sample.y,
@@ -513,6 +518,7 @@ export class TelemetryCollector {
           samples,
         },
         consumedCount: endIdx - startIdx,
+        lastSeq: this.#buffer[endIdx - 1]!.seq,
       });
       startIdx = endIdx;
     }
@@ -523,24 +529,28 @@ export class TelemetryCollector {
   /**
    * 送信成功したバッチの実サンプル件数をバッファ先頭から確定削除し、境界アンカー元を更新する
    *
+   * `upToSeq` 指定時は `seq <= upToSeq` のサンプルのみ削除し、非同期送信中の
+   * `shift()` 競合による未送信サンプルの誤削除を防ぐ。
+   *
    * @param consumedCount `peekPendingBatches()` が返した `consumedCount`（アンカー複製分を除く）
+   * @param upToSeq 削除上限シーケンス番号（省略時は件数基準削除）
    */
-  commitBatch(consumedCount: number): void {
-    if (!Number.isFinite(consumedCount) || consumedCount <= 0) {
-      return;
+  commitBatch(consumedCount: number, upToSeq?: number): void {
+    let removeCount = 0;
+    if (upToSeq !== undefined && Number.isFinite(upToSeq)) {
+      while (
+        removeCount < this.#buffer.length &&
+        this.#buffer[removeCount]!.seq <= upToSeq
+      ) {
+        removeCount += 1;
+      }
+    } else if (Number.isFinite(consumedCount) && consumedCount > 0) {
+      removeCount = Math.min(this.#buffer.length, Math.floor(consumedCount));
     }
-    const removeCount = Math.min(
-      this.#buffer.length,
-      Math.floor(consumedCount),
-    );
-    if (removeCount <= 0) {
-      return;
-    }
+    if (removeCount <= 0) return;
     const removed = this.#buffer.splice(0, removeCount);
     const tail = removed[removed.length - 1];
-    if (tail) {
-      this.#lastCommittedSample = tail;
-    }
+    if (tail) this.#lastCommittedSample = tail;
   }
 
   /**
@@ -593,9 +603,14 @@ export class TelemetryCollector {
       return null;
     }
 
+    const activeSessionId = this.#sessionId;
     let lastEnvelope: EncryptedTelemetryEnvelope | null = null;
     for (const batch of batches) {
-      if (!this.#optedIn || !this.#recipientKey) {
+      if (
+        !this.#optedIn ||
+        !this.#recipientKey ||
+        this.#sessionId !== activeSessionId
+      ) {
         return lastEnvelope;
       }
       const envelope = await encryptTelemetryBatch(
@@ -606,10 +621,10 @@ export class TelemetryCollector {
       if (this.#onFlush) {
         await this.#onFlush(envelope);
       }
-      if (!this.#optedIn) {
+      if (!this.#optedIn || this.#sessionId !== activeSessionId) {
         return lastEnvelope;
       }
-      this.commitBatch(batch.consumedCount);
+      this.commitBatch(batch.consumedCount, batch.lastSeq);
       lastEnvelope = envelope;
     }
     return lastEnvelope;
@@ -656,7 +671,7 @@ export class TelemetryCollector {
       y: this.#roundCoord(sample.y),
       z: this.#roundCoord(sample.z),
       ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
-        ? { yawDeg: Math.round(((sample.yawDeg % 360) + 360) % 360) }
+        ? { yawDeg: Math.round(((sample.yawDeg % 360) + 360) % 360) % 360 }
         : {}),
       ...(sample.speedMps !== undefined &&
       Number.isFinite(sample.speedMps) &&

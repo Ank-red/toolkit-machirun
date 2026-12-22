@@ -405,4 +405,67 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
       x: 30,
     });
   });
+
+  test("非同期 flush() 中の shift() 競合で未送信サンプルを誤削除せず、yawDeg 359.6° を 0° に丸める", async () => {
+    const keyPair = await generateTelemetryKeyPair("k-seq");
+    let releaseFlush!: () => void;
+    const flushedPayloads: TelemetryBatchPayload[] = [];
+    const collector = new TelemetryCollector({
+      optedIn: true,
+      recipientKey: keyPair.publicKeyConfig,
+      maxBufferSize: 2,
+      minDistanceM: 1,
+      bucketDurationMs: 60_000,
+      onFlush: async (env) => {
+        flushedPayloads.push(
+          await decryptTelemetryBatch(env, keyPair.privateKey),
+        );
+        await new Promise<void>((resolve) => {
+          releaseFlush = resolve;
+        });
+      },
+    });
+
+    collector.recordSample({
+      timestampMs: 10_000,
+      x: 0,
+      y: 0,
+      z: 0,
+      yawDeg: 359.6,
+      source: "osc",
+    });
+    collector.recordSample({
+      timestampMs: 20_000,
+      x: 10,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+
+    const flushPromise = collector.flush();
+    // 暗号化・送信完了待ち中に新サンプルが 2 件到着して先頭 2 件を追い出す
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    collector.recordSample({
+      timestampMs: 30_000,
+      x: 20,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+    collector.recordSample({
+      timestampMs: 40_000,
+      x: 30,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+    releaseFlush();
+    await flushPromise;
+
+    expect(flushedPayloads[0]?.samples[0]?.yawDeg).toBe(0);
+    // 送信済みサンプルはすでに shift() 済みのため、新しい未送信 2 件は 1 件も消えない
+    expect(collector.bufferedCount).toBe(2);
+    const remaining = collector.peekPendingBatches();
+    expect(remaining[0]?.payload.samples.map((s) => s.x)).toEqual([20, 30]);
+  });
 });

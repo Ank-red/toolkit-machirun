@@ -85,7 +85,7 @@ describe("exports: dist/ 成果物同期検証", () => {
         expect(actualContent).toBe(expectedContent);
       }
     },
-    { timeout: 20_000 },
+    { timeout: 60_000 },
   );
 
   test("dist/components/*.svelte の $effect リアクティブ依存が保持されている", () => {

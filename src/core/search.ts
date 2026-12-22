@@ -259,7 +259,10 @@ export function findNearestPlaceAtScreenPointWithResolver(
     }
   }
 
-  return bestInside ?? bestNearby ?? visibleHit;
+  if (visibleHit) {
+    return bestInside ?? visibleHit;
+  }
+  return bestNearby;
 }
 
 /**
@@ -315,7 +318,7 @@ export function extractFeatureCenter(feature: MapFeature): GeoPosition | null {
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
 
 function normalizeText(value: string): string {
-  return value.normalize("NFC").trim().toLowerCase();
+  return value.normalize("NFKC").trim().toLowerCase();
 }
 
 function extractPrimaryNames(feature: MapFeature): string[] {

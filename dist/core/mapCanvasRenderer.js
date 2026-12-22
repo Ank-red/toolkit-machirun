@@ -45,6 +45,7 @@ export function renderMapCanvasFrame(params) {
     viewport,
     params.layers,
     params.selectedFeature,
+    params.selectedLayerId ?? null,
     theme,
     labelQueue,
   );
@@ -73,7 +74,45 @@ export function renderMapCanvasFrame(params) {
   labelQueue.flush(ctx, viewport.widthPx, viewport.heightPx);
   drawMapScaleBar(ctx, viewport, theme);
 }
-function drawLayers(ctx, vp, layers, selectedFeature, theme, labelQueue) {
+export function isDarkColor(color) {
+  const trimmed = color.trim();
+  const hex3 = /^#([0-9a-fA-F]{3,4})$/.exec(trimmed);
+  if (hex3?.[1]) {
+    const r = Number.parseInt(hex3[1][0] + hex3[1][0], 16);
+    const g = Number.parseInt(hex3[1][1] + hex3[1][1], 16);
+    const b = Number.parseInt(hex3[1][2] + hex3[1][2], 16);
+    return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+  }
+  const hex6or8 = /^#([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?$/.exec(trimmed);
+  if (hex6or8?.[1]) {
+    const r = Number.parseInt(hex6or8[1].slice(0, 2), 16);
+    const g = Number.parseInt(hex6or8[1].slice(2, 4), 16);
+    const b = Number.parseInt(hex6or8[1].slice(4, 6), 16);
+    return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+  }
+  const rgb =
+    /^rgba?\(\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)(?:\s*[,/]\s*[\d.]+%?)?\s*\)$/i.exec(
+      trimmed,
+    );
+  if (rgb?.[1] && rgb[2] && rgb[3]) {
+    const toByte = (v) =>
+      v.endsWith("%") ? Number.parseFloat(v) * 2.55 : Number(v);
+    return (
+      0.299 * toByte(rgb[1]) + 0.587 * toByte(rgb[2]) + 0.114 * toByte(rgb[3]) <
+      128
+    );
+  }
+  return true;
+}
+function drawLayers(
+  ctx,
+  vp,
+  layers,
+  selectedFeature,
+  selectedLayerId,
+  theme,
+  labelQueue,
+) {
   const sorted = [...layers]
     .filter((layer) => layer.visible)
     .sort((a, b) => {
@@ -93,6 +132,7 @@ function drawLayers(ctx, vp, layers, selectedFeature, theme, labelQueue) {
         layerColor,
         spec.lineWidth,
         selectedFeature,
+        selectedLayerId,
         theme,
         labelQueue,
       );
@@ -101,7 +141,12 @@ function drawLayers(ctx, vp, layers, selectedFeature, theme, labelQueue) {
     const useCasing =
       vp.zoom >= ROAD_CASING_MIN_ZOOM && spec.category === "bus-route";
     for (const feature of layer.collection.features) {
-      const isSelected = isSameFeature(selectedFeature, feature);
+      const isSelected = isSameFeature(
+        selectedFeature,
+        feature,
+        selectedLayerId,
+        layer.entry.id,
+      );
       const color = feature.properties.color ?? layerColor;
       const strokeWidth = feature.properties.strokeWidth ?? spec.lineWidth;
       const { geometry } = feature;
@@ -190,6 +235,7 @@ function drawRoadLayerTwoPass(
   layerColor,
   defaultWidth,
   selectedFeature,
+  selectedLayerId,
   theme,
   labelQueue,
 ) {
@@ -203,7 +249,15 @@ function drawRoadLayerTwoPass(
       rawClass === "transit"
         ? rawClass
         : "street";
-    if (roadClass === "footway" && vp.zoom < FOOTWAY_MIN_ZOOM) continue;
+    const isSelected = isSameFeature(
+      selectedFeature,
+      feature,
+      selectedLayerId,
+      layer.entry.id,
+    );
+    if (roadClass === "footway" && !isSelected && vp.zoom < FOOTWAY_MIN_ZOOM) {
+      continue;
+    }
     const rawStructure = feature.properties.structure;
     const structure =
       rawStructure === "surface" ||
@@ -215,7 +269,6 @@ function drawRoadLayerTwoPass(
           : "surface";
     const isTunnel =
       feature.properties.isTunnel === true || structure === "tunnel";
-    const isSelected = isSameFeature(selectedFeature, feature);
     const color = feature.properties.color ?? layerColor;
     const baseWidth =
       feature.properties.strokeWidth ??
@@ -499,34 +552,33 @@ function tracePolyline(ctx, coords, vp) {
     else ctx.lineTo(pt.x, pt.y);
   });
 }
-function isSameFeature(selected, candidate) {
-  return (
-    selected !== null &&
-    (selected === candidate ||
-      (selected.id !== undefined && selected.id === candidate.id))
-  );
+function isSameFeature(selected, candidate, selectedLayerId, candidateLayerId) {
+  if (selected === null) return false;
+  if (selected === candidate) return true;
+  if (selected.id === undefined || selected.id !== candidate.id) return false;
+  if (
+    selectedLayerId !== undefined &&
+    selectedLayerId !== null &&
+    candidateLayerId !== undefined
+  ) {
+    return selectedLayerId === candidateLayerId;
+  }
+  const selPropLayer =
+    typeof selected.properties.layerId === "string"
+      ? selected.properties.layerId
+      : undefined;
+  const candPropLayer =
+    typeof candidate.properties.layerId === "string"
+      ? candidate.properties.layerId
+      : candidateLayerId;
+  if (selPropLayer !== undefined && candPropLayer !== undefined) {
+    return selPropLayer === candPropLayer;
+  }
+  return false;
 }
 function roadClassRank(roadClass) {
   if (roadClass === "footway") return 0;
   if (roadClass === "street") return 1;
   if (roadClass === "transit") return 2;
   return 3;
-}
-function isDarkColor(color) {
-  const hex = color.trim();
-  const match = /^#([0-9a-fA-F]{6})$/.exec(hex);
-  if (match?.[1]) {
-    const r = Number.parseInt(match[1].slice(0, 2), 16);
-    const g = Number.parseInt(match[1].slice(2, 4), 16);
-    const b = Number.parseInt(match[1].slice(4, 6), 16);
-    return 0.299 * r + 0.587 * g + 0.114 * b < 128;
-  }
-  const rgb = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(hex);
-  if (rgb?.[1] && rgb[2] && rgb[3]) {
-    return (
-      0.299 * Number(rgb[1]) + 0.587 * Number(rgb[2]) + 0.114 * Number(rgb[3]) <
-      128
-    );
-  }
-  return true;
 }

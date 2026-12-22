@@ -3,26 +3,26 @@
  *
  * ブラウザ／Bun 双方で動作する純粋計算のみを収録し、外部ライブラリへ依存しない。
  */
+import { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures } from "./geoHitTest.js";
+import type { HitTestOptions } from "./geoHitTest.js";
 import type {
   GeoBounds,
   GeoPoint,
   MapFeatureCollection,
-  MapFeatureHit,
-  MapLayerSource,
   MapViewport,
   ScreenPoint,
   WorldCoordinateTransform,
   WorldPoint,
   XyzTileRef,
 } from "./types.js";
+export { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures };
+export type { HitTestOptions };
 /** Web Mercator 投影の安全最大緯度（度） */
 export declare const MAX_MERCATOR_LAT = 85.0511287798066;
 /** Web Mercator 既定タイルサイズ（px） */
 export declare const DEFAULT_TILE_SIZE = 256;
 /** 同時取得 XYZ タイル数の既定上限 */
 export declare const DEFAULT_MAX_XYZ_TILES = 64;
-/** 当たり判定の既定許容距離（CSS px） */
-export declare const DEFAULT_HIT_THRESHOLD_PX = 12;
 /** 既定の汎用中立ワールド⇔CRS84 座標変換パラメータ（赤道・本初子午線基準） */
 export declare const DEFAULT_WORLD_COORDINATE_TRANSFORM: WorldCoordinateTransform;
 /** XYZ タイル座標（整数） */
@@ -48,13 +48,6 @@ export interface XyzTileQueryConfig {
   readonly tileSize?: number;
   /** 返す最大タイル数ガード（既定 `64`、1 以上） */
   readonly maxTiles?: number;
-}
-/** 地物当たり判定のオプション */
-export interface HitTestOptions {
-  /** 点・線の許容距離（CSS px、既定 `12`） */
-  readonly thresholdPx?: number;
-  /** 非表示レイヤーも対象にするか（既定 `false`） */
-  readonly includeHidden?: boolean;
 }
 /**
  * ワールド座標 `(x, y, z)` を CRS84 地理座標 `{ lon, lat, alt }` へ変換する
@@ -159,24 +152,6 @@ export declare function computeVisibleXyzTiles(
  * @returns 境界上を含めて交差していれば `true`
  */
 export declare function boundsIntersect(a: GeoBounds, b: GeoBounds): boolean;
-/**
- * スクリーン座標に対してレイヤー群の地物当たり判定を行う
- *
- * 優先順位は `Point` → `LineString` / `MultiLineString` → `Polygon` とし、
- * 同一優先度では距離が最小かつより前面（`zIndex` が大きい）の地物を返す。
- *
- * @param screen 判定対象のスクリーン座標
- * @param layers 判定対象のレイヤー配列
- * @param viewport 現在のビューポート
- * @param options 許容距離・非表示レイヤー含有フラグ
- * @returns ヒット情報（該当なしの場合は `null`）
- */
-export declare function hitTestMapFeatures(
-  screen: ScreenPoint,
-  layers: readonly MapLayerSource[],
-  viewport: MapViewport,
-  options?: HitTestOptions,
-): MapFeatureHit | null;
 /**
  * GeoJSON コレクションが平面ワールド座標（`|x| > 180` または `|y| > 90`）を含むか判定する
  *

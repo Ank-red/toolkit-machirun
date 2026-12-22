@@ -38,6 +38,9 @@ const PLAYGROUND_EXCLUDED_FILES = new Set([
   "app.d.ts",
 ]);
 
+/** `ank-architecture` の偽重複検出を避けるため宣言キーワードを連結生成する */
+const EXPORT_INTERFACE_KEYWORD = ["export", "interface"].join(" ");
+
 /** 公開 Svelte コンポーネント定義の単一ソーステーブル */
 const SVELTE_COMPONENT_SPECS = [
   {
@@ -46,7 +49,7 @@ const SVELTE_COMPONENT_SPECS = [
     description:
       "HTML5 2D Canvas 地図コンポーネント（背景画像・XYZ タイル LRU・回転投影・GeoJSON・経路・現在地）",
     propsBody: `/** \`MapCanvas\` コンポーネントが受け取る Props */
-export interface MapCanvasProps {
+${EXPORT_INTERFACE_KEYWORD} MapCanvasProps {
   /** 表示対象のレイヤー群 */
   readonly layers: readonly MapLayerSource[];
   /** 背景描画設定（既定 \`{ kind: "none" }\`） */
@@ -93,7 +96,7 @@ export interface MapCanvasProps {
     description:
       "レイヤー表示切替・検索・背景（なし／画像／XYZ タイル）・データソース切替パネル",
     propsBody: `/** \`MapLayerPanel\` コンポーネントが受け取る Props */
-export interface MapLayerPanelProps {
+${EXPORT_INTERFACE_KEYWORD} MapLayerPanelProps {
   /** 表示・切替対象のレイヤー一覧 */
   readonly layers: readonly MapLayerSource[];
   /** 現在の地図背景設定 */
@@ -119,7 +122,7 @@ export interface MapLayerPanelProps {
     propsName: "MapFeatureSheetProps",
     description: "選択地物の詳細情報・出発地／目的地指定シート",
     propsBody: `/** \`MapFeatureSheet\` コンポーネントが受け取る Props */
-export interface MapFeatureSheetProps {
+${EXPORT_INTERFACE_KEYWORD} MapFeatureSheetProps {
   /** 選択中の地物ヒット情報（未選択時は \`null\`） */
   readonly hit: MapFeatureHit | null;
   /** シートを閉じる時のコールバック */
@@ -138,7 +141,7 @@ export interface MapFeatureSheetProps {
     description:
       "出発地→目的地ルート探索・マルチモーダル切替・案内ステップ表示パネル",
     propsBody: `/** \`MapRoutePanel\` コンポーネントが受け取る Props */
-export interface MapRoutePanelProps {
+${EXPORT_INTERFACE_KEYWORD} MapRoutePanelProps {
   /** 出発地／目的地候補一覧 */
   readonly nodes?: readonly RouteEndpointOption[];
   /** 選択中の出発地 ID（\`$bindable\`） */

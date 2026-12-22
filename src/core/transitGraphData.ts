@@ -6,7 +6,7 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
-import { geoToWorld } from "./geo.ts";
+import { geoToWorld, isPlanarWorldGeoJson } from "./geo.ts";
 import {
   distance3D,
   projectPointToSegment2D,
@@ -92,6 +92,10 @@ export function extractTransitStops(
   const stops: TransitStop[] = [];
   let idx = 0;
   for (const layer of layers) {
+    const activeTransform =
+      transform && !isPlanarWorldGeoJson(layer.collection)
+        ? transform
+        : undefined;
     for (const feature of layer.collection.features) {
       const cat =
         typeof feature.properties.category === "string"
@@ -111,7 +115,7 @@ export function extractTransitStops(
       stops.push({
         id: String(feature.id ?? props.id ?? `stop-${idx}`),
         name,
-        point: toWorldPoint(feature.geometry.coordinates, transform),
+        point: toWorldPoint(feature.geometry.coordinates, activeTransform),
         ...(routeId ? { routeId } : {}),
         ...(routeName ? { routeName } : {}),
       });
@@ -131,6 +135,10 @@ export function extractTransitLines(
   const lines: TransitLine[] = [];
   let idx = 0;
   for (const layer of layers) {
+    const activeTransform =
+      transform && !isPlanarWorldGeoJson(layer.collection)
+        ? transform
+        : undefined;
     for (const feature of layer.collection.features) {
       const cat =
         typeof feature.properties.category === "string"
@@ -170,7 +178,7 @@ export function extractTransitLines(
           name,
           color,
           oneWay,
-          points: coords.map((c) => toWorldPoint(c, transform)),
+          points: coords.map((c) => toWorldPoint(c, activeTransform)),
         });
       });
       idx += 1;
@@ -445,7 +453,7 @@ function toWorldPoint(
   pos: GeoPosition,
   transform?: WorldCoordinateTransform,
 ): WorldPoint {
-  if (transform && Math.abs(pos[0]) <= 180 && Math.abs(pos[1]) <= 90) {
+  if (transform) {
     return geoToWorld(
       { lon: pos[0], lat: pos[1], alt: pos[2] ?? 0 },
       transform,

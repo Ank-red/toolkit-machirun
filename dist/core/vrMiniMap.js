@@ -17,6 +17,7 @@ const INTERSECTION_TRANSITION_START_M = 250;
 const INTERSECTION_TRANSITION_SPAN_M = 60;
 const INTERSECTION_LOOKAHEAD_M = 30;
 const ROAD_GRAPH_INTERSECTION_MAX_M = 220;
+const ROAD_GRAPH_INTERSECTION_MAX_ELEV_DIFF_M = 4;
 const SELF_POSITION_SCREEN_Y_RATIO = 0.7;
 const FORWARD_CENTER_SHIFT_RATIO = 0.2;
 const TOP_FRAMING_MARGIN_RATIO = 0.08;
@@ -146,6 +147,7 @@ export function renderNavigationMiniMapDataUrl(options) {
     const dataUrl = canvas.toDataURL("image/png");
     return dataUrl.startsWith(PNG_DATA_URL_PREFIX) ? dataUrl : null;
   } catch {
+    miniMapCanvasCache.delete(`${width}x${height}`);
     return null;
   }
 }
@@ -251,13 +253,18 @@ function findUpcomingIntersection(
       const distanceM = routeProgress
         ? Math.max(0, (stepOffsets[i] ?? 0) - routeProgress.distanceAlongRouteM)
         : straightDistM;
-      const lookaheadPoint = resolveStepLookaheadPoint(routePlan, i);
+      const lookaheadPoint = resolveStepLookaheadPoint(
+        routePlan,
+        i,
+        stepOffsets[i],
+      );
       return { point: step.point, lookaheadPoint, distanceM };
     }
     return null;
   }
   if (roadGraph && roadGraph.nodes.length > 0 && roadGraph.edges.length > 0) {
     return findUpcomingRoadGraphIntersection(
+      posWorld,
       posGeo,
       bearingDeg,
       transform,
@@ -266,35 +273,33 @@ function findUpcomingIntersection(
   }
   return null;
 }
-function resolveStepLookaheadPoint(routePlan, stepIndex) {
+function resolveStepLookaheadPoint(routePlan, stepIndex, stepOffsetM) {
   const step = routePlan.steps[stepIndex];
   if (step.maneuver === "arrive") return step.point;
   const pts = routePlan.points;
   if (pts.length >= 2) {
-    let nearestIdx = 0;
-    let nearestDist = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < pts.length; i += 1) {
-      const d = distance3D(step.point, pts[i]);
-      if (d < nearestDist) {
-        nearestDist = d;
-        nearestIdx = i;
+    const startPos =
+      stepOffsetM !== undefined && Number.isFinite(stepOffsetM)
+        ? findPointAtRouteOffset(pts, stepOffsetM)
+        : null;
+    if (startPos) {
+      let remaining = INTERSECTION_LOOKAHEAD_M;
+      let prev = startPos.point;
+      for (let i = startPos.nextVertexIndex; i < pts.length; i += 1) {
+        const curr = pts[i];
+        const segLen = distance3D(prev, curr);
+        if (segLen >= remaining && segLen > 0.0001) {
+          const t = remaining / segLen;
+          return {
+            x: prev.x + (curr.x - prev.x) * t,
+            y: prev.y + (curr.y - prev.y) * t,
+            z: prev.z + (curr.z - prev.z) * t,
+          };
+        }
+        remaining -= segLen;
+        prev = curr;
       }
-    }
-    let remaining = INTERSECTION_LOOKAHEAD_M;
-    let prev = pts[nearestIdx];
-    for (let i = nearestIdx + 1; i < pts.length; i += 1) {
-      const curr = pts[i];
-      const segLen = distance3D(prev, curr);
-      if (segLen >= remaining && segLen > 0.0001) {
-        const t = remaining / segLen;
-        return {
-          x: prev.x + (curr.x - prev.x) * t,
-          y: prev.y + (curr.y - prev.y) * t,
-          z: prev.z + (curr.z - prev.z) * t,
-        };
-      }
-      remaining -= segLen;
-      prev = curr;
+      return pts[pts.length - 1];
     }
   }
   const nextStep = routePlan.steps[stepIndex + 1];
@@ -311,7 +316,32 @@ function resolveStepLookaheadPoint(routePlan, stepIndex) {
   }
   return step.point;
 }
+function findPointAtRouteOffset(pts, targetOffsetM) {
+  if (pts.length < 2) return null;
+  const clampedTarget = Math.max(0, targetOffsetM);
+  let cumulative = 0;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const segLen = distance3D(a, b);
+    if (segLen <= 0.0001) continue;
+    if (cumulative + segLen >= clampedTarget - 0.0001) {
+      const t = Math.min(1, Math.max(0, (clampedTarget - cumulative) / segLen));
+      return {
+        point: {
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+          z: a.z + (b.z - a.z) * t,
+        },
+        nextVertexIndex: i + 1,
+      };
+    }
+    cumulative += segLen;
+  }
+  return null;
+}
 function findUpcomingRoadGraphIntersection(
+  posWorld,
   posGeo,
   bearingDeg,
   transform,
@@ -329,6 +359,11 @@ function findUpcomingRoadGraphIntersection(
   let bestDist = Number.POSITIVE_INFINITY;
   for (const node of roadGraph.nodes) {
     if ((degree.get(node.id) ?? 0) < 3) continue;
+    if (
+      Math.abs(node.y - posWorld.y) > ROAD_GRAPH_INTERSECTION_MAX_ELEV_DIFF_M
+    ) {
+      continue;
+    }
     const nodeGeo = worldToGeo({ x: node.x, y: node.y, z: node.z }, transform);
     const eastM = (nodeGeo.lon - posGeo.lon) * transform.metersPerDegreeLon;
     const northM = (nodeGeo.lat - posGeo.lat) * transform.metersPerDegreeLat;

@@ -515,7 +515,9 @@ function normalizeManifestV2(
       ? { coordinateTransform: raw.coordinateTransform }
       : {}),
     ...(isValidGeoBounds(raw.bounds) ? { bounds: raw.bounds } : {}),
-    ...(Array.isArray(raw.tiles) ? { tiles: parseTileEntries(raw.tiles) } : {}),
+    ...(Array.isArray(raw.tiles)
+      ? { tiles: parseTileEntries(raw.tiles, manifestUrl) }
+      : {}),
     ...(typeof raw.roadGraphUrl === "string"
       ? {
           roadGraphUrl: assertSafeMapAssetUrl(
@@ -636,6 +638,7 @@ function parseLayerEntry(
 
 function parseTileEntries(
   rawTiles: readonly unknown[],
+  manifestUrl?: string,
 ): readonly MapTileManifestEntry[] {
   return rawTiles.map((item, idx) => {
     if (!isPlainRecord(item)) {
@@ -646,31 +649,57 @@ function parseTileEntries(
       typeof item.name !== "string" ||
       typeof item.tileUrlTemplate !== "string" ||
       typeof item.minZoom !== "number" ||
-      typeof item.maxZoom !== "number"
+      typeof item.maxZoom !== "number" ||
+      !Number.isFinite(item.minZoom) ||
+      !Number.isFinite(item.maxZoom)
     ) {
       throw new Error(`tiles[${idx}] の必須フィールドが不足しています。`);
     }
-    const safeTemplate = assertSafeMapAssetUrl(
-      item.tileUrlTemplate
-        .replaceAll("{z}", "0")
-        .replaceAll("{x}", "0")
-        .replaceAll("{-y}", "0")
-        .replaceAll("{y}", "0"),
+    const rawTemplate = item.tileUrlTemplate.trim();
+    const resolvedTemplate = resolveSafeTileUrlTemplate(
+      rawTemplate,
       `tiles[${idx}].tileUrlTemplate`,
+      manifestUrl,
     );
-    void safeTemplate;
+    const minZoom = Math.max(0, Math.min(22, Math.floor(item.minZoom)));
+    const maxZoom = Math.max(minZoom, Math.min(22, Math.floor(item.maxZoom)));
     return {
       id: item.id,
       name: item.name,
-      tileUrlTemplate: item.tileUrlTemplate.trim(),
-      minZoom: Math.max(0, Math.min(22, Math.floor(item.minZoom))),
-      maxZoom: Math.max(0, Math.min(22, Math.floor(item.maxZoom))),
+      tileUrlTemplate: resolvedTemplate,
+      minZoom,
+      maxZoom,
       ...(isValidGeoBounds(item.bounds) ? { bounds: item.bounds } : {}),
       ...(typeof item.tileSize === "number" && Number.isFinite(item.tileSize)
         ? { tileSize: item.tileSize }
         : {}),
     };
   });
+}
+
+function resolveSafeTileUrlTemplate(
+  rawTemplate: string,
+  label: string,
+  manifestUrl?: string,
+): string {
+  // プレースホルダを URL エンコードされない一時トークンへ退避して検証・相対解決する
+  let suffix = "";
+  while (rawTemplate.includes(`__ANKTILE${suffix}_`)) suffix += "X";
+  const tokens: readonly (readonly [string, string])[] = [
+    ["{z}", `__ANKTILE${suffix}_Z__`],
+    ["{x}", `__ANKTILE${suffix}_X__`],
+    ["{-y}", `__ANKTILE${suffix}_NY__`],
+    ["{y}", `__ANKTILE${suffix}_Y__`],
+  ];
+  let tokenized = rawTemplate;
+  for (const [placeholder, token] of tokens) {
+    tokenized = tokenized.replaceAll(placeholder, token);
+  }
+  let resolved = assertSafeMapAssetUrl(tokenized, label, manifestUrl);
+  for (const [placeholder, token] of tokens) {
+    resolved = resolved.replaceAll(token, placeholder);
+  }
+  return resolved;
 }
 
 function isValidGeoBounds(raw: unknown): raw is GeoBounds {

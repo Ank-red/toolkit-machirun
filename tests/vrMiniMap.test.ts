@@ -10,6 +10,7 @@ import {
   renderNavigationMiniMapDataUrl,
   renderNavigationMiniMapPngBase64,
 } from "../src/vr-minimap/index.ts";
+import { isDarkColor } from "../src/core/mapCanvasRenderer.ts";
 
 import type {
   MapLayerSource,
@@ -380,6 +381,7 @@ function createRecordingCanvasContext(initialAlpha = 1): {
     translate() {},
     rotate() {},
     scale() {},
+    setTransform() {},
     measureText(text: string) {
       return { width: text.length * 8 };
     },
@@ -604,5 +606,321 @@ describe("mapCanvasRenderer: トンネル下層・長破線・透過描画", () 
     expect(core!.globalAlpha).toBeCloseTo(0.5 * 0.58, 6);
     expect(core!.lineDash).toEqual([8, 5]);
     expect(ctx.globalAlpha).toBeCloseTo(0.5, 6);
+  });
+
+  test("isDarkColor が 3/4/8 桁 hex とスペース区切り rgb()/rgba() を正しく判定する", () => {
+    expect(isDarkColor("#fff")).toBe(false);
+    expect(isDarkColor("#000")).toBe(true);
+    expect(isDarkColor("#ffff")).toBe(false);
+    expect(isDarkColor("#ffffffff")).toBe(false);
+    expect(isDarkColor("#11111180")).toBe(true);
+    expect(isDarkColor("rgb(255 255 255)")).toBe(false);
+    expect(isDarkColor("rgb(255 255 255 / 0.5)")).toBe(false);
+    expect(isDarkColor("rgb(10 15 20)")).toBe(true);
+    expect(isDarkColor("rgb(100% 100% 100%)")).toBe(false);
+  });
+
+  test("異レイヤー連番 id 衝突で別地物を誤ハイライトせず、選択中 footway は低ズームでも描画する", () => {
+    const selectedFeature = {
+      type: "Feature" as const,
+      id: "1",
+      geometry: {
+        type: "LineString" as const,
+        coordinates: [
+          [139.0, 35.0],
+          [139.002, 35.0],
+        ] as const,
+      },
+      properties: { roadClass: "footway" as const, color: "#00aa00" },
+    };
+    const otherLayerFeature = {
+      type: "Feature" as const,
+      id: "1",
+      geometry: {
+        type: "LineString" as const,
+        coordinates: [
+          [139.0, 35.001],
+          [139.002, 35.001],
+        ] as const,
+      },
+      properties: { roadClass: "arterial" as const, color: "#224488" },
+    };
+    const layers: MapLayerSource[] = [
+      {
+        entry: {
+          id: "layer-a",
+          name: "道路A",
+          category: "road",
+          url: "/a.geojson",
+        },
+        visible: true,
+        collection: { type: "FeatureCollection", features: [selectedFeature] },
+      },
+      {
+        entry: {
+          id: "layer-b",
+          name: "道路B",
+          category: "road",
+          url: "/b.geojson",
+        },
+        visible: true,
+        collection: {
+          type: "FeatureCollection",
+          features: [otherLayerFeature],
+        },
+      },
+    ];
+
+    const { ctx, strokes } = createRecordingCanvasContext(1);
+    renderMapCanvasFrame({
+      ctx,
+      viewport: {
+        center: { lon: 139.001, lat: 35.0005 },
+        zoom: 12, // FOOTWAY_MIN_ZOOM (14.5) 未満
+        widthPx: 360,
+        heightPx: 360,
+      },
+      theme: DEFAULT_VR_MINIMAP_THEME,
+      background: { kind: "none" },
+      layers,
+      selectedFeature,
+      selectedLayerId: "layer-a",
+      routePlan: null,
+      position: null,
+      getBackgroundImage: () => null,
+      getTileImage: () => null,
+    });
+
+    const roadStrokes = strokes.filter((s) => s.lineCap === "round");
+    // 選択された footway のハイライトケーシング＋芯線が描画され、layer-b の同一 id は光らない
+    const primaryHighlights = roadStrokes.filter(
+      (s) => s.strokeStyle === DEFAULT_VR_MINIMAP_THEME.primaryColor,
+    );
+    expect(primaryHighlights).toHaveLength(1);
+    expect(roadStrokes.some((s) => s.strokeStyle === "#00aa00")).toBe(true);
+  });
+
+  test("SecurityError 発生時に汚染 Canvas をキャッシュから破棄し、異階層交差点と往復ルックアヘッドを正しく扱う", () => {
+    // 汚染 Canvas キャッシュ破棄検証
+    clearMiniMapCanvasCache();
+    let createdCount = 0;
+    const origDocument = globalThis.document;
+    const { ctx } = createRecordingCanvasContext(1);
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => {
+        createdCount += 1;
+        const idx = createdCount;
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => ctx,
+          toDataURL: () => {
+            if (idx === 1) throw new Error("SecurityError: tainted canvas");
+            return "data:image/png;base64,AAAA";
+          },
+        };
+      },
+    };
+    try {
+      const vp = computeAutoZoomMiniMapViewport({
+        position: { x: 0, y: 0, z: 0, yawDeg: 0 },
+        widthPx: 200,
+        heightPx: 200,
+        coordinateTransform: SYNTHETIC_TRANSFORM,
+      });
+      expect(renderNavigationMiniMapDataUrl({ viewport: vp, layers: [] })).toBe(
+        null,
+      );
+      expect(renderNavigationMiniMapDataUrl({ viewport: vp, layers: [] })).toBe(
+        "data:image/png;base64,AAAA",
+      );
+      expect(createdCount).toBe(2);
+    } finally {
+      (globalThis as { document?: unknown }).document = origDocument;
+      clearMiniMapCanvasCache();
+    }
+
+    // 異階層交差点（|Δy| > 4.0）は検知されない
+    const elevatedGraph: RoadGraph = {
+      schemaVersion: 1,
+      nodes: [
+        { id: "s", x: 0, y: 10, z: 0, layerId: "road" },
+        { id: "j", x: 0, y: 10, z: 120, layerId: "road" },
+        { id: "n", x: 0, y: 10, z: 220, layerId: "road" },
+        { id: "e", x: 80, y: 10, z: 120, layerId: "road" },
+      ],
+      edges: [
+        { id: "e1", from: "s", to: "j", lengthM: 120, layerId: "road" },
+        { id: "e2", from: "j", to: "n", lengthM: 100, layerId: "road" },
+        { id: "e3", from: "j", to: "e", lengthM: 80, layerId: "road" },
+      ],
+    };
+    const vpElevated = computeAutoZoomMiniMapViewport({
+      position: { x: 0, y: 0, z: 0, yawDeg: 0 },
+      widthPx: 360,
+      heightPx: 360,
+      coordinateTransform: SYNTHETIC_TRANSFORM,
+      roadGraph: elevatedGraph,
+    });
+    const vpNoGraph = computeAutoZoomMiniMapViewport({
+      position: { x: 0, y: 0, z: 0, yawDeg: 0 },
+      widthPx: 360,
+      heightPx: 360,
+      coordinateTransform: SYNTHETIC_TRANSFORM,
+    });
+    expect(vpElevated.zoom).toBeCloseTo(vpNoGraph.zoom, 6);
+
+    // 往復路線で 2 周目の同一座標ステップ (0,0,60) で 1 周目（東 +X）ではなく 2 周目（南 -Z 直進 30m 先）を参照する
+    const loopPlan: RoutePlan = {
+      points: [
+        { x: 0, y: 0, z: 0 },
+        { x: 0, y: 0, z: 60 },
+        { x: 80, y: 0, z: 60 }, // 1周目は東へ曲がる
+        { x: 80, y: 0, z: 120 },
+        { x: 0, y: 0, z: 120 },
+        { x: 0, y: 0, z: 60 },
+        { x: 0, y: 0, z: -120 }, // 2周目はそのまま南へ直進
+      ],
+      nodeIds: ["n0", "n1", "n2", "n3", "n4", "n5", "n6"],
+      edgeIds: ["e0", "e1", "e2", "e3", "e4", "e5"],
+      totalDistanceM: 520,
+      steps: [
+        {
+          index: 0,
+          maneuver: "depart",
+          distanceM: 60,
+          instruction: "出発",
+          point: { x: 0, y: 0, z: 0 },
+          turnAngleDeg: 0,
+        },
+        {
+          index: 1,
+          maneuver: "right",
+          distanceM: 80,
+          instruction: "右折",
+          point: { x: 0, y: 0, z: 60 },
+          turnAngleDeg: 90,
+        },
+        {
+          index: 2,
+          maneuver: "left",
+          distanceM: 60,
+          instruction: "左折",
+          point: { x: 80, y: 0, z: 60 },
+          turnAngleDeg: -90,
+        },
+        {
+          index: 3,
+          maneuver: "left",
+          distanceM: 80,
+          instruction: "左折",
+          point: { x: 80, y: 0, z: 120 },
+          turnAngleDeg: -90,
+        },
+        {
+          index: 4,
+          maneuver: "left",
+          distanceM: 60,
+          instruction: "左折",
+          point: { x: 0, y: 0, z: 120 },
+          turnAngleDeg: -90,
+        },
+        {
+          index: 5,
+          maneuver: "straight",
+          distanceM: 180,
+          instruction: "直進（2周目）",
+          point: { x: 0, y: 0, z: 60 },
+          turnAngleDeg: 0,
+        },
+        {
+          index: 6,
+          maneuver: "arrive",
+          distanceM: 0,
+          instruction: "到着",
+          point: { x: 0, y: 0, z: -120 },
+          turnAngleDeg: 0,
+        },
+      ],
+    };
+    const vpLap2 = computeAutoZoomMiniMapViewport({
+      position: { x: 0, y: 0, z: 110, yawDeg: 180 },
+      widthPx: 360,
+      heightPx: 360,
+      coordinateTransform: SYNTHETIC_TRANSFORM,
+      routePlan: loopPlan,
+      routeProgress: {
+        snappedPoint: { x: 0, y: 0, z: 110 },
+        edgeId: "e4",
+        distanceAlongRouteM: 290,
+        remainingDistanceM: 230,
+        nextStepIndex: 5,
+        distanceToNextStepM: 50,
+        deviationM: 0,
+        isOffRoute: false,
+        isArrived: false,
+      },
+    });
+    // 2周目の南 30m 先 (0, 0, 30) を基準とするため、画面内 (y > 0) に収まる
+    const lap2Lookahead = projectGeoToScreen(
+      worldToGeo({ x: 0, y: 0, z: 30 }, SYNTHETIC_TRANSFORM),
+      vpLap2,
+    );
+    expect(lap2Lookahead.y).toBeGreaterThan(0);
+    expect(lap2Lookahead.y).toBeLessThan(360);
+    // 1周目なら forwardM=50 なので zoom は大きめになるはずだが、2周目は forwardM=80 でより引きになる
+    const lap1ControlPlan: RoutePlan = {
+      ...loopPlan,
+      points: [
+        { x: 0, y: 0, z: 120 },
+        { x: 0, y: 0, z: 60 },
+        { x: 80, y: 0, z: 60 },
+      ],
+      steps: [
+        {
+          index: 0,
+          maneuver: "depart",
+          distanceM: 60,
+          instruction: "出発",
+          point: { x: 0, y: 0, z: 120 },
+          turnAngleDeg: 0,
+        },
+        {
+          index: 1,
+          maneuver: "left",
+          distanceM: 80,
+          instruction: "左折",
+          point: { x: 0, y: 0, z: 60 },
+          turnAngleDeg: -90,
+        },
+        {
+          index: 2,
+          maneuver: "arrive",
+          distanceM: 0,
+          instruction: "到着",
+          point: { x: 80, y: 0, z: 60 },
+          turnAngleDeg: 0,
+        },
+      ],
+    };
+    const vpLap1Ref = computeAutoZoomMiniMapViewport({
+      position: { x: 0, y: 0, z: 110, yawDeg: 180 },
+      widthPx: 360,
+      heightPx: 360,
+      coordinateTransform: SYNTHETIC_TRANSFORM,
+      routePlan: lap1ControlPlan,
+      routeProgress: {
+        snappedPoint: { x: 0, y: 0, z: 110 },
+        edgeId: "e0",
+        distanceAlongRouteM: 10,
+        remainingDistanceM: 130,
+        nextStepIndex: 1,
+        distanceToNextStepM: 50,
+        deviationM: 0,
+        isOffRoute: false,
+        isArrived: false,
+      },
+    });
+    expect(vpLap2.zoom).toBeLessThan(vpLap1Ref.zoom);
   });
 });
