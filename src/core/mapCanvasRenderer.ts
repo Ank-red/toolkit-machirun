@@ -11,6 +11,11 @@ import { projectGeoToScreen } from "./geo.ts";
 import { resolveCategorySpec } from "./layers.ts";
 import { drawMapBackground, drawMapScaleBar } from "./mapCanvasBackground.ts";
 import {
+  computeViewportGeoBounds,
+  getFeatureGeoBounds,
+  intersectsGeoBounds,
+} from "./mapCanvasBounds.ts";
+import {
   CanvasLabelQueue,
   LABEL_PRIORITY,
   MAP_FONT_FAMILY,
@@ -20,6 +25,11 @@ import {
   drawHighlightedFeaturesOverlay,
   drawRouteOverlay,
 } from "./mapCanvasOverlays.ts";
+import {
+  getCachedRoadLayerData,
+  isSameFeature,
+  resolveVisibleRoadSegments,
+} from "./mapCanvasRoadCache.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
@@ -27,7 +37,9 @@ import type {
   CanvasImageCacheEntry,
   CanvasThemeColors,
 } from "./mapCanvasBackground.ts";
+import type { RoadSegmentDrawItem } from "./mapCanvasRoadCache.ts";
 import type {
+  GeoBounds,
   GeoPosition,
   MapBackgroundConfig,
   MapFeature,
@@ -37,7 +49,6 @@ import type {
   MapViewport,
   PositionSample,
   PositionSnapshot,
-  RoadStructure,
   RoutePlan,
   WorldCoordinateTransform,
 } from "./types.ts";
@@ -46,8 +57,8 @@ import type {
 
 export type { CanvasImageCacheEntry, CanvasThemeColors };
 
+const VIEWPORT_CULL_PAD_PX = 64;
 const ROAD_CASING_MIN_ZOOM = 13;
-const FOOTWAY_MIN_ZOOM = 14.5;
 const FOOTWAY_DASH_PATTERN: readonly number[] = [4, 4];
 const TUNNEL_DASH_PATTERN: readonly number[] = [8, 5];
 const TUNNEL_ALPHA_FACTOR = 0.58;
@@ -96,17 +107,6 @@ export interface MapCanvasRenderParams {
   readonly getTileImage: (url: string) => CanvasImageCacheEntry | null;
 }
 
-interface RoadSegmentDrawItem {
-  readonly coords: readonly GeoPosition[];
-  readonly roadClass: "arterial" | "street" | "footway" | "transit";
-  readonly structure: RoadStructure;
-  readonly isTunnel: boolean;
-  readonly color: string;
-  readonly width: number;
-  readonly isSelected: boolean;
-  readonly name?: string;
-}
-
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
 /**
@@ -117,7 +117,13 @@ export function renderMapCanvasFrame(params: MapCanvasRenderParams): void {
   ctx.fillStyle = theme.bgSurface;
   ctx.fillRect(0, 0, viewport.widthPx, viewport.heightPx);
 
-  const labelQueue = new CanvasLabelQueue();
+  const viewportBounds = computeViewportGeoBounds(
+    viewport,
+    viewport.widthPx,
+    viewport.heightPx,
+    VIEWPORT_CULL_PAD_PX,
+  );
+  const labelQueue = new CanvasLabelQueue(viewport.widthPx, viewport.heightPx);
   drawMapBackground({
     ctx,
     viewport,
@@ -129,6 +135,7 @@ export function renderMapCanvasFrame(params: MapCanvasRenderParams): void {
   drawLayers(
     ctx,
     viewport,
+    viewportBounds,
     params.layers,
     params.selectedFeature,
     params.selectedLayerId ?? null,
@@ -203,6 +210,7 @@ export function isDarkColor(color: string): boolean {
 function drawLayers(
   ctx: CanvasRenderingContext2D,
   vp: MapViewport,
+  viewportBounds: GeoBounds,
   layers: readonly MapLayerSource[],
   selectedFeature: MapFeature | null,
   selectedLayerId: string | null,
@@ -225,6 +233,7 @@ function drawLayers(
       drawRoadLayerTwoPass(
         ctx,
         vp,
+        viewportBounds,
         layer,
         layerColor,
         spec.lineWidth,
@@ -239,6 +248,13 @@ function drawLayers(
     const useCasing =
       vp.zoom >= ROAD_CASING_MIN_ZOOM && spec.category === "bus-route";
     for (const feature of layer.collection.features) {
+      const featureBounds = getFeatureGeoBounds(feature);
+      if (
+        !featureBounds ||
+        !intersectsGeoBounds(featureBounds, viewportBounds)
+      ) {
+        continue;
+      }
       const isSelected = isSameFeature(
         selectedFeature,
         feature,
@@ -330,6 +346,7 @@ function drawLayers(
 function drawRoadLayerTwoPass(
   ctx: CanvasRenderingContext2D,
   vp: MapViewport,
+  viewportBounds: GeoBounds,
   layer: MapLayerSource,
   layerColor: string,
   defaultWidth: number,
@@ -338,80 +355,28 @@ function drawRoadLayerTwoPass(
   theme: CanvasThemeColors,
   labelQueue: CanvasLabelQueue,
 ): void {
-  const segments: RoadSegmentDrawItem[] = [];
-  for (const feature of layer.collection.features) {
-    const rawClass = feature.properties.roadClass;
-    const roadClass =
-      rawClass === "arterial" ||
-      rawClass === "street" ||
-      rawClass === "footway" ||
-      rawClass === "transit"
-        ? rawClass
-        : "street";
-    const isSelected = isSameFeature(
-      selectedFeature,
-      feature,
-      selectedLayerId,
-      layer.entry.id,
-    );
-    if (roadClass === "footway" && !isSelected && vp.zoom < FOOTWAY_MIN_ZOOM) {
-      continue;
-    }
-
-    const rawStructure = feature.properties.structure;
-    const structure: RoadStructure =
-      rawStructure === "surface" ||
-      rawStructure === "bridge" ||
-      rawStructure === "tunnel"
-        ? rawStructure
-        : feature.properties.isTunnel === true
-          ? "tunnel"
-          : "surface";
-    const isTunnel =
-      feature.properties.isTunnel === true || structure === "tunnel";
-
-    const color = feature.properties.color ?? layerColor;
-    const baseWidth =
-      feature.properties.strokeWidth ??
-      (roadClass === "arterial"
-        ? Math.max(defaultWidth + 2, 5.5)
-        : roadClass === "footway"
-          ? 1.5
-          : defaultWidth);
-    const { geometry } = feature;
-    if (geometry.type === "LineString") {
-      segments.push({
-        coords: geometry.coordinates,
-        roadClass,
-        structure,
-        isTunnel,
-        color,
-        width: baseWidth,
-        isSelected,
-        name: feature.properties.name,
-      });
-    } else if (geometry.type === "MultiLineString") {
-      geometry.coordinates.forEach((line, idx) => {
-        segments.push({
-          coords: line,
-          roadClass,
-          structure,
-          isTunnel,
-          color,
-          width: baseWidth,
-          isSelected,
-          name: idx === 0 ? feature.properties.name : undefined,
-        });
-      });
-    }
-  }
-
-  const tunnelSegments = segments
-    .filter((seg) => seg.isTunnel)
-    .sort((a, b) => roadClassRank(a.roadClass) - roadClassRank(b.roadClass));
-  const surfaceSegments = segments
-    .filter((seg) => !seg.isTunnel)
-    .sort((a, b) => roadClassRank(a.roadClass) - roadClassRank(b.roadClass));
+  const cached = getCachedRoadLayerData(layer.collection);
+  const tunnelSegments = resolveVisibleRoadSegments(
+    cached.tunnelSegments,
+    vp,
+    viewportBounds,
+    layer.entry.id,
+    layerColor,
+    defaultWidth,
+    selectedFeature,
+    selectedLayerId,
+  );
+  const surfaceSegments = resolveVisibleRoadSegments(
+    cached.surfaceSegments,
+    vp,
+    viewportBounds,
+    layer.entry.id,
+    layerColor,
+    defaultWidth,
+    selectedFeature,
+    selectedLayerId,
+  );
+  if (tunnelSegments.length === 0 && surfaceSegments.length === 0) return;
 
   const useCasing = vp.zoom >= ROAD_CASING_MIN_ZOOM;
   const baseAlpha =
@@ -669,43 +634,4 @@ function tracePolyline(
     if (idx === 0) ctx.moveTo(pt.x, pt.y);
     else ctx.lineTo(pt.x, pt.y);
   });
-}
-
-function isSameFeature(
-  selected: MapFeature | null,
-  candidate: MapFeature,
-  selectedLayerId?: string | null,
-  candidateLayerId?: string,
-): boolean {
-  if (selected === null) return false;
-  if (selected === candidate) return true;
-  if (selected.id === undefined || selected.id !== candidate.id) return false;
-  if (
-    selectedLayerId !== undefined &&
-    selectedLayerId !== null &&
-    candidateLayerId !== undefined
-  ) {
-    return selectedLayerId === candidateLayerId;
-  }
-  const selPropLayer =
-    typeof selected.properties.layerId === "string"
-      ? selected.properties.layerId
-      : undefined;
-  const candPropLayer =
-    typeof candidate.properties.layerId === "string"
-      ? candidate.properties.layerId
-      : candidateLayerId;
-  if (selPropLayer !== undefined && candPropLayer !== undefined) {
-    return selPropLayer === candPropLayer;
-  }
-  return false;
-}
-
-function roadClassRank(
-  roadClass: "arterial" | "street" | "footway" | "transit",
-): number {
-  if (roadClass === "footway") return 0;
-  if (roadClass === "street") return 1;
-  if (roadClass === "transit") return 2;
-  return 3;
 }
