@@ -21,6 +21,8 @@ export const LABEL_PRIORITY = {
 } as const;
 
 const DEFAULT_PADDING_PX = 3;
+/** ラベル計測前の画面外プリカリング余白（CSS px） */
+const LABEL_PRE_CULL_MARGIN_PX = 140;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -124,14 +126,49 @@ export function computeLabelAabb(
  */
 export class CanvasLabelQueue {
   readonly #candidates: CanvasLabelCandidate[] = [];
+  readonly #viewportWidthPx: number | undefined;
+  readonly #viewportHeightPx: number | undefined;
 
   /**
-   * 描画候補ラベルをキューへ追加する
+   * 画面寸法を渡すと `add()` 時点で余白 `140px` 外の候補を事前除外する
+   *
+   * @param viewportWidthPx ビューポート幅（CSS px、省略可）
+   * @param viewportHeightPx ビューポート高さ（CSS px、省略可）
+   */
+  constructor(viewportWidthPx?: number, viewportHeightPx?: number) {
+    this.#viewportWidthPx =
+      viewportWidthPx !== undefined &&
+      Number.isFinite(viewportWidthPx) &&
+      viewportWidthPx >= 0
+        ? viewportWidthPx
+        : undefined;
+    this.#viewportHeightPx =
+      viewportHeightPx !== undefined &&
+      Number.isFinite(viewportHeightPx) &&
+      viewportHeightPx >= 0
+        ? viewportHeightPx
+        : undefined;
+  }
+
+  /**
+   * 描画候補ラベルをキューへ追加する（画面寸法指定時は余白 `140px` 外を事前除外する）
    */
   add(candidate: CanvasLabelCandidate): void {
     const text = candidate.text.trim();
     if (text.length === 0) return;
     if (!Number.isFinite(candidate.x) || !Number.isFinite(candidate.y)) return;
+    if (
+      this.#viewportWidthPx !== undefined &&
+      this.#viewportHeightPx !== undefined &&
+      isOutsideLabelMargin(
+        candidate.x,
+        candidate.y,
+        this.#viewportWidthPx,
+        this.#viewportHeightPx,
+      )
+    ) {
+      return;
+    }
     this.#candidates.push({ ...candidate, text });
   }
 
@@ -159,6 +196,11 @@ export class CanvasLabelQueue {
     ctx.save();
     ctx.lineJoin = "round";
     for (const item of ordered) {
+      if (
+        isOutsideLabelMargin(item.x, item.y, viewportWidthPx, viewportHeightPx)
+      ) {
+        continue;
+      }
       ctx.font = item.font;
       const metrics = ctx.measureText(item.text);
       const heightPx = parseFontSizePx(item.font) * 1.25;
@@ -193,6 +235,20 @@ export class CanvasLabelQueue {
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function isOutsideLabelMargin(
+  x: number,
+  y: number,
+  viewportWidthPx: number,
+  viewportHeightPx: number,
+): boolean {
+  return (
+    x < -LABEL_PRE_CULL_MARGIN_PX ||
+    x > viewportWidthPx + LABEL_PRE_CULL_MARGIN_PX ||
+    y < -LABEL_PRE_CULL_MARGIN_PX ||
+    y > viewportHeightPx + LABEL_PRE_CULL_MARGIN_PX
+  );
+}
 
 function parseFontSizePx(font: string): number {
   const match = /(\d+(?:\.\d+)?)px/.exec(font);

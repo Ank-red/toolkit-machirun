@@ -8,6 +8,7 @@ export const LABEL_PRIORITY = {
   road: 40,
 };
 const DEFAULT_PADDING_PX = 3;
+const LABEL_PRE_CULL_MARGIN_PX = 140;
 export function screenAabbOverlaps(a, b) {
   return (
     a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY
@@ -40,10 +41,38 @@ export function computeLabelAabb(candidate, widthPx, heightPx) {
 
 export class CanvasLabelQueue {
   #candidates = [];
+  #viewportWidthPx;
+  #viewportHeightPx;
+  constructor(viewportWidthPx, viewportHeightPx) {
+    this.#viewportWidthPx =
+      viewportWidthPx !== undefined &&
+      Number.isFinite(viewportWidthPx) &&
+      viewportWidthPx >= 0
+        ? viewportWidthPx
+        : undefined;
+    this.#viewportHeightPx =
+      viewportHeightPx !== undefined &&
+      Number.isFinite(viewportHeightPx) &&
+      viewportHeightPx >= 0
+        ? viewportHeightPx
+        : undefined;
+  }
   add(candidate) {
     const text = candidate.text.trim();
     if (text.length === 0) return;
     if (!Number.isFinite(candidate.x) || !Number.isFinite(candidate.y)) return;
+    if (
+      this.#viewportWidthPx !== undefined &&
+      this.#viewportHeightPx !== undefined &&
+      isOutsideLabelMargin(
+        candidate.x,
+        candidate.y,
+        this.#viewportWidthPx,
+        this.#viewportHeightPx,
+      )
+    ) {
+      return;
+    }
     this.#candidates.push({ ...candidate, text });
   }
   flush(ctx, viewportWidthPx, viewportHeightPx) {
@@ -56,6 +85,11 @@ export class CanvasLabelQueue {
     ctx.save();
     ctx.lineJoin = "round";
     for (const item of ordered) {
+      if (
+        isOutsideLabelMargin(item.x, item.y, viewportWidthPx, viewportHeightPx)
+      ) {
+        continue;
+      }
       ctx.font = item.font;
       const metrics = ctx.measureText(item.text);
       const heightPx = parseFontSizePx(item.font) * 1.25;
@@ -84,6 +118,14 @@ export class CanvasLabelQueue {
     ctx.restore();
     return drawn;
   }
+}
+function isOutsideLabelMargin(x, y, viewportWidthPx, viewportHeightPx) {
+  return (
+    x < -LABEL_PRE_CULL_MARGIN_PX ||
+    x > viewportWidthPx + LABEL_PRE_CULL_MARGIN_PX ||
+    y < -LABEL_PRE_CULL_MARGIN_PX ||
+    y > viewportHeightPx + LABEL_PRE_CULL_MARGIN_PX
+  );
 }
 function parseFontSizePx(font) {
   const match = /(\d+(?:\.\d+)?)px/.exec(font);

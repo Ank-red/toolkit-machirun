@@ -11,23 +11,26 @@
 import { geoToWorld, worldToGeo } from "./geo.ts";
 import { renderMapCanvasFrame } from "./mapCanvasRenderer.ts";
 import { distance3D, projectPointToSegment2D } from "./roadGraph.ts";
+import {
+  clearMiniMapCanvasCache,
+  DEFAULT_VR_MINIMAP_THEME,
+  filterMiniMapLayers,
+  METERS_PER_PX_Z0,
+  MINIMAP_DEFAULT_TILE_SIZE,
+  renderNavigationMiniMapDataUrl,
+  renderNavigationMiniMapPngBase64,
+  renderNavigationMiniMapRgba,
+  SELF_POSITION_SCREEN_Y_RATIO,
+  zoomToMetersPerPx,
+} from "./vrMiniMapRender.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
-import type {
-  CanvasImageCacheEntry,
-  CanvasThemeColors,
-} from "./mapCanvasBackground.ts";
+import type { CanvasThemeColors } from "./mapCanvasBackground.ts";
 import type { MapCanvasRenderParams } from "./mapCanvasRenderer.ts";
 import type {
   GeoPoint,
-  MapBackgroundConfig,
-  MapFeature,
-  MapLayerSource,
-  MapSearchResult,
   MapViewport,
-  PositionSample,
-  PositionSnapshot,
   RoadGraph,
   RoadNode,
   RoutePlan,
@@ -35,19 +38,28 @@ import type {
   WorldCoordinateTransform,
   WorldPoint,
 } from "./types.ts";
+import type {
+  NavigationMiniMapRgbaResult,
+  RenderNavigationMiniMapOptions,
+} from "./vrMiniMapRender.ts";
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
-export { renderMapCanvasFrame };
-export type { CanvasThemeColors, MapCanvasRenderParams };
-
-/** VR ミニマップ既定の高コントラストダークテーマ */
-export const DEFAULT_VR_MINIMAP_THEME: CanvasThemeColors = Object.freeze({
-  bgSurface: "#0b1220",
-  outlineColor: "#334155",
-  primaryColor: "#38bdf8",
-  onSurfaceColor: "#f8fafc",
-});
+export {
+  clearMiniMapCanvasCache,
+  DEFAULT_VR_MINIMAP_THEME,
+  filterMiniMapLayers,
+  renderMapCanvasFrame,
+  renderNavigationMiniMapDataUrl,
+  renderNavigationMiniMapPngBase64,
+  renderNavigationMiniMapRgba,
+};
+export type {
+  CanvasThemeColors,
+  MapCanvasRenderParams,
+  NavigationMiniMapRgbaResult,
+  RenderNavigationMiniMapOptions,
+};
 
 /** 自動ズームの下限（広域側） */
 export const MIN_MINIMAP_ZOOM = 15.2;
@@ -76,9 +88,6 @@ const ROAD_GRAPH_INTERSECTION_MAX_M = 220;
 /** 道路グラフフォールバック時の階層一致許容鉛直差（メートル） */
 const ROAD_GRAPH_INTERSECTION_MAX_ELEV_DIFF_M = 4.0;
 
-/** 現在地の縦方向画面比率（上から 70%） */
-const SELF_POSITION_SCREEN_Y_RATIO = 0.7;
-
 /** 前方中心シフト量（画面高さ比: 0.70 - 0.50 = 0.20） */
 const FORWARD_CENTER_SHIFT_RATIO = 0.2;
 
@@ -88,23 +97,11 @@ const TOP_FRAMING_MARGIN_RATIO = 0.08;
 /** 交差点フレーミング時の左右片側有効幅比率（中心から 0.41 * widthPx） */
 const LATERAL_USABLE_HALF_WIDTH_RATIO = 0.41;
 
-/** Web Mercator ズーム 0・赤道上の 1px あたりメートル数 */
-const METERS_PER_PX_Z0 = 156_543.03392;
-
-/** 既定タイルサイズ（px） */
-const DEFAULT_TILE_SIZE = 256;
-
-/** PNG DataURL 接頭辞 */
-const PNG_DATA_URL_PREFIX = "data:image/png;base64,";
-
-/** オフスクリーン Canvas キャッシュの最大サイズ種別数 */
-const MAX_CACHED_CANVASES = 8;
-
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 
-/** サイズキー（`WxH`）ごとのオフスクリーン Canvas 再利用キャッシュ */
-const miniMapCanvasCache = new Map<string, HTMLCanvasElement>();
+/** `RoadGraph` 参照ごとのノード次数マップキャッシュ */
+const roadGraphDegreeCache = new WeakMap<RoadGraph, Map<string, number>>();
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -148,32 +145,6 @@ export interface AutoZoomMiniMapViewportOptions {
   readonly tileSize?: number;
 }
 
-/** `renderNavigationMiniMapDataUrl` / `renderNavigationMiniMapPngBase64` の入力オプション */
-export interface RenderNavigationMiniMapOptions {
-  /** 描画に使用するビューポート */
-  readonly viewport: MapViewport;
-  /** 表示対象のレイヤー群 */
-  readonly layers: readonly MapLayerSource[];
-  /** 背景描画設定（既定 `{ kind: "none" }`） */
-  readonly background?: MapBackgroundConfig;
-  /** テーマ色（既定 `DEFAULT_VR_MINIMAP_THEME`） */
-  readonly theme?: CanvasThemeColors;
-  /** 選択中の地物（既定 `null`） */
-  readonly selectedFeature?: MapFeature | null;
-  /** ハイライト表示する検索結果一覧（省略可） */
-  readonly highlightedFeatures?: readonly MapSearchResult[];
-  /** 描画する経路計画（既定 `null`） */
-  readonly routePlan?: RoutePlan | null;
-  /** 現在地サンプル／スナップショット（既定 `null`） */
-  readonly position?: PositionSample | PositionSnapshot | null;
-  /** ワールド⇔地理座標変換パラメータ（省略可） */
-  readonly coordinateTransform?: WorldCoordinateTransform;
-  /** 背景画像取得コールバック（省略時は常に `null`） */
-  readonly getBackgroundImage?: (url: string) => CanvasImageCacheEntry | null;
-  /** XYZ タイル画像取得コールバック（省略時は常に `null`） */
-  readonly getTileImage?: (url: string) => CanvasImageCacheEntry | null;
-}
-
 interface UpcomingIntersectionTarget {
   readonly point: WorldPoint;
   readonly lookaheadPoint: WorldPoint;
@@ -205,7 +176,7 @@ export function computeAutoZoomMiniMapViewport(
   const heightPx = Math.max(1, sanitizeFinite(options.heightPx, 360));
   const tileSize = Math.max(
     1,
-    sanitizeFinite(options.tileSize, DEFAULT_TILE_SIZE),
+    sanitizeFinite(options.tileSize, MINIMAP_DEFAULT_TILE_SIZE),
   );
   const headingUp = options.headingUp ?? true;
   const alpha = clamp(
@@ -282,123 +253,18 @@ export function computeAutoZoomMiniMapViewport(
   };
 }
 
-/**
- * オフスクリーン Canvas へ VR 向け高コントラストミニマップを描画し PNG DataURL を返す
- *
- * Canvas 要素はサイズ単位でキャッシュ再利用する。DOM 非存在環境や描画不能時は `null` を返す。
- *
- * @param options ビューポート・レイヤー・経路・現在地・背景設定
- * @returns PNG DataURL（DOM 非存在時・描画不能時は `null`）
- */
-export function renderNavigationMiniMapDataUrl(
-  options: RenderNavigationMiniMapOptions,
-): string | null {
-  const { viewport } = options;
-  const width = Math.round(viewport.widthPx);
-  const height = Math.round(viewport.heightPx);
-  if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
-  ) {
-    return null;
-  }
-
-  const canvas = acquireOffscreenCanvas(width, height);
-  if (!canvas) return null;
-
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-
-  const nullImage = (): CanvasImageCacheEntry | null => null;
-  const renderParams: MapCanvasRenderParams = {
-    ctx,
-    viewport: { ...viewport, widthPx: width, heightPx: height },
-    theme: options.theme ?? DEFAULT_VR_MINIMAP_THEME,
-    background: options.background ?? { kind: "none" },
-    layers: options.layers,
-    selectedFeature: options.selectedFeature ?? null,
-    ...(options.highlightedFeatures
-      ? { highlightedFeatures: options.highlightedFeatures }
-      : {}),
-    routePlan: options.routePlan ?? null,
-    position: options.position ?? null,
-    ...(options.coordinateTransform
-      ? { coordinateTransform: options.coordinateTransform }
-      : {}),
-    getBackgroundImage: options.getBackgroundImage ?? nullImage,
-    getTileImage: options.getTileImage ?? nullImage,
-  };
-
-  try {
-    renderMapCanvasFrame(renderParams);
-    const dataUrl = canvas.toDataURL("image/png");
-    return dataUrl.startsWith(PNG_DATA_URL_PREFIX) ? dataUrl : null;
-  } catch {
-    miniMapCanvasCache.delete(`${width}x${height}`);
-    return null;
-  }
-}
-
-/**
- * オフスクリーン Canvas へ VR 向け高コントラストミニマップを描画し
- * DataURL 接頭辞を除いた純粋 PNG Base64 文字列を返す
- *
- * @param options ビューポート・レイヤー・経路・現在地・背景設定
- * @returns 純粋 PNG Base64 文字列（DOM 非存在時・描画不能時は `null`）
- */
-export function renderNavigationMiniMapPngBase64(
-  options: RenderNavigationMiniMapOptions,
-): string | null {
-  const dataUrl = renderNavigationMiniMapDataUrl(options);
-  if (!dataUrl || !dataUrl.startsWith(PNG_DATA_URL_PREFIX)) {
-    return null;
-  }
-  return dataUrl.slice(PNG_DATA_URL_PREFIX.length);
-}
-
-/**
- * 内部でキャッシュしているサイズ別オフスクリーン Canvas を破棄する
- */
-export function clearMiniMapCanvasCache(): void {
-  miniMapCanvasCache.clear();
-}
-
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
 
-function acquireOffscreenCanvas(
-  width: number,
-  height: number,
-): HTMLCanvasElement | null {
-  if (
-    typeof document === "undefined" ||
-    typeof document.createElement !== "function"
-  ) {
-    return null;
+function getRoadGraphDegreeMap(roadGraph: RoadGraph): Map<string, number> {
+  const cached = roadGraphDegreeCache.get(roadGraph);
+  if (cached) return cached;
+  const degree = new Map<string, number>();
+  for (const edge of roadGraph.edges) {
+    degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
+    degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
   }
-  const key = `${width}x${height}`;
-  const existing = miniMapCanvasCache.get(key);
-  if (existing) {
-    // LRU 風に末尾へ移動
-    miniMapCanvasCache.delete(key);
-    miniMapCanvasCache.set(key, existing);
-    return existing;
-  }
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  miniMapCanvasCache.set(key, canvas);
-  while (miniMapCanvasCache.size > MAX_CACHED_CANVASES) {
-    const oldestKey = miniMapCanvasCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    miniMapCanvasCache.delete(oldestKey);
-  }
-  return canvas;
+  roadGraphDegreeCache.set(roadGraph, degree);
+  return degree;
 }
 
 function resolveBearingDeg(
@@ -582,11 +448,7 @@ function findUpcomingRoadGraphIntersection(
   transform: WorldCoordinateTransform,
   roadGraph: RoadGraph,
 ): UpcomingIntersectionTarget | null {
-  const degree = new Map<string, number>();
-  for (const edge of roadGraph.edges) {
-    degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
-    degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
-  }
+  const degree = getRoadGraphDegreeMap(roadGraph);
 
   const rad = bearingDeg * DEG_TO_RAD;
   const sinB = Math.sin(rad);
@@ -754,18 +616,8 @@ function aheadDistanceToZoom(
   const metersPerPx = safeAhead / (SELF_POSITION_SCREEN_Y_RATIO * heightPx);
   const cosLat = Math.max(0.05, Math.cos(latDeg * DEG_TO_RAD));
   return Math.log2(
-    (METERS_PER_PX_Z0 * cosLat * (DEFAULT_TILE_SIZE / tileSize)) / metersPerPx,
-  );
-}
-
-function zoomToMetersPerPx(
-  zoom: number,
-  latDeg: number,
-  tileSize: number,
-): number {
-  const cosLat = Math.max(0.05, Math.cos(latDeg * DEG_TO_RAD));
-  return (
-    ((METERS_PER_PX_Z0 * cosLat) / 2 ** zoom) * (DEFAULT_TILE_SIZE / tileSize)
+    (METERS_PER_PX_Z0 * cosLat * (MINIMAP_DEFAULT_TILE_SIZE / tileSize)) /
+      metersPerPx,
   );
 }
 

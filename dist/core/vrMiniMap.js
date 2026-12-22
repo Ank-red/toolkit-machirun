@@ -1,14 +1,28 @@
 import { geoToWorld, worldToGeo } from "./geo.js";
 import { renderMapCanvasFrame } from "./mapCanvasRenderer.js";
 import { distance3D, projectPointToSegment2D } from "./roadGraph.js";
+import {
+  clearMiniMapCanvasCache,
+  DEFAULT_VR_MINIMAP_THEME,
+  filterMiniMapLayers,
+  METERS_PER_PX_Z0,
+  MINIMAP_DEFAULT_TILE_SIZE,
+  renderNavigationMiniMapDataUrl,
+  renderNavigationMiniMapPngBase64,
+  renderNavigationMiniMapRgba,
+  SELF_POSITION_SCREEN_Y_RATIO,
+  zoomToMetersPerPx,
+} from "./vrMiniMapRender.js";
 
-export { renderMapCanvasFrame };
-export const DEFAULT_VR_MINIMAP_THEME = Object.freeze({
-  bgSurface: "#0b1220",
-  outlineColor: "#334155",
-  primaryColor: "#38bdf8",
-  onSurfaceColor: "#f8fafc",
-});
+export {
+  clearMiniMapCanvasCache,
+  DEFAULT_VR_MINIMAP_THEME,
+  filterMiniMapLayers,
+  renderMapCanvasFrame,
+  renderNavigationMiniMapDataUrl,
+  renderNavigationMiniMapPngBase64,
+  renderNavigationMiniMapRgba,
+};
 export const MIN_MINIMAP_ZOOM = 15.2;
 export const MAX_MINIMAP_ZOOM = 18.6;
 export const DEFAULT_MINIMAP_ZOOM_SMOOTHING = 0.35;
@@ -18,24 +32,19 @@ const INTERSECTION_TRANSITION_SPAN_M = 60;
 const INTERSECTION_LOOKAHEAD_M = 30;
 const ROAD_GRAPH_INTERSECTION_MAX_M = 220;
 const ROAD_GRAPH_INTERSECTION_MAX_ELEV_DIFF_M = 4;
-const SELF_POSITION_SCREEN_Y_RATIO = 0.7;
 const FORWARD_CENTER_SHIFT_RATIO = 0.2;
 const TOP_FRAMING_MARGIN_RATIO = 0.08;
 const LATERAL_USABLE_HALF_WIDTH_RATIO = 0.41;
-const METERS_PER_PX_Z0 = 156543.03392;
-const DEFAULT_TILE_SIZE = 256;
-const PNG_DATA_URL_PREFIX = "data:image/png;base64,";
-const MAX_CACHED_CANVASES = 8;
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
-const miniMapCanvasCache = new Map();
+const roadGraphDegreeCache = new WeakMap();
 export function computeAutoZoomMiniMapViewport(options) {
   const { position, coordinateTransform } = options;
   const widthPx = Math.max(1, sanitizeFinite(options.widthPx, 360));
   const heightPx = Math.max(1, sanitizeFinite(options.heightPx, 360));
   const tileSize = Math.max(
     1,
-    sanitizeFinite(options.tileSize, DEFAULT_TILE_SIZE),
+    sanitizeFinite(options.tileSize, MINIMAP_DEFAULT_TILE_SIZE),
   );
   const headingUp = options.headingUp ?? true;
   const alpha = clamp(
@@ -105,86 +114,16 @@ export function computeAutoZoomMiniMapViewport(options) {
     bearingDeg,
   };
 }
-export function renderNavigationMiniMapDataUrl(options) {
-  const { viewport } = options;
-  const width = Math.round(viewport.widthPx);
-  const height = Math.round(viewport.heightPx);
-  if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
-  ) {
-    return null;
+function getRoadGraphDegreeMap(roadGraph) {
+  const cached = roadGraphDegreeCache.get(roadGraph);
+  if (cached) return cached;
+  const degree = new Map();
+  for (const edge of roadGraph.edges) {
+    degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
+    degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
   }
-  const canvas = acquireOffscreenCanvas(width, height);
-  if (!canvas) return null;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  const nullImage = () => null;
-  const renderParams = {
-    ctx,
-    viewport: { ...viewport, widthPx: width, heightPx: height },
-    theme: options.theme ?? DEFAULT_VR_MINIMAP_THEME,
-    background: options.background ?? { kind: "none" },
-    layers: options.layers,
-    selectedFeature: options.selectedFeature ?? null,
-    ...(options.highlightedFeatures
-      ? { highlightedFeatures: options.highlightedFeatures }
-      : {}),
-    routePlan: options.routePlan ?? null,
-    position: options.position ?? null,
-    ...(options.coordinateTransform
-      ? { coordinateTransform: options.coordinateTransform }
-      : {}),
-    getBackgroundImage: options.getBackgroundImage ?? nullImage,
-    getTileImage: options.getTileImage ?? nullImage,
-  };
-  try {
-    renderMapCanvasFrame(renderParams);
-    const dataUrl = canvas.toDataURL("image/png");
-    return dataUrl.startsWith(PNG_DATA_URL_PREFIX) ? dataUrl : null;
-  } catch {
-    miniMapCanvasCache.delete(`${width}x${height}`);
-    return null;
-  }
-}
-export function renderNavigationMiniMapPngBase64(options) {
-  const dataUrl = renderNavigationMiniMapDataUrl(options);
-  if (!dataUrl || !dataUrl.startsWith(PNG_DATA_URL_PREFIX)) {
-    return null;
-  }
-  return dataUrl.slice(PNG_DATA_URL_PREFIX.length);
-}
-export function clearMiniMapCanvasCache() {
-  miniMapCanvasCache.clear();
-}
-function acquireOffscreenCanvas(width, height) {
-  if (
-    typeof document === "undefined" ||
-    typeof document.createElement !== "function"
-  ) {
-    return null;
-  }
-  const key = `${width}x${height}`;
-  const existing = miniMapCanvasCache.get(key);
-  if (existing) {
-    miniMapCanvasCache.delete(key);
-    miniMapCanvasCache.set(key, existing);
-    return existing;
-  }
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  miniMapCanvasCache.set(key, canvas);
-  while (miniMapCanvasCache.size > MAX_CACHED_CANVASES) {
-    const oldestKey = miniMapCanvasCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    miniMapCanvasCache.delete(oldestKey);
-  }
-  return canvas;
+  roadGraphDegreeCache.set(roadGraph, degree);
+  return degree;
 }
 function resolveBearingDeg(
   headingUp,
@@ -347,11 +286,7 @@ function findUpcomingRoadGraphIntersection(
   transform,
   roadGraph,
 ) {
-  const degree = new Map();
-  for (const edge of roadGraph.edges) {
-    degree.set(edge.from, (degree.get(edge.from) ?? 0) + 1);
-    degree.set(edge.to, (degree.get(edge.to) ?? 0) + 1);
-  }
+  const degree = getRoadGraphDegreeMap(roadGraph);
   const rad = bearingDeg * DEG_TO_RAD;
   const sinB = Math.sin(rad);
   const cosB = Math.cos(rad);
@@ -492,13 +427,8 @@ function aheadDistanceToZoom(aheadM, heightPx, latDeg, tileSize) {
   const metersPerPx = safeAhead / (SELF_POSITION_SCREEN_Y_RATIO * heightPx);
   const cosLat = Math.max(0.05, Math.cos(latDeg * DEG_TO_RAD));
   return Math.log2(
-    (METERS_PER_PX_Z0 * cosLat * (DEFAULT_TILE_SIZE / tileSize)) / metersPerPx,
-  );
-}
-function zoomToMetersPerPx(zoom, latDeg, tileSize) {
-  const cosLat = Math.max(0.05, Math.cos(latDeg * DEG_TO_RAD));
-  return (
-    ((METERS_PER_PX_Z0 * cosLat) / 2 ** zoom) * (DEFAULT_TILE_SIZE / tileSize)
+    (METERS_PER_PX_Z0 * cosLat * (MINIMAP_DEFAULT_TILE_SIZE / tileSize)) /
+      metersPerPx,
   );
 }
 function clamp(value, min, max) {

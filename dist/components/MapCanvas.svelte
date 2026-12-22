@@ -13,7 +13,15 @@
   import { renderMapCanvasFrame } from "../core/mapCanvasRenderer.js";
   const MAX_TILE_CACHE_ENTRIES = 128;
   const CLICK_MOVE_THRESHOLD_PX = 6;
+  const FOLLOW_CENTER_EPSILON_DEG = 0.0000032;
+  const HEADING_BEARING_EPSILON_DEG = 0.8;
   const DEFAULT_CENTER = { lon: 0, lat: 0 };
+  const DEFAULT_THEME_COLORS = {
+    bgSurface: "#1d1b20",
+    outlineColor: "#49454f",
+    primaryColor: "#6750a4",
+    onSurfaceColor: "#e6e1e5",
+  };
   let {
     layers,
     background = { kind: "none" },
@@ -43,6 +51,7 @@
   const tileCache = new Map();
   let bgImageUrl = "";
   let bgImageEntry = null;
+  let cachedTheme = DEFAULT_THEME_COLORS;
   let rafId = 0;
   let activePointers = new Map();
   let dragStartPoint = null;
@@ -118,6 +127,25 @@
     bgImageEntry = createCachedImage(safeUrl);
     return bgImageEntry;
   }
+  function refreshThemeColors() {
+    const canvas = canvasEl;
+    if (!canvas || typeof getComputedStyle !== "function") return;
+    const styles = getComputedStyle(canvas);
+    cachedTheme = {
+      bgSurface:
+        styles.getPropertyValue("--surface-container-low").trim() ||
+        DEFAULT_THEME_COLORS.bgSurface,
+      outlineColor:
+        styles.getPropertyValue("--outline-variant").trim() ||
+        DEFAULT_THEME_COLORS.outlineColor,
+      primaryColor:
+        styles.getPropertyValue("--primary").trim() ||
+        DEFAULT_THEME_COLORS.primaryColor,
+      onSurfaceColor:
+        styles.getPropertyValue("--on-surface").trim() ||
+        DEFAULT_THEME_COLORS.onSurfaceColor,
+    };
+  }
   function draw() {
     const canvas = canvasEl;
     if (!canvas || widthPx <= 0 || heightPx <= 0) return;
@@ -130,22 +158,12 @@
     }
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const styles = getComputedStyle(canvas);
     ctx.save();
     ctx.scale(dpr, dpr);
     renderMapCanvasFrame({
       ctx,
       viewport: currentViewport,
-      theme: {
-        bgSurface:
-          styles.getPropertyValue("--surface-container-low").trim() ||
-          "#1d1b20",
-        outlineColor:
-          styles.getPropertyValue("--outline-variant").trim() || "#49454f",
-        primaryColor: styles.getPropertyValue("--primary").trim() || "#6750a4",
-        onSurfaceColor:
-          styles.getPropertyValue("--on-surface").trim() || "#e6e1e5",
-      },
+      theme: cachedTheme,
       background,
       layers,
       selectedFeature,
@@ -301,7 +319,10 @@
     if (yaw !== undefined && Number.isFinite(yaw)) {
       const targetBearing = wrap360(yaw);
       const diff = shortestAngleDiffDeg(currentBearing, targetBearing);
-      if (switchedToHeadingUp || Math.abs(diff) > 0.05) {
+      if (
+        switchedToHeadingUp ||
+        Math.abs(diff) >= HEADING_BEARING_EPSILON_DEG
+      ) {
         bearingDeg = targetBearing;
       }
     }
@@ -316,8 +337,8 @@
       : { lon: pos.x, lat: pos.z, alt: pos.y };
     const currentCenter = untrack(() => center);
     if (
-      Math.abs(currentCenter.lon - nextGeo.lon) > 0.000000001 ||
-      Math.abs(currentCenter.lat - nextGeo.lat) > 0.000000001
+      Math.abs(currentCenter.lon - nextGeo.lon) >= FOLLOW_CENTER_EPSILON_DEG ||
+      Math.abs(currentCenter.lat - nextGeo.lat) >= FOLLOW_CENTER_EPSILON_DEG
     ) {
       center = { lon: nextGeo.lon, lat: nextGeo.lat };
     }
@@ -351,8 +372,26 @@
       heightPx = Math.max(0, Math.floor(rect.height));
     };
     updateSize();
+    refreshThemeColors();
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
+    let themeObserver = null;
+    if (
+      typeof MutationObserver !== "undefined" &&
+      typeof document !== "undefined" &&
+      document.documentElement
+    ) {
+      themeObserver = new MutationObserver(() => {
+        if (disposed) return;
+        refreshThemeColors();
+        renderTick += 1;
+        scheduleRender();
+      });
+      themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["class", "data-theme"],
+      });
+    }
     if (typeof document !== "undefined" && document.fonts?.ready) {
       document.fonts.ready.then(() => {
         if (disposed) return;
@@ -363,6 +402,7 @@
     return () => {
       disposed = true;
       observer.disconnect();
+      themeObserver?.disconnect();
       if (rafId !== 0) cancelAnimationFrame(rafId);
       tileCache.clear();
       bgImageEntry = null;

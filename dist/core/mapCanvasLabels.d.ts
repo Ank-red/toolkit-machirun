@@ -84,7 +84,14 @@ export declare function computeLabelAabb(
 export declare class CanvasLabelQueue {
   #private;
   /**
-   * 描画候補ラベルをキューへ追加する
+   * 画面寸法を渡すと `add()` 時点で余白 `140px` 外の候補を事前除外する
+   *
+   * @param viewportWidthPx ビューポート幅（CSS px、省略可）
+   * @param viewportHeightPx ビューポート高さ（CSS px、省略可）
+   */
+  constructor(viewportWidthPx?: number, viewportHeightPx?: number);
+  /**
+   * 描画候補ラベルをキューへ追加する（画面寸法指定時は余白 `140px` 外を事前除外する）
    */
   add(candidate: CanvasLabelCandidate): void;
   /**
