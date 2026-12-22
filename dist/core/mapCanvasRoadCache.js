@@ -1,11 +1,19 @@
 import { getFeatureGeoBounds, intersectsGeoBounds } from "./mapCanvasBounds.js";
 export const FOOTWAY_MIN_ZOOM = 14.5;
 const roadLayerCache = new WeakMap();
+export function isRailwayFeature(feature, layerCategory) {
+  return (
+    layerCategory === "railway" ||
+    feature.properties.category === "railway" ||
+    feature.properties.featureKind === "railway"
+  );
+}
 export function getCachedRoadLayerData(collection) {
   const cached = roadLayerCache.get(collection);
   if (cached) return cached;
   const tunnelSegments = [];
   const surfaceSegments = [];
+  const railwaySegments = [];
   for (const feature of collection.features) {
     const rawClass = feature.properties.roadClass;
     const roadClass =
@@ -26,7 +34,11 @@ export function getCachedRoadLayerData(collection) {
           : "surface";
     const isTunnel =
       feature.properties.isTunnel === true || structure === "tunnel";
-    const target = isTunnel ? tunnelSegments : surfaceSegments;
+    const target = isRailwayFeature(feature)
+      ? railwaySegments
+      : isTunnel
+        ? tunnelSegments
+        : surfaceSegments;
     const { geometry } = feature;
     if (geometry.type === "LineString") {
       target.push({
@@ -60,7 +72,11 @@ export function getCachedRoadLayerData(collection) {
   surfaceSegments.sort(
     (a, b) => roadClassRank(a.roadClass) - roadClassRank(b.roadClass),
   );
-  const data = { tunnelSegments, surfaceSegments };
+  const data = {
+    tunnelSegments,
+    surfaceSegments,
+    railwaySegments,
+  };
   roadLayerCache.set(collection, data);
   return data;
 }

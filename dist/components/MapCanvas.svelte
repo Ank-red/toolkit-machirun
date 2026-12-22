@@ -7,9 +7,17 @@
     worldToGeo,
   } from "../core/geo.js";
   import {
+    basemapToBackgroundConfig,
     findNearestPlaceAtScreenPoint,
+    resolveActiveBasemapId,
     validateMapAssetUrl,
   } from "../core/layers.js";
+  import {
+    clampCenterToMaxBounds,
+    computeEffectiveMinZoom,
+    computeFitBoundsViewport,
+    DEFAULT_MAX_BOUNDS_PADDING_RATIO,
+  } from "../core/mapCanvasBounds.js";
   import { renderMapCanvasFrame } from "../core/mapCanvasRenderer.js";
   const MAX_TILE_CACHE_ENTRIES = 128;
   const CLICK_MOVE_THRESHOLD_PX = 6;
@@ -25,6 +33,10 @@
   let {
     layers,
     background = { kind: "none" },
+    basemaps = [],
+    activeBasemapId = $bindable(""),
+    onBasemapChange = undefined,
+    showBasemapSwitcher = true,
     coordinateTransform = undefined,
     center = $bindable(DEFAULT_CENTER),
     zoom = $bindable(14),
@@ -33,6 +45,8 @@
     followPosition = $bindable(false),
     minZoom = 1,
     maxZoom = 20,
+    maxBounds = undefined,
+    maxBoundsPaddingRatio = DEFAULT_MAX_BOUNDS_PADDING_RATIO,
     selectedFeature = null,
     highlightedFeatures = undefined,
     allowHiddenPoiSelect = false,
@@ -58,14 +72,54 @@
   let didDragMove = false;
   let lastPinchDist = 0;
   let prevOrientationMode = orientationMode;
+  const resolvedBasemapId = $derived(
+    resolveActiveBasemapId(basemaps, activeBasemapId),
+  );
+  const activeBasemap = $derived(
+    basemaps.find((entry) => entry.id === resolvedBasemapId) ?? null,
+  );
+  const effectiveBackground = $derived(
+    activeBasemap ? basemapToBackgroundConfig(activeBasemap) : background,
+  );
+  const activeTileSize = $derived(
+    effectiveBackground.kind === "xyz"
+      ? (effectiveBackground.tileSize ?? 256)
+      : 256,
+  );
+  const effectiveMinZoom = $derived(
+    computeEffectiveMinZoom(
+      minZoom,
+      maxBounds,
+      widthPx,
+      heightPx,
+      activeTileSize,
+      maxZoom,
+    ),
+  );
   const currentViewport = $derived({
     center,
     zoom,
     widthPx,
     heightPx,
     bearingDeg,
-    tileSize: background.kind === "xyz" ? (background.tileSize ?? 256) : 256,
+    tileSize: activeTileSize,
   });
+  export function fitToBounds(bounds, paddingPx = 24) {
+    const fitted = computeFitBoundsViewport(bounds, widthPx, heightPx, {
+      paddingPx,
+      minZoom: effectiveMinZoom,
+      maxZoom,
+      tileSize: activeTileSize,
+    });
+    if (!fitted) return;
+    zoom = fitted.zoom;
+    center = clampCenterToMaxBounds(
+      fitted.center,
+      maxBounds,
+      maxBoundsPaddingRatio,
+    );
+    notifyViewport();
+  }
   function wrap360(deg) {
     return ((deg % 360) + 360) % 360;
   }
@@ -96,6 +150,11 @@
     };
     image.src = safeUrl;
     return entry;
+  }
+  function peekTileCache(url) {
+    const safeUrl = validateMapAssetUrl(url);
+    if (!safeUrl) return null;
+    return tileCache.get(safeUrl) ?? null;
   }
   function touchTileCache(url) {
     const safeUrl = validateMapAssetUrl(url);
@@ -164,7 +223,7 @@
       ctx,
       viewport: currentViewport,
       theme: cachedTheme,
-      background,
+      background: effectiveBackground,
       layers,
       selectedFeature,
       highlightedFeatures,
@@ -173,6 +232,7 @@
       coordinateTransform,
       getBackgroundImage: ensureBackgroundImage,
       getTileImage: touchTileCache,
+      peekTileImage: peekTileCache,
     });
     ctx.restore();
   }
@@ -181,26 +241,36 @@
   }
   function panByPixels(dx, dy) {
     const vp = currentViewport;
-    center = unprojectScreenToGeo(
+    const rawCenter = unprojectScreenToGeo(
       { x: vp.widthPx * 0.5 - dx, y: vp.heightPx * 0.5 - dy },
       vp,
+    );
+    center = clampCenterToMaxBounds(
+      rawCenter,
+      maxBounds,
+      maxBoundsPaddingRatio,
     );
     notifyViewport();
   }
   function zoomAroundPoint(nextZoomRaw, focalX, focalY) {
-    const nextZoom = Math.max(minZoom, Math.min(maxZoom, nextZoomRaw));
+    const nextZoom = Math.max(effectiveMinZoom, Math.min(maxZoom, nextZoomRaw));
     if (nextZoom === zoom) return;
     const vp = currentViewport;
     const beforeGeo = unprojectScreenToGeo({ x: focalX, y: focalY }, vp);
     const afterVp = { ...vp, zoom: nextZoom };
     const afterPt = projectGeoToScreen(beforeGeo, afterVp);
     zoom = nextZoom;
-    center = unprojectScreenToGeo(
+    const rawCenter = unprojectScreenToGeo(
       {
         x: vp.widthPx * 0.5 + (afterPt.x - focalX),
         y: vp.heightPx * 0.5 + (afterPt.y - focalY),
       },
       afterVp,
+    );
+    center = clampCenterToMaxBounds(
+      rawCenter,
+      maxBounds,
+      maxBoundsPaddingRatio,
     );
     notifyViewport();
   }
@@ -287,9 +357,25 @@
     const pt = getCanvasLocalPoint(event);
     zoomAroundPoint(zoom + (event.deltaY < 0 ? 0.5 : -0.5), pt.x, pt.y);
   }
+  function selectBasemap(id) {
+    if (id === resolvedBasemapId) return;
+    activeBasemapId = id;
+    onBasemapChange?.(id);
+  }
   function toggleOrientationMode() {
-    orientationMode =
-      orientationMode === "north-up" ? "heading-up" : "north-up";
+    const nextMode = orientationMode === "north-up" ? "heading-up" : "north-up";
+    orientationMode = nextMode;
+    prevOrientationMode = nextMode;
+    if (nextMode === "north-up") {
+      bearingDeg = 0;
+      notifyViewport();
+      return;
+    }
+    const yaw = position?.yawDeg;
+    if (yaw !== undefined && Number.isFinite(yaw)) {
+      bearingDeg = wrap360(yaw);
+    }
+    notifyViewport();
   }
   function recenterOnPosition() {
     if (!position) return;
@@ -300,12 +386,15 @@
           coordinateTransform,
         )
       : { lon: position.x, lat: position.z, alt: position.y };
-    center = { lon: target.lon, lat: target.lat };
+    center = clampCenterToMaxBounds(
+      { lon: target.lon, lat: target.lat },
+      maxBounds,
+      maxBoundsPaddingRatio,
+    );
     notifyViewport();
   }
   $effect(() => {
     const mode = orientationMode;
-    const yaw = position?.yawDeg;
     const currentBearing = untrack(() => bearingDeg);
     const switchedToHeadingUp =
       mode === "heading-up" && prevOrientationMode !== "heading-up";
@@ -316,6 +405,7 @@
       }
       return;
     }
+    const yaw = position?.yawDeg;
     if (yaw !== undefined && Number.isFinite(yaw)) {
       const targetBearing = wrap360(yaw);
       const diff = shortestAngleDiffDeg(currentBearing, targetBearing);
@@ -335,24 +425,54 @@
     const nextGeo = transform
       ? worldToGeo({ x: pos.x, y: pos.y, z: pos.z }, transform)
       : { lon: pos.x, lat: pos.z, alt: pos.y };
+    const clamped = clampCenterToMaxBounds(
+      { lon: nextGeo.lon, lat: nextGeo.lat },
+      maxBounds,
+      maxBoundsPaddingRatio,
+    );
     const currentCenter = untrack(() => center);
     if (
-      Math.abs(currentCenter.lon - nextGeo.lon) >= FOLLOW_CENTER_EPSILON_DEG ||
-      Math.abs(currentCenter.lat - nextGeo.lat) >= FOLLOW_CENTER_EPSILON_DEG
+      Math.abs(currentCenter.lon - clamped.lon) >= FOLLOW_CENTER_EPSILON_DEG ||
+      Math.abs(currentCenter.lat - clamped.lat) >= FOLLOW_CENTER_EPSILON_DEG
     ) {
-      center = { lon: nextGeo.lon, lat: nextGeo.lat };
+      center = clamped;
+    }
+  });
+  $effect(() => {
+    if (!maxBounds) return;
+    const minZ = effectiveMinZoom;
+    const currentZoom = untrack(() => zoom);
+    if (currentZoom < minZ) {
+      zoom = minZ;
+    }
+    const currentCenter = untrack(() => center);
+    const clamped = clampCenterToMaxBounds(
+      currentCenter,
+      maxBounds,
+      maxBoundsPaddingRatio,
+    );
+    if (
+      clamped.lon !== currentCenter.lon ||
+      clamped.lat !== currentCenter.lat
+    ) {
+      center = clamped;
     }
   });
   $effect(() => {
     scheduleRender([
       layers,
       background,
+      basemaps,
+      activeBasemapId,
+      effectiveBackground,
       coordinateTransform,
       center,
       zoom,
       bearingDeg,
       orientationMode,
       followPosition,
+      maxBounds,
+      effectiveMinZoom,
       widthPx,
       heightPx,
       selectedFeature,
@@ -430,6 +550,7 @@
           "circle small elevated",
           orientationMode === "heading-up" ? "primary" : "surface-container",
         ]}
+        aria-pressed={orientationMode === "heading-up"}
         aria-label={orientationMode === "heading-up"
           ? "北向き固定へ切替"
           : "進行方向追従へ切替"}
@@ -449,6 +570,7 @@
             "circle small elevated",
             followPosition ? "primary" : "surface-container",
           ]}
+          aria-pressed={followPosition}
           aria-label="現在地へ戻って追従"
           title="現在地へ追従"
           onclick={recenterOnPosition}
@@ -456,6 +578,25 @@
           <i>my_location</i>
         </button>
       {/if}
+    </nav>
+  {/if}
+
+  {#if showBasemapSwitcher && basemaps.length > 1}
+    <nav class="ank-map-basemap-switcher" aria-label="背景地図切替">
+      {#each basemaps as entry (entry.id)}
+        <button
+          type="button"
+          class={[
+            "small elevated ank-basemap-btn",
+            entry.id === resolvedBasemapId ? "primary" : "surface-container",
+          ]}
+          aria-pressed={entry.id === resolvedBasemapId}
+          title={entry.attribution ?? entry.label}
+          onclick={() => selectBasemap(entry.id)}
+        >
+          {entry.label}
+        </button>
+      {/each}
     </nav>
   {/if}
 </div>
@@ -491,6 +632,26 @@
     margin: 0;
     position: absolute;
     z-index: 2;
+  }
+
+  .ank-map-basemap-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    inset-block-end: 2.5rem;
+    inset-inline-start: 0.75rem;
+    margin: 0;
+    max-inline-size: calc(100% - 1.5rem);
+    position: absolute;
+    z-index: 2;
+  }
+
+  .ank-basemap-btn {
+    block-size: 1.75rem;
+    font-size: 0.75rem;
+    margin: 0;
+    min-inline-size: 0;
+    padding-inline: 0.6rem;
   }
 
   .ank-compass-needle {

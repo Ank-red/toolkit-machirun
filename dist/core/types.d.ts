@@ -9,12 +9,42 @@ export type MapLayerCategory =
   | "bus-route"
   | "bus-stop"
   | "road"
+  | "railway"
   | "building"
   | "public"
   | "tourism"
   | "shop"
   | "landmark"
   | "custom";
+/** 地図背景レイヤーの種別 */
+export type MapBasemapKind = "vector" | "xyz" | "image";
+/** 地図マニフェストまたは UI で切替可能な背景レイヤー定義 */
+export interface MapBasemapEntry {
+  /** 背景レイヤー識別子（配列内一意） */
+  readonly id: string;
+  /** 利用者向け表示ラベル */
+  readonly label: string;
+  /** 背景種別（ベクター地図・XYZ タイル・単一画像） */
+  readonly kind: MapBasemapKind;
+  /** タイル URL テンプレート（`{z}/{x}/{y}` または `{-y}`）または画像 URL（`vector` 時は省略可） */
+  readonly url?: string;
+  /** 背景の有効地理境界（省略可） */
+  readonly bounds?: GeoBounds;
+  /** 表示・取得する最小ズームレベル（0 〜 22、省略可） */
+  readonly minZoom?: number;
+  /** 表示・取得する最大ズームレベル（minZoom 〜 22、省略可） */
+  readonly maxZoom?: number;
+  /** 実配信タイルの最大ネイティブズーム（超過時は親タイルを拡大描画、0 〜 22、省略可） */
+  readonly maxNativeZoom?: number;
+  /** タイル 1 辺の基準ピクセル数（既定 `256`） */
+  readonly tileSize?: number;
+  /** 背景の不透明度（0 〜 1、既定 `1`） */
+  readonly opacity?: number;
+  /** 著作権・出典表記（省略可） */
+  readonly attribution?: string;
+  /** 既定背景として選択するか（省略可） */
+  readonly isDefault?: boolean;
+}
 /** 経路探索および表示の移動手段 */
 export type TravelMode = "driving" | "transit" | "walking";
 /** 地図回転の向き追従モード */
@@ -206,6 +236,8 @@ export type MapBackgroundConfig =
       readonly minZoom: number;
       /** 取得する最大ズームレベル（minZoom 〜 22） */
       readonly maxZoom: number;
+      /** 実配信タイルの最大ネイティブズーム（超過時は親タイルを切り抜いて拡大描画、省略可） */
+      readonly maxNativeZoom?: number;
       /** タイル取得を制限する地理境界（省略時は全世界） */
       readonly bounds?: GeoBounds;
       /** 不透明度（0 〜 1、既定 `1`） */
@@ -244,6 +276,8 @@ export interface CategoryVisualSpec {
   readonly zIndex: number;
   /** 既定の表示状態 */
   readonly defaultVisible: boolean;
+  /** 線地物の既定破線パターン（px 交互長、省略時は実線） */
+  readonly dashPattern?: readonly number[];
 }
 /** レイヤー一覧マニフェストの単一エントリ */
 export interface MapLayerManifestEntry {
@@ -325,6 +359,10 @@ export interface MapManifestV2 {
   readonly layers: readonly MapLayerManifestEntry[];
   /** 背景タイルセット一覧（省略可） */
   readonly tiles?: readonly MapTileManifestEntry[];
+  /** 切替可能な背景レイヤー一覧（省略可） */
+  readonly basemaps?: readonly MapBasemapEntry[];
+  /** 既定で選択される背景レイヤー ID（省略可） */
+  readonly defaultBasemapId?: string;
   /** 事前構築済み道路グラフ JSON URL（省略可） */
   readonly roadGraphUrl?: string;
 }

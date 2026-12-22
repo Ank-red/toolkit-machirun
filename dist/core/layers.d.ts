@@ -5,6 +5,10 @@
  * v1 / v2 マニフェストを統一された `MapManifestV2` へ正規化する。
  */
 import { resolveManifestAssetUrl, validateMapAssetUrl } from "./assetUrl.js";
+import {
+  basemapToBackgroundConfig,
+  resolveActiveBasemapId,
+} from "./basemaps.js";
 import type {
   FindNearestPlaceOptions,
   SearchMapFeaturesOptions,
@@ -21,7 +25,12 @@ import type {
   MapViewport,
   ScreenPoint,
 } from "./types.js";
-export { resolveManifestAssetUrl, validateMapAssetUrl };
+export {
+  basemapToBackgroundConfig,
+  resolveActiveBasemapId,
+  resolveManifestAssetUrl,
+  validateMapAssetUrl,
+};
 export type { FindNearestPlaceOptions, SearchMapFeaturesOptions };
 /** 既定の安全上限地物数 */
 export declare const DEFAULT_MAX_FEATURES = 50000;

@@ -366,6 +366,12 @@ function extractPolylines(inputs, options, defaultOneWay) {
   for (const input of inputs) {
     for (const feature of input.collection.features) {
       const { geometry, properties } = feature;
+      if (
+        properties.category === "railway" ||
+        properties.featureKind === "railway"
+      ) {
+        continue;
+      }
       const oneWay =
         typeof properties.oneWay === "boolean"
           ? properties.oneWay

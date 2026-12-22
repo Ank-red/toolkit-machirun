@@ -6,13 +6,33 @@ import {
 const EARTH_RADIUS_M = 6371008.8;
 const DEG_TO_RAD = Math.PI / 180;
 const DEFAULT_PLACE_MAX_DISTANCE_PX = 28;
-const NON_POI_CATEGORIES = new Set(["building", "road", "bus-route"]);
+const NON_POI_CATEGORIES = new Set([
+  "building",
+  "road",
+  "railway",
+  "bus-route",
+]);
+const CATEGORY_SEARCH_BOOST = {
+  landmark: 45,
+  public: 40,
+  railway: 35,
+  "bus-stop": 30,
+  tourism: 30,
+  shop: 15,
+  "bus-route": 10,
+  building: 0,
+  road: 0,
+  custom: 0,
+};
+const MAJOR_FACILITY_SUFFIX_PATTERN =
+  /(?:駅|市役所|区役所|町役場|村役場|庁舎|病院|総合病院|診療所|空港|港|ターミナル|操車場|車両基地|車庫|消防署|警察署|図書館|博物館|美術館|大学)$/;
+const MAJOR_FACILITY_BOOST = 25;
 export function searchMapFeaturesWithResolver(
   layers,
   resolveCategory,
   options = {},
 ) {
-  const query = normalizeText(options.query ?? "");
+  const query = normalizeSearchText(options.query ?? "");
   const categoryFilter =
     options.categories && options.categories.length > 0
       ? new Set(options.categories)
@@ -26,7 +46,7 @@ export function searchMapFeaturesWithResolver(
   const results = [];
   for (const layer of layers) {
     const layerName = layer.entry.name;
-    const layerNorm = normalizeText(layerName);
+    const layerNorm = normalizeSearchText(layerName);
     for (const feature of layer.collection.features) {
       const spec = resolveCategory(
         typeof feature.properties.category === "string"
@@ -37,16 +57,29 @@ export function searchMapFeaturesWithResolver(
       const center = extractFeatureCenter(feature);
       if (!center) continue;
       const primaryNames = extractPrimaryNames(feature);
+      const aliases = extractAliases(feature);
+      const tags = extractTags(feature);
+      const description =
+        typeof feature.properties.description === "string"
+          ? feature.properties.description
+          : "";
+      const categoryBoost = computeImportanceBoost(
+        spec.category,
+        primaryNames,
+        tags,
+      );
       const score =
         query.length === 0
-          ? primaryNames.length > 0
-            ? 50
-            : 10
+          ? (primaryNames.length > 0 ? 50 : 10) + categoryBoost
           : computeSearchScore(
               query,
               primaryNames,
+              aliases,
+              tags,
+              normalizeSearchText(description),
               layerNorm,
-              normalizeText(spec.label),
+              normalizeSearchText(spec.label),
+              categoryBoost,
             );
       if (score <= 0) continue;
       const distanceM = options.referencePoint
@@ -204,8 +237,18 @@ export function extractFeatureCenter(feature) {
     }
   }
 }
-function normalizeText(value) {
-  return value.normalize("NFKC").trim().toLowerCase();
+function normalizeSearchText(value) {
+  const nfkc = value.normalize("NFKC").toLowerCase();
+  let out = "";
+  for (let i = 0; i < nfkc.length; i += 1) {
+    const code = nfkc.charCodeAt(i);
+    if (code >= 12449 && code <= 12534) {
+      out += String.fromCharCode(code - 96);
+    } else {
+      out += nfkc[i];
+    }
+  }
+  return out.replace(/\s+/g, " ").trim();
 }
 function extractPrimaryNames(feature) {
   const props = feature.properties;
@@ -215,6 +258,8 @@ function extractPrimaryNames(feature) {
     props.routeName,
     props.BusStopName,
     props.busStopName,
+    props.stationName,
+    props.title,
   ];
   const names = [];
   for (const item of candidates) {
@@ -225,21 +270,140 @@ function extractPrimaryNames(feature) {
   }
   return names;
 }
-function computeSearchScore(query, primaryNames, layerNorm, categoryNorm) {
-  let best = 0;
-  for (const raw of primaryNames) {
-    const norm = normalizeText(raw);
-    if (norm === query) best = Math.max(best, 1000);
-    else if (norm.startsWith(query)) best = Math.max(best, 700);
-    else if (norm.includes(query)) best = Math.max(best, 400);
+function extractAliases(feature) {
+  const props = feature.properties;
+  const values = [];
+  for (const item of [
+    props.alias,
+    props.altName,
+    props.reading,
+    props.kana,
+    props.furigana,
+    props.shortName,
+    props.subtitle,
+    props.code,
+  ]) {
+    if (typeof item === "string") {
+      const trimmed = item.trim();
+      if (trimmed.length > 0) values.push(trimmed);
+    }
   }
-  if (best > 0) return best;
+  if (Array.isArray(props.aliases)) {
+    for (const item of props.aliases) {
+      if (typeof item === "string") {
+        const trimmed = item.trim();
+        if (trimmed.length > 0) values.push(trimmed);
+      }
+    }
+  }
+  return values;
+}
+function extractTags(feature) {
+  const props = feature.properties;
+  const values = [];
+  if (typeof props.tag === "string" && props.tag.trim().length > 0) {
+    values.push(props.tag.trim());
+  }
+  if (Array.isArray(props.tags)) {
+    for (const item of props.tags) {
+      if (typeof item === "string" && item.trim().length > 0) {
+        values.push(item.trim());
+      }
+    }
+  }
+  return values;
+}
+function computeImportanceBoost(category, primaryNames, tags) {
+  let boost = CATEGORY_SEARCH_BOOST[category];
+  if (
+    primaryNames.some((n) => MAJOR_FACILITY_SUFFIX_PATTERN.test(n)) ||
+    tags.some((t) => MAJOR_FACILITY_SUFFIX_PATTERN.test(t))
+  ) {
+    boost += MAJOR_FACILITY_BOOST;
+  }
+  return boost;
+}
+function scoreSingleToken(
+  token,
+  primaryNorms,
+  aliasNorms,
+  tagNorms,
+  descriptionNorm,
+  layerNorm,
+  categoryNorm,
+) {
+  let best = 0;
+  for (const norm of primaryNorms) {
+    if (norm === token) best = Math.max(best, 1000);
+    else if (norm.startsWith(token)) best = Math.max(best, 700);
+    else if (norm.includes(token)) best = Math.max(best, 400);
+  }
+  if (best >= 400) return best;
+  for (const norm of aliasNorms) {
+    if (norm === token) best = Math.max(best, 850);
+    else if (norm.startsWith(token)) best = Math.max(best, 600);
+    else if (norm.includes(token)) best = Math.max(best, 350);
+  }
+  if (best >= 350) return best;
+  for (const norm of tagNorms) {
+    if (norm === token) best = Math.max(best, 380);
+    else if (norm.startsWith(token)) best = Math.max(best, 280);
+    else if (norm.includes(token)) best = Math.max(best, 180);
+  }
   for (const meta of [layerNorm, categoryNorm]) {
-    if (meta === query) best = Math.max(best, 300);
-    else if (meta.startsWith(query)) best = Math.max(best, 200);
-    else if (meta.includes(query)) best = Math.max(best, 100);
+    if (meta === token) best = Math.max(best, 300);
+    else if (meta.startsWith(token)) best = Math.max(best, 200);
+    else if (meta.includes(token)) best = Math.max(best, 100);
+  }
+  if (descriptionNorm.length > 0 && descriptionNorm.includes(token)) {
+    best = Math.max(best, 120);
   }
   return best;
+}
+function computeSearchScore(
+  query,
+  primaryNames,
+  aliases,
+  tags,
+  descriptionNorm,
+  layerNorm,
+  categoryNorm,
+  importanceBoost,
+) {
+  const tokens = query.split(" ").filter((t) => t.length > 0);
+  if (tokens.length === 0) return 0;
+  const primaryNorms = primaryNames.map(normalizeSearchText);
+  const aliasNorms = aliases.map(normalizeSearchText);
+  const tagNorms = tags.map(normalizeSearchText);
+  let tokenScoreSum = 0;
+  for (const token of tokens) {
+    const score = scoreSingleToken(
+      token,
+      primaryNorms,
+      aliasNorms,
+      tagNorms,
+      descriptionNorm,
+      layerNorm,
+      categoryNorm,
+    );
+    if (score <= 0) return 0;
+    tokenScoreSum += score;
+  }
+  let baseScore = tokenScoreSum / tokens.length;
+  if (tokens.length > 1) {
+    for (const norm of primaryNorms) {
+      if (norm === query) {
+        baseScore = Math.max(baseScore, 1000) + 200;
+        break;
+      }
+      if (norm.startsWith(query)) {
+        baseScore = Math.max(baseScore, 700) + 150;
+      } else if (norm.includes(query)) {
+        baseScore = Math.max(baseScore, 400) + 100;
+      }
+    }
+  }
+  return baseScore + importanceBoost;
 }
 function haversineDistanceM(a, b) {
   const lat1 = a[1] * DEG_TO_RAD;

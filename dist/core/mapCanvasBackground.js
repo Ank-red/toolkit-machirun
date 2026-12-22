@@ -1,7 +1,63 @@
-import { computeVisibleXyzTiles, projectGeoToScreen } from "./geo.js";
+import {
+  computeVisibleXyzTiles,
+  expandTileUrlTemplate,
+  projectGeoToScreen,
+} from "./geo.js";
 import { MAP_FONT_FAMILY } from "./mapCanvasLabels.js";
 const SCALE_BAR_CANDIDATES_M = [50, 100, 200, 500, 1000];
 const DEG_TO_RAD = Math.PI / 180;
+export function getParentTileCoord(tile, parentZoom) {
+  const safeParentZ = Math.floor(parentZoom);
+  if (
+    !Number.isFinite(safeParentZ) ||
+    safeParentZ < 0 ||
+    safeParentZ > tile.z
+  ) {
+    return null;
+  }
+  if (safeParentZ === tile.z) {
+    return { z: tile.z, x: tile.x, y: tile.y };
+  }
+  const scale = 2 ** (tile.z - safeParentZ);
+  return {
+    z: safeParentZ,
+    x: Math.floor(tile.x / scale),
+    y: Math.floor(tile.y / scale),
+  };
+}
+export function computeOverzoomTileCrop(
+  target,
+  parent,
+  sourceWidthPx,
+  sourceHeightPx = sourceWidthPx,
+) {
+  if (
+    parent.z > target.z ||
+    parent.z < 0 ||
+    !Number.isFinite(sourceWidthPx) ||
+    !Number.isFinite(sourceHeightPx) ||
+    sourceWidthPx <= 0 ||
+    sourceHeightPx <= 0
+  ) {
+    return null;
+  }
+  const scale = 2 ** (target.z - parent.z);
+  const expectedParentX = Math.floor(target.x / scale);
+  const expectedParentY = Math.floor(target.y / scale);
+  if (expectedParentX !== parent.x || expectedParentY !== parent.y) {
+    return null;
+  }
+  const offsetX = target.x - parent.x * scale;
+  const offsetY = target.y - parent.y * scale;
+  const sw = sourceWidthPx / scale;
+  const sh = sourceHeightPx / scale;
+  return {
+    sx: offsetX * sw,
+    sy: offsetY * sh,
+    sw,
+    sh,
+  };
+}
 export function getBearingDeg(vp) {
   return vp.bearingDeg !== undefined && Number.isFinite(vp.bearingDeg)
     ? vp.bearingDeg
@@ -37,10 +93,24 @@ export function drawMapBackground(params) {
     });
     return;
   }
+  const safeMinZoom = Math.max(0, Math.min(22, Math.floor(background.minZoom)));
+  const safeMaxZoom = Math.max(
+    safeMinZoom,
+    Math.min(22, Math.floor(background.maxZoom)),
+  );
+  const nativeMaxZoom =
+    background.maxNativeZoom !== undefined &&
+    Number.isFinite(background.maxNativeZoom)
+      ? Math.max(
+          safeMinZoom,
+          Math.min(safeMaxZoom, Math.floor(background.maxNativeZoom)),
+        )
+      : safeMaxZoom;
+  const tileSize = background.tileSize ?? 256;
   const tiles = computeVisibleXyzTiles(viewport, {
     tileUrlTemplate: background.tileUrlTemplate,
-    minZoom: background.minZoom,
-    maxZoom: background.maxZoom,
+    minZoom: safeMinZoom,
+    maxZoom: safeMaxZoom,
     ...(background.bounds ? { bounds: background.bounds } : {}),
     ...(background.tileSize ? { tileSize: background.tileSize } : {}),
     maxTiles: 64,
@@ -48,27 +118,67 @@ export function drawMapBackground(params) {
   const alpha = Math.max(0, Math.min(1, background.opacity ?? 1));
   withCanvasRotation(ctx, viewport, (unrotatedVp) => {
     for (const tile of tiles) {
-      const entry = params.getTileImage(tile.url);
       const rect = boundsToScreenRect(tile.bounds, unrotatedVp);
+      if (rect.w <= 0 || rect.h <= 0) continue;
+      const requestedCoord =
+        tile.z > nativeMaxZoom
+          ? (getParentTileCoord(tile, nativeMaxZoom) ?? tile)
+          : tile;
+      const requestedUrl =
+        requestedCoord.z === tile.z
+          ? tile.url
+          : expandTileUrlTemplate(
+              background.tileUrlTemplate,
+              requestedCoord.z,
+              requestedCoord.x,
+              requestedCoord.y,
+            );
+      const entry = params.getTileImage(requestedUrl);
       if (entry?.status === "loaded") {
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.drawImage(entry.image, rect.x, rect.y, rect.w, rect.h);
-        ctx.restore();
-      } else {
-        drawPlaceholderRect(
+        drawTileWithCrop(
           ctx,
-          rect.x,
-          rect.y,
-          rect.w,
-          rect.h,
-          theme.outlineColor,
-          theme.onSurfaceColor,
-          entry?.status === "error"
-            ? `${tile.z}/${tile.x}/${tile.y} (エラー)`
-            : `${tile.z}/${tile.x}/${tile.y}`,
+          entry.image,
+          tile,
+          requestedCoord,
+          tileSize,
+          rect,
+          alpha,
         );
+        continue;
       }
+      const fallback = params.peekTileImage
+        ? findLoadedAncestorTile(
+            tile,
+            requestedCoord.z - 1,
+            safeMinZoom,
+            background.tileUrlTemplate,
+            params.peekTileImage,
+          )
+        : null;
+      if (fallback) {
+        drawTileWithCrop(
+          ctx,
+          fallback.entry.image,
+          tile,
+          fallback.coord,
+          tileSize,
+          rect,
+          alpha,
+        );
+        continue;
+      }
+      drawPlaceholderRect(
+        ctx,
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        theme.outlineColor,
+        theme.onSurfaceColor,
+        entry?.status === "error"
+          ? `${requestedCoord.z}/${requestedCoord.x}/${requestedCoord.y} (エラー)`
+          : `${requestedCoord.z}/${requestedCoord.x}/${requestedCoord.y}`,
+      );
     }
   });
 }
@@ -199,4 +309,71 @@ function boundsToScreenRect(bounds, vp) {
   const nw = projectGeoToScreen({ lon: bounds.minLon, lat: bounds.maxLat }, vp);
   const se = projectGeoToScreen({ lon: bounds.maxLon, lat: bounds.minLat }, vp);
   return { x: nw.x, y: nw.y, w: se.x - nw.x, h: se.y - nw.y };
+}
+function drawTileWithCrop(
+  ctx,
+  image,
+  targetCoord,
+  sourceCoord,
+  fallbackTileSize,
+  rect,
+  alpha,
+) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (sourceCoord.z < targetCoord.z) {
+    const imgW =
+      image.naturalWidth > 0
+        ? image.naturalWidth
+        : image.width > 0
+          ? image.width
+          : fallbackTileSize;
+    const imgH =
+      image.naturalHeight > 0
+        ? image.naturalHeight
+        : image.height > 0
+          ? image.height
+          : fallbackTileSize;
+    const crop = computeOverzoomTileCrop(targetCoord, sourceCoord, imgW, imgH);
+    if (crop) {
+      ctx.drawImage(
+        image,
+        crop.sx,
+        crop.sy,
+        crop.sw,
+        crop.sh,
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+      );
+      ctx.restore();
+      return;
+    }
+  }
+  ctx.drawImage(image, rect.x, rect.y, rect.w, rect.h);
+  ctx.restore();
+}
+function findLoadedAncestorTile(
+  target,
+  startZoom,
+  minZoom,
+  tileUrlTemplate,
+  peekTileImage,
+) {
+  for (let z = startZoom; z >= minZoom; z -= 1) {
+    const coord = getParentTileCoord(target, z);
+    if (!coord) continue;
+    const url = expandTileUrlTemplate(
+      tileUrlTemplate,
+      coord.z,
+      coord.x,
+      coord.y,
+    );
+    const entry = peekTileImage(url);
+    if (entry?.status === "loaded") {
+      return { coord, entry };
+    }
+  }
+  return null;
 }

@@ -147,9 +147,11 @@ describe("layers: マニフェスト正規化とカテゴリ仕様", () => {
     ).toThrow();
   });
 
-  test("全 9 カテゴリ仕様が定義され、不明カテゴリは custom へフォールバックする", () => {
-    expect(Object.keys(MAP_CATEGORY_SPECS)).toHaveLength(9);
+  test("全 10 カテゴリ仕様が定義され、鉄道仕様と不明カテゴリの custom フォールバックが機能する", () => {
+    expect(Object.keys(MAP_CATEGORY_SPECS)).toHaveLength(10);
     expect(MAP_CATEGORY_SPECS.building.zIndex).toBe(10);
+    expect(MAP_CATEGORY_SPECS.railway.dashPattern).toEqual([8, 8]);
+    expect(resolveCategorySpec("railway").category).toBe("railway");
     expect(resolveCategorySpec("unknown").category).toBe("custom");
   });
 });
