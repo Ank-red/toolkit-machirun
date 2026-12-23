@@ -1,5 +1,17 @@
 # 更新履歴
 
+## [1.1.1-pre.2] - 2026-12-24
+
+### ✨ 追加
+
+- カメラの向きと揺れから車両運転と徒歩を自動判別する機能を追加 ([`ca1e953`](https://github.com/Ank-red/toolkit-machirun/commit/ca1e953))
+- 地図情報に測量範囲と移動手段の補助区分を扱えるようにした ([`5005df8`](https://github.com/Ank-red/toolkit-machirun/commit/5005df8))
+
+### 🐛 修正
+
+- 短い道路の名前と近くの同名重複を抑えて見やすく配置 ([`d5c8b37`](https://github.com/Ank-red/toolkit-machirun/commit/d5c8b37))
+- 位置範囲のない背景画像を使わないようにし縦方向の位置ずれを補正 ([`104aad9`](https://github.com/Ank-red/toolkit-machirun/commit/104aad9))
+
 ## [1.1.1-pre.1] - 2026-12-23
 
 ### ✨ 追加
