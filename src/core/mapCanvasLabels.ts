@@ -7,9 +7,16 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
+import { projectGeoToScreen } from "./geo.ts";
+
 // ─── ② 型インポート ─────────────────────────────────────────
 
-import type { MapFeatureProperties, MapLayerCategory } from "./types.ts";
+import type {
+  GeoPosition,
+  MapFeatureProperties,
+  MapLayerCategory,
+  MapViewport,
+} from "./types.ts";
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
@@ -81,6 +88,27 @@ const DEFAULT_PADDING_PX = 3;
 /** ラベル計測前の画面外プリカリング余白（CSS px） */
 const LABEL_PRE_CULL_MARGIN_PX = 140;
 
+/** 線地物ラベルを表示する最小画面投影長（CSS px） */
+export const MIN_LINE_LABEL_LENGTH_PX = 52;
+
+/** 同名道路ラベルの最小離隔距離（CSS px） */
+export const ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX = 220;
+
+/** 線地物カテゴリ別の最小ラベル表示ズームレベル */
+export const LABEL_MIN_ZOOM_BY_CATEGORY: Record<MapLayerCategory, number> = {
+  "bus-stop": 15,
+  landmark: 10.5,
+  railway: 10.5,
+  public: 13.5,
+  tourism: 13.5,
+  shop: 13.5,
+  "bus-route": 14,
+  road: 15,
+  building: 99,
+  plaza: 99,
+  custom: 15,
+};
+
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
 /** 2D 軸並行境界ボックス（スクリーン CSS px） */
@@ -119,6 +147,27 @@ export interface CanvasLabelCandidate {
   readonly haloWidth: number;
   /** 衝突判定用余白（px、既定 `3`） */
   readonly paddingPx?: number;
+  /** 同名重複抑制のグループ識別子（省略時は重複抑制なし） */
+  readonly dedupeGroup?: string;
+  /** 同一グループ・同一テキスト間の最小中心距離（px、正値時のみ有効） */
+  readonly minSameTextDistancePx?: number;
+}
+
+/** 線ラベル描画時に必要な最小限の色スタイル */
+export interface LineLabelStyle {
+  /** 文字色（CSS 色文字列） */
+  readonly onSurfaceColor: string;
+  /** 文字縁取り色（CSS 色文字列） */
+  readonly bgSurface: string;
+}
+
+/** 配置確定済みラベルの衝突・重複抑制記録 */
+interface PlacedLabelRecord {
+  readonly box: ScreenAabb;
+  readonly dedupeGroup: string | undefined;
+  readonly text: string;
+  readonly cx: number;
+  readonly cy: number;
 }
 
 // ─── ⑤ 公開関数・クラス ─────────────────────────────────────
@@ -285,7 +334,7 @@ export class CanvasLabelQueue {
     const ordered = [...this.#candidates].sort((a, b) =>
       b.priority !== a.priority ? b.priority - a.priority : 0,
     );
-    const placed: ScreenAabb[] = [];
+    const placed: PlacedLabelRecord[] = [];
     let drawn = 0;
 
     ctx.save();
@@ -310,11 +359,43 @@ export class CanvasLabelQueue {
         continue;
       }
 
-      if (placed.some((existing) => screenAabbOverlaps(existing, box))) {
+      if (placed.some((existing) => screenAabbOverlaps(existing.box, box))) {
         continue;
       }
 
-      placed.push(box);
+      const cx = (box.minX + box.maxX) * 0.5;
+      const cy = (box.minY + box.maxY) * 0.5;
+      const minSameDist = item.minSameTextDistancePx;
+      if (
+        item.dedupeGroup !== undefined &&
+        minSameDist !== undefined &&
+        Number.isFinite(minSameDist) &&
+        minSameDist > 0
+      ) {
+        const minDistSq = minSameDist * minSameDist;
+        const duplicated = placed.some((existing) => {
+          if (
+            existing.dedupeGroup !== item.dedupeGroup ||
+            existing.text !== item.text
+          ) {
+            return false;
+          }
+          const dx = existing.cx - cx;
+          const dy = existing.cy - cy;
+          return dx * dx + dy * dy < minDistSq;
+        });
+        if (duplicated) {
+          continue;
+        }
+      }
+
+      placed.push({
+        box,
+        dedupeGroup: item.dedupeGroup,
+        text: item.text,
+        cx,
+        cy,
+      });
       ctx.textAlign = item.align;
       ctx.textBaseline = item.baseline;
       ctx.strokeStyle = item.haloColor;
@@ -327,6 +408,81 @@ export class CanvasLabelQueue {
     ctx.restore();
     return drawn;
   }
+}
+
+/**
+ * 折れ線の画面投影弧長 50% 位置へ線ラベル候補を追加する
+ *
+ * 画面上の累積長が `MIN_LINE_LABEL_LENGTH_PX` 未満（かつ未選択）の短線分は抑制する。
+ * 道路ラベルは `dedupeGroup: "road"` と `minSameTextDistancePx: 220` で同名重複を抑える
+ * （選択中の道路ラベルは距離免除しつつ配置記録へ残して周囲の重複を抑止する）。
+ */
+export function enqueueLineLabel(
+  coords: readonly GeoPosition[],
+  vp: MapViewport,
+  name: string | undefined,
+  category: MapLayerCategory,
+  isSelected: boolean,
+  theme: LineLabelStyle,
+  labelQueue: CanvasLabelQueue,
+): void {
+  const text = name?.trim();
+  if (!text || coords.length < 2) return;
+  if (!isSelected && vp.zoom < LABEL_MIN_ZOOM_BY_CATEGORY[category]) return;
+
+  const pts = coords.map((pos) =>
+    projectGeoToScreen({ lon: pos[0], lat: pos[1] }, vp),
+  );
+  const segLengths: number[] = [];
+  let totalLength = 0;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const p0 = pts[i]!;
+    const p1 = pts[i + 1]!;
+    const len = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    segLengths.push(len);
+    totalLength += len;
+  }
+
+  if (!isSelected && totalLength < MIN_LINE_LABEL_LENGTH_PX) return;
+
+  let labelX = pts[0]!.x;
+  let labelY = pts[0]!.y;
+  if (totalLength > 0) {
+    const targetDist = totalLength * 0.5;
+    let acc = 0;
+    labelX = pts[pts.length - 1]!.x;
+    labelY = pts[pts.length - 1]!.y;
+    for (let i = 0; i < segLengths.length; i += 1) {
+      const segLen = segLengths[i]!;
+      if (acc + segLen >= targetDist && segLen > 0) {
+        const t = (targetDist - acc) / segLen;
+        const p0 = pts[i]!;
+        const p1 = pts[i + 1]!;
+        labelX = p0.x + (p1.x - p0.x) * t;
+        labelY = p0.y + (p1.y - p0.y) * t;
+        break;
+      }
+      acc += segLen;
+    }
+  }
+
+  const isRoad = category === "road";
+  labelQueue.add({
+    text,
+    x: labelX,
+    y: labelY,
+    align: "center",
+    baseline: "middle",
+    priority: isSelected ? LABEL_PRIORITY.selected : LABEL_PRIORITY.road,
+    font: `${isSelected ? "bold 11px" : "10px"} ${MAP_FONT_FAMILY}`,
+    textColor: theme.onSurfaceColor,
+    haloColor: theme.bgSurface,
+    haloWidth: 3,
+    ...(isRoad ? { dedupeGroup: "road" } : {}),
+    ...(isRoad && !isSelected
+      ? { minSameTextDistancePx: ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX }
+      : {}),
+  });
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
