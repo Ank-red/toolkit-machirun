@@ -147,9 +147,17 @@ describe("layers: マニフェスト正規化とカテゴリ仕様", () => {
     ).toThrow();
   });
 
-  test("全 10 カテゴリ仕様が定義され、鉄道仕様と不明カテゴリの custom フォールバックが機能する", () => {
-    expect(Object.keys(MAP_CATEGORY_SPECS)).toHaveLength(10);
+  test("全 11 カテゴリ仕様が定義され、広場・鉄道仕様と不明カテゴリの custom フォールバックが機能する", () => {
+    expect(Object.keys(MAP_CATEGORY_SPECS)).toHaveLength(11);
     expect(MAP_CATEGORY_SPECS.building.zIndex).toBe(10);
+    const plaza = resolveCategorySpec("plaza");
+    expect(plaza.category).toBe("plaza");
+    expect(plaza.label).toBe("広場・ロータリー");
+    expect(plaza.defaultColor).toBe("#78909c");
+    expect(plaza.lineWidth).toBe(1.5);
+    expect(plaza.zIndex).toBe(15);
+    expect(MAP_CATEGORY_SPECS.building.zIndex).toBeLessThan(plaza.zIndex);
+    expect(plaza.zIndex).toBeLessThan(MAP_CATEGORY_SPECS.road.zIndex);
     expect(MAP_CATEGORY_SPECS.railway.dashPattern).toEqual([8, 8]);
     expect(resolveCategorySpec("railway").category).toBe("railway");
     expect(resolveCategorySpec("unknown").category).toBe("custom");

@@ -1,11 +1,4 @@
-/**
- * `@ankred/toolkit-machirun` 共通型定義
- *
- * 特定ワールド・アプリ固有の名称を持たない汎用地図・経路探索・位置追跡・
- * E2EE テレメトリの契約型を集約する。
- */
-
-// ─── ④ 型・インターフェース定義 ─────────────────────────────
+/** `@ankred/toolkit-machirun` 共通型定義（汎用地図・経路探索・位置追跡・E2EE テレメトリ） */
 
 /** 地図レイヤーの汎用カテゴリ識別子 */
 export type MapLayerCategory =
@@ -14,6 +7,7 @@ export type MapLayerCategory =
   | "road"
   | "railway"
   | "building"
+  | "plaza"
   | "public"
   | "tourism"
   | "shop"
@@ -93,7 +87,6 @@ export interface GeoBounds {
   /** 北端緯度（度、minLat <= maxLat） */
   readonly maxLat: number;
 }
-
 /** ワールド水平面（X-Z）の軸並行境界矩形（メートル） */
 export interface WorldBounds2D {
   /** X 最小値（メートル、minX <= maxX） */
@@ -106,14 +99,7 @@ export interface WorldBounds2D {
   readonly maxZ: number;
 }
 
-/**
- * ワールド座標 `(x, y, z)` と CRS84 地理座標 `[lon, lat]` の可逆変換パラメータ
- *
- * 変換式:
- * 1. `dx = x - originX`、`dz = (invertZ ? -1 : 1) * (z - originZ)`
- * 2. 回転角 `rotationDeg`（反時計回り）で `(dx, dz)` を `(rx, rz)` へ回転
- * 3. `lon = originLon + rx / metersPerDegreeLon`、`lat = originLat + rz / metersPerDegreeLat`
- */
+/** ワールド座標 `(x, y, z)` と CRS84 地理座標 `[lon, lat]` の可逆変換パラメータ */
 export interface WorldCoordinateTransform {
   /** ワールド基準点 X 座標（メートル） */
   readonly originX: number;
@@ -164,19 +150,16 @@ export interface PointGeometry {
   readonly type: "Point";
   readonly coordinates: GeoPosition;
 }
-
 /** GeoJSON LineString ジオメトリ */
 export interface LineStringGeometry {
   readonly type: "LineString";
   readonly coordinates: readonly GeoPosition[];
 }
-
 /** GeoJSON MultiLineString ジオメトリ */
 export interface MultiLineStringGeometry {
   readonly type: "MultiLineString";
   readonly coordinates: readonly (readonly GeoPosition[])[];
 }
-
 /** GeoJSON Polygon ジオメトリ */
 export interface PolygonGeometry {
   readonly type: "Polygon";
@@ -423,7 +406,6 @@ export interface MapFeatureHit {
 
 /** 道路区間の構造種別（地上・橋梁・トンネル） */
 export type RoadStructure = "surface" | "bridge" | "tunnel";
-
 /** 道路ネットワークのノード（交差点・端点・中間接続点） */
 export interface RoadNode {
   /** ノード一意 ID */
@@ -437,7 +419,6 @@ export interface RoadNode {
   /** 主所属レイヤー ID */
   readonly layerId: string;
 }
-
 /** 道路ネットワークのエッジ（有向または双方向区間） */
 export interface RoadEdge {
   /** エッジ一意 ID */
@@ -474,8 +455,9 @@ export interface RoadEdge {
   readonly structure?: RoadStructure;
   /** トンネル区間か（`structure === "tunnel"` と整合、省略時は `false` 扱い） */
   readonly isTunnel?: boolean;
+  /** ロータリー環状区間識別子（省略可） */
+  readonly junction?: "roundabout";
 }
-
 /** 経路探索用道路グラフ */
 export interface RoadGraph {
   /** スキーマ版（固定値 `1`） */

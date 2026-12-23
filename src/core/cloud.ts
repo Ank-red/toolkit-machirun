@@ -541,6 +541,7 @@ function sanitizeRoadEdge(item: Record<string, unknown>): RoadEdge {
       : rawIsTunnel === false
         ? false
         : undefined;
+  const junction = item.junction === "roundabout" ? "roundabout" : undefined;
   const points = parseEdgePoints(item.points);
 
   return {
@@ -561,6 +562,7 @@ function sanitizeRoadEdge(item: Record<string, unknown>): RoadEdge {
     ...(routeColor ? { routeColor } : {}),
     ...(structure ? { structure } : {}),
     ...(isTunnel !== undefined ? { isTunnel } : {}),
+    ...(junction ? { junction } : {}),
   };
 }
 

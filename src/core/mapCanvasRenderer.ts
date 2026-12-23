@@ -80,6 +80,7 @@ const LABEL_MIN_ZOOM_BY_CATEGORY: Record<MapLayerCategory, number> = {
   "bus-route": 14,
   road: 15,
   building: 99,
+  plaza: 99,
   custom: 15,
 };
 
@@ -281,74 +282,38 @@ function drawLayers(
           geometry.coordinates,
           vp,
           color,
-          spec.category === "building",
+          spec.category,
           isDark,
           isSelected,
           theme,
         );
-      } else if (geometry.type === "LineString") {
-        if (isRailwayFeature(feature, spec.category)) {
-          drawRailwayPolyline(
-            ctx,
-            geometry.coordinates,
-            vp,
-            feature.properties.color ??
-              (spec.category === "railway"
-                ? layerColor
-                : MAP_CATEGORY_SPECS.railway.defaultColor),
-            feature.properties.strokeWidth ??
-              MAP_CATEGORY_SPECS.railway.lineWidth,
-            isSelected,
-            theme,
-          );
-          enqueueLineLabel(
-            geometry.coordinates,
-            vp,
-            feature.properties.name,
-            "railway",
-            isSelected,
-            theme,
-            labelQueue,
-          );
-        } else {
-          drawPolyline(
-            ctx,
-            geometry.coordinates,
-            vp,
-            color,
-            strokeWidth,
-            useCasing,
-            isSelected,
-            theme,
-          );
-          enqueueLineLabel(
-            geometry.coordinates,
-            vp,
-            feature.properties.name,
-            spec.category,
-            isSelected,
-            theme,
-            labelQueue,
-          );
-        }
-      } else if (geometry.type === "MultiLineString") {
+      } else if (
+        geometry.type === "LineString" ||
+        geometry.type === "MultiLineString"
+      ) {
+        const lines =
+          geometry.type === "LineString"
+            ? [geometry.coordinates]
+            : geometry.coordinates;
         const isRail = isRailwayFeature(feature, spec.category);
-        const railColor =
-          feature.properties.color ??
-          (spec.category === "railway"
-            ? layerColor
-            : MAP_CATEGORY_SPECS.railway.defaultColor);
-        const railWidth =
-          feature.properties.strokeWidth ??
-          MAP_CATEGORY_SPECS.railway.lineWidth;
-        for (const line of geometry.coordinates) {
+        const lineColor = isRail
+          ? (feature.properties.color ??
+            (spec.category === "railway"
+              ? layerColor
+              : MAP_CATEGORY_SPECS.railway.defaultColor))
+          : color;
+        const lineWidth = isRail
+          ? (feature.properties.strokeWidth ??
+            MAP_CATEGORY_SPECS.railway.lineWidth)
+          : strokeWidth;
+        for (const line of lines) {
           if (isRail) {
             drawRailwayPolyline(
               ctx,
               line,
               vp,
-              railColor,
-              railWidth,
+              lineColor,
+              lineWidth,
               isSelected,
               theme,
             );
@@ -357,18 +322,17 @@ function drawLayers(
               ctx,
               line,
               vp,
-              color,
-              strokeWidth,
+              lineColor,
+              lineWidth,
               useCasing,
               isSelected,
               theme,
             );
           }
         }
-        const firstLine = geometry.coordinates[0];
-        if (firstLine) {
+        if (lines[0]) {
           enqueueLineLabel(
-            firstLine,
+            lines[0],
             vp,
             feature.properties.name,
             isRail ? "railway" : spec.category,
@@ -581,7 +545,7 @@ function drawPolygon(
   rings: readonly (readonly GeoPosition[])[],
   vp: MapViewport,
   color: string,
-  isBuilding: boolean,
+  category: MapLayerCategory,
   isDark: boolean,
   isSelected: boolean,
   theme: CanvasThemeColors,
@@ -598,7 +562,7 @@ function drawPolygon(
     });
     ctx.closePath();
   }
-  if (isBuilding) {
+  if (category === "building") {
     ctx.fillStyle = isSelected
       ? theme.primaryColor
       : isDark
@@ -609,6 +573,18 @@ function drawPolygon(
     ctx.globalAlpha = isSelected ? 1 : 0.7;
     ctx.strokeStyle = isSelected ? theme.primaryColor : theme.outlineColor;
     ctx.lineWidth = isSelected ? 2.5 : 1;
+    ctx.stroke();
+  } else if (category === "plaza") {
+    ctx.fillStyle = isSelected
+      ? theme.primaryColor
+      : isDark
+        ? "rgba(120, 144, 156, 0.24)"
+        : "rgba(176, 190, 197, 0.45)";
+    ctx.globalAlpha = isSelected ? 0.35 : 1;
+    ctx.fill("evenodd");
+    ctx.globalAlpha = isSelected ? 1 : 0.5;
+    ctx.strokeStyle = isSelected ? theme.primaryColor : color;
+    ctx.lineWidth = isSelected ? 2.5 : 1.5;
     ctx.stroke();
   } else {
     ctx.fillStyle = color;

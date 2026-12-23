@@ -541,4 +541,76 @@ describe("mapCanvasRenderer: 空間カリングと道路キャッシュ再利用
     ).toBe(true);
     expect(second.strokeColors.includes("#ff0000")).toBe(false);
   });
+
+  test("plaza ポリゴンはダーク／ライトテーマに応じた舗装面トーンで描画される", () => {
+    const plazaLayer: MapLayerSource = {
+      entry: {
+        id: "plazas",
+        name: "広場・ロータリー",
+        category: "plaza",
+        url: "/plaza.geojson",
+      },
+      visible: true,
+      collection: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            id: "plaza-1",
+            geometry: {
+              type: "Polygon",
+              coordinates: [
+                [
+                  [139.0, 35.0],
+                  [139.0005, 35.0],
+                  [139.0005, 35.0005],
+                  [139.0, 35.0005],
+                  [139.0, 35.0],
+                ],
+              ],
+            },
+            properties: {},
+          },
+        ],
+      },
+    };
+    const viewport: MapViewport = {
+      center: { lon: 139.0002, lat: 35.0002 },
+      zoom: 16,
+      widthPx: 360,
+      heightPx: 360,
+    };
+
+    const dark = createCountingCanvasContext();
+    renderMapCanvasFrame({
+      ctx: dark.ctx,
+      viewport,
+      theme: { ...DEFAULT_VR_MINIMAP_THEME, bgSurface: "#121212" },
+      background: { kind: "none" },
+      layers: [plazaLayer],
+      selectedFeature: null,
+      routePlan: null,
+      position: null,
+      getBackgroundImage: () => null,
+      getTileImage: () => null,
+    });
+    expect(dark.fillColors).toContain("rgba(120, 144, 156, 0.24)");
+    expect(dark.strokeColors).toContain("#78909c");
+
+    const light = createCountingCanvasContext();
+    renderMapCanvasFrame({
+      ctx: light.ctx,
+      viewport,
+      theme: { ...DEFAULT_VR_MINIMAP_THEME, bgSurface: "#ffffff" },
+      background: { kind: "none" },
+      layers: [plazaLayer],
+      selectedFeature: null,
+      routePlan: null,
+      position: null,
+      getBackgroundImage: () => null,
+      getTileImage: () => null,
+    });
+    expect(light.fillColors).toContain("rgba(176, 190, 197, 0.45)");
+    expect(light.strokeColors).toContain("#78909c");
+  });
 });

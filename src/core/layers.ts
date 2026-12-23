@@ -120,6 +120,16 @@ export const MAP_CATEGORY_SPECS: Record<MapLayerCategory, CategoryVisualSpec> =
       zIndex: 10,
       defaultVisible: true,
     },
+    plaza: {
+      category: "plaza",
+      label: "広場・ロータリー",
+      icon: "roundabout_right",
+      defaultColor: "#78909c",
+      lineWidth: 1.5,
+      pointRadius: 4,
+      zIndex: 15,
+      defaultVisible: true,
+    },
     public: {
       category: "public",
       label: "公共施設",
