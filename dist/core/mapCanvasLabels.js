@@ -4,11 +4,62 @@ export const LABEL_PRIORITY = {
   selected: 100,
   route: 90,
   highlight: 80,
+  majorPoi: 70,
   poi: 60,
+  detailPoi: 50,
   road: 40,
 };
+export const FACILITY_LABEL_TIER_SPECS = {
+  major: {
+    tier: "major",
+    minZoom: 10.5,
+    priority: LABEL_PRIORITY.majorPoi,
+    fontSizePx: 12,
+    bold: true,
+  },
+  standard: {
+    tier: "standard",
+    minZoom: 13.5,
+    priority: LABEL_PRIORITY.poi,
+    fontSizePx: 11,
+    bold: false,
+  },
+  detail: {
+    tier: "detail",
+    minZoom: 15,
+    priority: LABEL_PRIORITY.detailPoi,
+    fontSizePx: 10.5,
+    bold: false,
+  },
+};
+const MAJOR_FACILITY_SUFFIX_PATTERN =
+  /(?:駅|市役所|区役所|町役場|村役場|庁舎|病院|総合病院|空港|港|フェリー乗り場|ターミナル|操車場|車両基地|車庫|消防署|警察署|図書館|博物館|美術館|大学)$/;
 const DEFAULT_PADDING_PX = 3;
 const LABEL_PRE_CULL_MARGIN_PX = 140;
+export function resolveFacilityLabelTier(category, properties) {
+  if (
+    properties.featureKind === "entrance" ||
+    properties.importance === "detail" ||
+    properties.tier === "detail"
+  ) {
+    return FACILITY_LABEL_TIER_SPECS.detail;
+  }
+  if (properties.importance === "major" || properties.tier === "major") {
+    return FACILITY_LABEL_TIER_SPECS.major;
+  }
+  if (category === "landmark" || category === "railway") {
+    return FACILITY_LABEL_TIER_SPECS.major;
+  }
+  const name =
+    typeof properties.name === "string" ? properties.name.trim() : "";
+  if (name.length > 0 && MAJOR_FACILITY_SUFFIX_PATTERN.test(name)) {
+    return FACILITY_LABEL_TIER_SPECS.major;
+  }
+  if (category === "public" || category === "tourism" || category === "shop") {
+    return FACILITY_LABEL_TIER_SPECS.standard;
+  }
+  return FACILITY_LABEL_TIER_SPECS.detail;
+}
 export function screenAabbOverlaps(a, b) {
   return (
     a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY

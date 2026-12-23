@@ -7,17 +7,27 @@
     worldToGeo,
   } from "../core/geo.ts";
   import {
+    basemapToBackgroundConfig,
     findNearestPlaceAtScreenPoint,
+    resolveActiveBasemapId,
     validateMapAssetUrl,
   } from "../core/layers.ts";
+  import {
+    clampCenterToMaxBounds,
+    computeEffectiveMinZoom,
+    computeFitBoundsViewport,
+    DEFAULT_MAX_BOUNDS_PADDING_RATIO,
+  } from "../core/mapCanvasBounds.ts";
   import { renderMapCanvasFrame } from "../core/mapCanvasRenderer.ts";
   import type {
     CanvasImageCacheEntry,
     CanvasThemeColors,
   } from "../core/mapCanvasRenderer.ts";
   import type {
+    GeoBounds,
     GeoPoint,
     MapBackgroundConfig,
+    MapBasemapEntry,
     MapFeature,
     MapFeatureHit,
     MapLayerSource,
@@ -33,8 +43,16 @@
   interface Props {
     /** 表示対象のレイヤー群 */
     layers: readonly MapLayerSource[];
-    /** 背景描画設定（既定 `{ kind: "none" }`） */
+    /** 背景描画設定（既定 `{ kind: "none" }`、`basemaps` 指定時は未選択時のみ参照） */
     background?: MapBackgroundConfig;
+    /** 切替可能な背景レイヤー定義一覧（省略時は `background` を使用） */
+    basemaps?: readonly MapBasemapEntry[];
+    /** 選択中の背景レイヤー ID（`$bindable`） */
+    activeBasemapId?: string;
+    /** 背景レイヤー切替時のコールバック */
+    onBasemapChange?: (id: string) => void;
+    /** 複数背景がある場合に背景切替コントロールを表示するか（既定 `true`） */
+    showBasemapSwitcher?: boolean;
     /** ワールド座標⇔地理座標変換（経路・現在地描画時に使用） */
     coordinateTransform?: WorldCoordinateTransform;
     /** 中心地理座標（`$bindable`） */
@@ -47,10 +65,14 @@
     orientationMode?: MapOrientationMode;
     /** 現在地追従フラグ（`$bindable`、既定 `false`） */
     followPosition?: boolean;
-    /** 最小ズームレベル */
+    /** 最小ズームレベル（`maxBounds` 指定時は動的最小ズームと大きい方を採用） */
     minZoom?: number;
     /** 最大ズームレベル */
     maxZoom?: number;
+    /** パンおよび最小ズームを制限する地理境界（省略可） */
+    maxBounds?: GeoBounds;
+    /** `maxBounds` パン制限の境界外側余白比率（既定 `0.15`） */
+    maxBoundsPaddingRatio?: number;
     /** 選択中の地物（強調ハイライト） */
     selectedFeature?: MapFeature | null;
     /** 親レイヤー非表示時でも強調表示する検索結果一覧 */
@@ -86,6 +108,10 @@
   let {
     layers,
     background = { kind: "none" },
+    basemaps = [],
+    activeBasemapId = $bindable<string>(""),
+    onBasemapChange = undefined,
+    showBasemapSwitcher = true,
     coordinateTransform = undefined,
     center = $bindable<GeoPoint>(DEFAULT_CENTER),
     zoom = $bindable<number>(14),
@@ -94,6 +120,8 @@
     followPosition = $bindable<boolean>(false),
     minZoom = 1,
     maxZoom = 20,
+    maxBounds = undefined,
+    maxBoundsPaddingRatio = DEFAULT_MAX_BOUNDS_PADDING_RATIO,
     selectedFeature = null,
     highlightedFeatures = undefined,
     allowHiddenPoiSelect = false,
@@ -123,14 +151,64 @@
   let lastPinchDist = 0;
   let prevOrientationMode: MapOrientationMode = orientationMode;
 
+  const resolvedBasemapId = $derived(
+    resolveActiveBasemapId(basemaps, activeBasemapId),
+  );
+  const activeBasemap = $derived(
+    basemaps.find((entry) => entry.id === resolvedBasemapId) ?? null,
+  );
+  const effectiveBackground = $derived<MapBackgroundConfig>(
+    activeBasemap ? basemapToBackgroundConfig(activeBasemap) : background,
+  );
+  const activeTileSize = $derived(
+    effectiveBackground.kind === "xyz"
+      ? (effectiveBackground.tileSize ?? 256)
+      : 256,
+  );
+  const effectiveMinZoom = $derived(
+    computeEffectiveMinZoom(
+      minZoom,
+      maxBounds,
+      widthPx,
+      heightPx,
+      activeTileSize,
+      maxZoom,
+    ),
+  );
+
   const currentViewport = $derived<MapViewport>({
     center,
     zoom,
     widthPx,
     heightPx,
     bearingDeg,
-    tileSize: background.kind === "xyz" ? (background.tileSize ?? 256) : 256,
+    tileSize: activeTileSize,
   });
+
+  /**
+   * 指定された地理境界が画面内に収まるよう明示的にビューポートを移動・拡縮する
+   *
+   * `layers` 参照更新では自動呼び出しされない。
+   *
+   * @param bounds 表示したい地理境界
+   * @param paddingPx 内側余白（CSS px、既定 `24`）
+   */
+  export function fitToBounds(bounds: GeoBounds, paddingPx: number = 24): void {
+    const fitted = computeFitBoundsViewport(bounds, widthPx, heightPx, {
+      paddingPx,
+      minZoom: effectiveMinZoom,
+      maxZoom,
+      tileSize: activeTileSize,
+    });
+    if (!fitted) return;
+    zoom = fitted.zoom;
+    center = clampCenterToMaxBounds(
+      fitted.center,
+      maxBounds,
+      maxBoundsPaddingRatio,
+    );
+    notifyViewport();
+  }
 
   function wrap360(deg: number): number {
     return ((deg % 360) + 360) % 360;
@@ -166,6 +244,12 @@
     };
     image.src = safeUrl;
     return entry;
+  }
+
+  function peekTileCache(url: string): CanvasImageCacheEntry | null {
+    const safeUrl = validateMapAssetUrl(url);
+    if (!safeUrl) return null;
+    return tileCache.get(safeUrl) ?? null;
   }
 
   function touchTileCache(url: string): CanvasImageCacheEntry | null {
@@ -243,7 +327,7 @@
       ctx,
       viewport: currentViewport,
       theme: cachedTheme,
-      background,
+      background: effectiveBackground,
       layers,
       selectedFeature,
       highlightedFeatures,
@@ -252,6 +336,7 @@
       coordinateTransform,
       getBackgroundImage: ensureBackgroundImage,
       getTileImage: touchTileCache,
+      peekTileImage: peekTileCache,
     });
     ctx.restore();
   }
@@ -262,9 +347,14 @@
 
   function panByPixels(dx: number, dy: number): void {
     const vp = currentViewport;
-    center = unprojectScreenToGeo(
+    const rawCenter = unprojectScreenToGeo(
       { x: vp.widthPx * 0.5 - dx, y: vp.heightPx * 0.5 - dy },
       vp,
+    );
+    center = clampCenterToMaxBounds(
+      rawCenter,
+      maxBounds,
+      maxBoundsPaddingRatio,
     );
     notifyViewport();
   }
@@ -274,19 +364,24 @@
     focalX: number,
     focalY: number,
   ): void {
-    const nextZoom = Math.max(minZoom, Math.min(maxZoom, nextZoomRaw));
+    const nextZoom = Math.max(effectiveMinZoom, Math.min(maxZoom, nextZoomRaw));
     if (nextZoom === zoom) return;
     const vp = currentViewport;
     const beforeGeo = unprojectScreenToGeo({ x: focalX, y: focalY }, vp);
     const afterVp: MapViewport = { ...vp, zoom: nextZoom };
     const afterPt = projectGeoToScreen(beforeGeo, afterVp);
     zoom = nextZoom;
-    center = unprojectScreenToGeo(
+    const rawCenter = unprojectScreenToGeo(
       {
         x: vp.widthPx * 0.5 + (afterPt.x - focalX),
         y: vp.heightPx * 0.5 + (afterPt.y - focalY),
       },
       afterVp,
+    );
+    center = clampCenterToMaxBounds(
+      rawCenter,
+      maxBounds,
+      maxBoundsPaddingRatio,
     );
     notifyViewport();
   }
@@ -384,9 +479,27 @@
     zoomAroundPoint(zoom + (event.deltaY < 0 ? 0.5 : -0.5), pt.x, pt.y);
   }
 
+  function selectBasemap(id: string): void {
+    if (id === resolvedBasemapId) return;
+    activeBasemapId = id;
+    onBasemapChange?.(id);
+  }
+
   function toggleOrientationMode(): void {
-    orientationMode =
+    const nextMode: MapOrientationMode =
       orientationMode === "north-up" ? "heading-up" : "north-up";
+    orientationMode = nextMode;
+    prevOrientationMode = nextMode;
+    if (nextMode === "north-up") {
+      bearingDeg = 0;
+      notifyViewport();
+      return;
+    }
+    const yaw = position?.yawDeg;
+    if (yaw !== undefined && Number.isFinite(yaw)) {
+      bearingDeg = wrap360(yaw);
+    }
+    notifyViewport();
   }
 
   function recenterOnPosition(): void {
@@ -398,13 +511,16 @@
           coordinateTransform,
         )
       : { lon: position.x, lat: position.z, alt: position.y };
-    center = { lon: target.lon, lat: target.lat };
+    center = clampCenterToMaxBounds(
+      { lon: target.lon, lat: target.lat },
+      maxBounds,
+      maxBoundsPaddingRatio,
+    );
     notifyViewport();
   }
 
   $effect(() => {
     const mode = orientationMode;
-    const yaw = position?.yawDeg;
     const currentBearing = untrack(() => bearingDeg);
     const switchedToHeadingUp =
       mode === "heading-up" && prevOrientationMode !== "heading-up";
@@ -414,8 +530,10 @@
       if (currentBearing !== 0) {
         bearingDeg = 0;
       }
+      // north-up 時は yawDeg を読まない単方向制御とし、古い方位での再上書きを防ぐ
       return;
     }
+    const yaw = position?.yawDeg;
     if (yaw !== undefined && Number.isFinite(yaw)) {
       const targetBearing = wrap360(yaw);
       const diff = shortestAngleDiffDeg(currentBearing, targetBearing);
@@ -436,12 +554,38 @@
     const nextGeo = transform
       ? worldToGeo({ x: pos.x, y: pos.y, z: pos.z }, transform)
       : { lon: pos.x, lat: pos.z, alt: pos.y };
+    const clamped = clampCenterToMaxBounds(
+      { lon: nextGeo.lon, lat: nextGeo.lat },
+      maxBounds,
+      maxBoundsPaddingRatio,
+    );
     const currentCenter = untrack(() => center);
     if (
-      Math.abs(currentCenter.lon - nextGeo.lon) >= FOLLOW_CENTER_EPSILON_DEG ||
-      Math.abs(currentCenter.lat - nextGeo.lat) >= FOLLOW_CENTER_EPSILON_DEG
+      Math.abs(currentCenter.lon - clamped.lon) >= FOLLOW_CENTER_EPSILON_DEG ||
+      Math.abs(currentCenter.lat - clamped.lat) >= FOLLOW_CENTER_EPSILON_DEG
     ) {
-      center = { lon: nextGeo.lon, lat: nextGeo.lat };
+      center = clamped;
+    }
+  });
+
+  $effect(() => {
+    if (!maxBounds) return;
+    const minZ = effectiveMinZoom;
+    const currentZoom = untrack(() => zoom);
+    if (currentZoom < minZ) {
+      zoom = minZ;
+    }
+    const currentCenter = untrack(() => center);
+    const clamped = clampCenterToMaxBounds(
+      currentCenter,
+      maxBounds,
+      maxBoundsPaddingRatio,
+    );
+    if (
+      clamped.lon !== currentCenter.lon ||
+      clamped.lat !== currentCenter.lat
+    ) {
+      center = clamped;
     }
   });
 
@@ -449,12 +593,17 @@
     scheduleRender([
       layers,
       background,
+      basemaps,
+      activeBasemapId,
+      effectiveBackground,
       coordinateTransform,
       center,
       zoom,
       bearingDeg,
       orientationMode,
       followPosition,
+      maxBounds,
+      effectiveMinZoom,
       widthPx,
       heightPx,
       selectedFeature,
@@ -533,6 +682,7 @@
           "circle small elevated",
           orientationMode === "heading-up" ? "primary" : "surface-container",
         ]}
+        aria-pressed={orientationMode === "heading-up"}
         aria-label={orientationMode === "heading-up"
           ? "北向き固定へ切替"
           : "進行方向追従へ切替"}
@@ -552,6 +702,7 @@
             "circle small elevated",
             followPosition ? "primary" : "surface-container",
           ]}
+          aria-pressed={followPosition}
           aria-label="現在地へ戻って追従"
           title="現在地へ追従"
           onclick={recenterOnPosition}
@@ -559,6 +710,25 @@
           <i>my_location</i>
         </button>
       {/if}
+    </nav>
+  {/if}
+
+  {#if showBasemapSwitcher && basemaps.length > 1}
+    <nav class="ank-map-basemap-switcher" aria-label="背景地図切替">
+      {#each basemaps as entry (entry.id)}
+        <button
+          type="button"
+          class={[
+            "small elevated ank-basemap-btn",
+            entry.id === resolvedBasemapId ? "primary" : "surface-container",
+          ]}
+          aria-pressed={entry.id === resolvedBasemapId}
+          title={entry.attribution ?? entry.label}
+          onclick={() => selectBasemap(entry.id)}
+        >
+          {entry.label}
+        </button>
+      {/each}
     </nav>
   {/if}
 </div>
@@ -594,6 +764,26 @@
     margin: 0;
     position: absolute;
     z-index: 2;
+  }
+
+  .ank-map-basemap-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    inset-block-end: 2.5rem;
+    inset-inline-start: 0.75rem;
+    margin: 0;
+    max-inline-size: calc(100% - 1.5rem);
+    position: absolute;
+    z-index: 2;
+  }
+
+  .ank-basemap-btn {
+    block-size: 1.75rem;
+    font-size: 0.75rem;
+    margin: 0;
+    min-inline-size: 0;
+    padding-inline: 0.6rem;
   }
 
   .ank-compass-needle {

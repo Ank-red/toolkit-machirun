@@ -5,6 +5,12 @@
  * 重なり合う下位優先度ラベルを自動的に省略する。
  */
 
+// ─── ① 外部・標準モジュール import ───────────────────────────
+
+// ─── ② 型インポート ─────────────────────────────────────────
+
+import type { MapFeatureProperties, MapLayerCategory } from "./types.ts";
+
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
 /** 地図キャンバス共通フォントスタック */
@@ -16,9 +22,60 @@ export const LABEL_PRIORITY = {
   selected: 100,
   route: 90,
   highlight: 80,
+  majorPoi: 70,
   poi: 60,
+  detailPoi: 50,
   road: 40,
 } as const;
+
+/** 施設ラベルのズーム連動表示ティア識別子 */
+export type FacilityLabelTier = "major" | "standard" | "detail";
+
+/** 施設ラベル表示ティアごとの描画仕様 */
+export interface FacilityLabelTierSpec {
+  /** ティア種別 */
+  readonly tier: FacilityLabelTier;
+  /** ラベルを表示し始める最小ズームレベル */
+  readonly minZoom: number;
+  /** ラベル衝突判定時の優先度 */
+  readonly priority: number;
+  /** フォントサイズ（px） */
+  readonly fontSizePx: number;
+  /** 太字強調するか */
+  readonly bold: boolean;
+}
+
+/** ズーム連動の施設ラベルティア定義レジストリ */
+export const FACILITY_LABEL_TIER_SPECS: Record<
+  FacilityLabelTier,
+  FacilityLabelTierSpec
+> = {
+  major: {
+    tier: "major",
+    minZoom: 10.5,
+    priority: LABEL_PRIORITY.majorPoi,
+    fontSizePx: 12,
+    bold: true,
+  },
+  standard: {
+    tier: "standard",
+    minZoom: 13.5,
+    priority: LABEL_PRIORITY.poi,
+    fontSizePx: 11,
+    bold: false,
+  },
+  detail: {
+    tier: "detail",
+    minZoom: 15,
+    priority: LABEL_PRIORITY.detailPoi,
+    fontSizePx: 10.5,
+    bold: false,
+  },
+};
+
+/** 汎用的な主要拠点施設（末尾種別）判定パターン */
+const MAJOR_FACILITY_SUFFIX_PATTERN =
+  /(?:駅|市役所|区役所|町役場|村役場|庁舎|病院|総合病院|空港|港|フェリー乗り場|ターミナル|操車場|車両基地|車庫|消防署|警察署|図書館|博物館|美術館|大学)$/;
 
 const DEFAULT_PADDING_PX = 3;
 /** ラベル計測前の画面外プリカリング余白（CSS px） */
@@ -65,6 +122,44 @@ export interface CanvasLabelCandidate {
 }
 
 // ─── ⑤ 公開関数・クラス ─────────────────────────────────────
+
+/**
+ * 施設カテゴリと属性からズーム連動ラベル表示ティアを解決する
+ *
+ * 駅・市役所・病院・港等のランドマークや鉄道拠点は低〜中倍率から表示し、
+ * 商業施設・一般店舗は中倍率、バス停・入口・詳細ラベルは高倍率から表示する。
+ *
+ * @param category 解決済みレイヤーカテゴリ
+ * @param properties 地物属性辞書
+ * @returns 対応する `FacilityLabelTierSpec`
+ */
+export function resolveFacilityLabelTier(
+  category: MapLayerCategory,
+  properties: MapFeatureProperties,
+): FacilityLabelTierSpec {
+  if (
+    properties.featureKind === "entrance" ||
+    properties.importance === "detail" ||
+    properties.tier === "detail"
+  ) {
+    return FACILITY_LABEL_TIER_SPECS.detail;
+  }
+  if (properties.importance === "major" || properties.tier === "major") {
+    return FACILITY_LABEL_TIER_SPECS.major;
+  }
+  if (category === "landmark" || category === "railway") {
+    return FACILITY_LABEL_TIER_SPECS.major;
+  }
+  const name =
+    typeof properties.name === "string" ? properties.name.trim() : "";
+  if (name.length > 0 && MAJOR_FACILITY_SUFFIX_PATTERN.test(name)) {
+    return FACILITY_LABEL_TIER_SPECS.major;
+  }
+  if (category === "public" || category === "tourism" || category === "shop") {
+    return FACILITY_LABEL_TIER_SPECS.standard;
+  }
+  return FACILITY_LABEL_TIER_SPECS.detail;
+}
 
 /**
  * 2 つのスクリーン AABB が重なるか判定する

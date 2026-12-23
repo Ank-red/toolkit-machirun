@@ -5,7 +5,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "ANKRED Machirun 共通地図・経路探索・位置追跡・E2EE テレメトリ基盤",
   "author": {
@@ -24,13 +24,11 @@
   "bugs": {
     "url": "https://github.com/Ank-red/toolkit-machirun/issues"
   },
-  "license": "MPL-2.0 OR GPL-3.0-only",
+  "license": "MPL-2.0",
   "sideEffects": false,
   "files": [
     "dist",
     "LICENSE",
-    "LICENSE-MPL-2.0",
-    "LICENSE-GPL-3.0",
     "README.md"
   ],
   "main": "./dist/index.js",

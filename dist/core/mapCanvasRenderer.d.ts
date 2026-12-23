@@ -48,6 +48,8 @@ export interface MapCanvasRenderParams {
   readonly getBackgroundImage: (url: string) => CanvasImageCacheEntry | null;
   /** XYZ タイル画像取得関数（LRU 更新込み） */
   readonly getTileImage: (url: string) => CanvasImageCacheEntry | null;
+  /** 新規通信を起こさずキャッシュ済みタイルのみ確認する関数（省略可） */
+  readonly peekTileImage?: (url: string) => CanvasImageCacheEntry | null;
 }
 /**
  * 地図フレーム全体を 2D Canvas へ描画する

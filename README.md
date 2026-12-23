@@ -34,4 +34,4 @@
 
 ## ライセンス
 
-デュアルライセンス **`MPL-2.0 OR GPL-3.0-only`**（詳細は [`LICENSE`](./LICENSE)・[`LICENSE-MPL-2.0`](./LICENSE-MPL-2.0)・[`LICENSE-GPL-3.0`](./LICENSE-GPL-3.0) を参照）。
+**`MPL-2.0`**（詳細は [`LICENSE`](./LICENSE) を参照）。

@@ -18,6 +18,7 @@ import {
 
 import type {
   GeoBounds,
+  GeoPoint,
   GeoPosition,
   MapFeature,
   MapGeometry,
@@ -29,6 +30,13 @@ import type {
 /** ビューポート逆投影境界の既定余白（CSS px） */
 export const DEFAULT_VIEWPORT_PAD_PX = 48;
 
+/** `maxBounds` パン制限の既定外側余白比率 */
+export const DEFAULT_MAX_BOUNDS_PADDING_RATIO = 0.15;
+
+/** `maxBounds` フィットズームに対するズームアウト余裕（レベル） */
+const DYNAMIC_MIN_ZOOM_MARGIN = 0.5;
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
 const DEFAULT_TILE_SIZE = 256;
 const FULL_WORLD_BOUNDS: GeoBounds = Object.freeze({
   minLon: -180,
@@ -155,7 +163,164 @@ export function intersectsGeoBounds(a: GeoBounds, b: GeoBounds): boolean {
   return boundsIntersect(a, b);
 }
 
+/**
+ * マップ領域サイズとビューポート画素サイズから実効最小ズーム下限を算出する
+ *
+ * `maxBounds` 全体が画面に収まるフィットズームから `0.5` レベルの余裕を持たせた値を下限とし、
+ * 領域から極端に引きすぎて周囲が巨大空白になることを防ぐ。
+ *
+ * @param explicitMinZoom 呼出側が明示した最小ズーム
+ * @param maxBounds 対象領域境界（省略時は `explicitMinZoom` をそのまま返す）
+ * @param widthPx ビューポート幅（CSS px）
+ * @param heightPx ビューポート高さ（CSS px）
+ * @param tileSize タイルサイズ（px、既定 `256`）
+ * @param maxZoom 最大ズーム上限（既定 `20`）
+ * @returns 実効最小ズームレベル
+ */
+export function computeEffectiveMinZoom(
+  explicitMinZoom: number,
+  maxBounds: GeoBounds | undefined,
+  widthPx: number,
+  heightPx: number,
+  tileSize: number = DEFAULT_TILE_SIZE,
+  maxZoom: number = 20,
+): number {
+  const safeMin = Number.isFinite(explicitMinZoom) ? explicitMinZoom : 0;
+  const safeMax = Number.isFinite(maxZoom) ? Math.max(safeMin, maxZoom) : 20;
+  if (
+    !maxBounds ||
+    !Number.isFinite(widthPx) ||
+    !Number.isFinite(heightPx) ||
+    widthPx <= 0 ||
+    heightPx <= 0
+  ) {
+    return Math.min(safeMax, Math.max(0, safeMin));
+  }
+  const safeTile =
+    Number.isFinite(tileSize) && tileSize > 0 ? tileSize : DEFAULT_TILE_SIZE;
+  const normW = Math.max(1e-9, (maxBounds.maxLon - maxBounds.minLon) / 360);
+  const normH = Math.max(
+    1e-9,
+    latToNormalizedMercatorY(maxBounds.minLat) -
+      latToNormalizedMercatorY(maxBounds.maxLat),
+  );
+  const fitZoomX = Math.log2(widthPx / (safeTile * normW));
+  const fitZoomY = Math.log2(heightPx / (safeTile * normH));
+  const fitZoom = Math.min(fitZoomX, fitZoomY);
+  if (!Number.isFinite(fitZoom)) {
+    return Math.min(safeMax, Math.max(0, safeMin));
+  }
+  const dynamicMin = Math.max(0, fitZoom - DYNAMIC_MIN_ZOOM_MARGIN);
+  return Math.min(safeMax, Math.max(safeMin, dynamicMin));
+}
+
+/**
+ * パン中心座標を `maxBounds`（＋外側余白比率）の範囲内へクランプする
+ *
+ * @param center 現在の中心地理座標
+ * @param maxBounds 許容する地理境界（省略時は `center` をそのまま返す）
+ * @param paddingRatio 境界幅・高さに対する余白比率（既定 `0.15`）
+ * @returns クランプ後の中心地理座標
+ */
+export function clampCenterToMaxBounds(
+  center: GeoPoint,
+  maxBounds: GeoBounds | undefined,
+  paddingRatio: number = DEFAULT_MAX_BOUNDS_PADDING_RATIO,
+): GeoPoint {
+  if (!maxBounds) return center;
+  const ratio = Number.isFinite(paddingRatio) ? Math.max(0, paddingRatio) : 0;
+  const padLon = Math.max(0, (maxBounds.maxLon - maxBounds.minLon) * ratio);
+  const padLat = Math.max(0, (maxBounds.maxLat - maxBounds.minLat) * ratio);
+  const minLon = Math.max(-180, maxBounds.minLon - padLon);
+  const maxLon = Math.min(180, maxBounds.maxLon + padLon);
+  const minLat = Math.max(-MAX_MERCATOR_LAT, maxBounds.minLat - padLat);
+  const maxLat = Math.min(MAX_MERCATOR_LAT, maxBounds.maxLat + padLat);
+  const fallbackLon = (minLon + maxLon) * 0.5;
+  const fallbackLat = (minLat + maxLat) * 0.5;
+  const lon = Number.isFinite(center.lon)
+    ? Math.min(maxLon, Math.max(minLon, center.lon))
+    : fallbackLon;
+  const lat = Number.isFinite(center.lat)
+    ? Math.min(maxLat, Math.max(minLat, center.lat))
+    : fallbackLat;
+  return { lon, lat, ...(center.alt !== undefined ? { alt: center.alt } : {}) };
+}
+
+/**
+ * 指定地理境界がビューポートへ収まる中心座標・ズームレベルを算出する
+ *
+ * @param bounds 収めたい地理境界
+ * @param widthPx ビューポート幅（CSS px）
+ * @param heightPx ビューポート高さ（CSS px）
+ * @param options 余白・ズーム制限・タイルサイズ
+ * @returns 算出された中心座標およびズームレベル（寸法不正時は `null`）
+ */
+export function computeFitBoundsViewport(
+  bounds: GeoBounds,
+  widthPx: number,
+  heightPx: number,
+  options: {
+    readonly paddingPx?: number;
+    readonly minZoom?: number;
+    readonly maxZoom?: number;
+    readonly tileSize?: number;
+  } = {},
+): { readonly center: GeoPoint; readonly zoom: number } | null {
+  if (
+    !Number.isFinite(widthPx) ||
+    !Number.isFinite(heightPx) ||
+    widthPx <= 0 ||
+    heightPx <= 0
+  ) {
+    return null;
+  }
+  const pad =
+    options.paddingPx !== undefined && Number.isFinite(options.paddingPx)
+      ? Math.max(0, options.paddingPx)
+      : 24;
+  const availW = Math.max(1, widthPx - pad * 2);
+  const availH = Math.max(1, heightPx - pad * 2);
+  const tileSize =
+    options.tileSize !== undefined &&
+    Number.isFinite(options.tileSize) &&
+    options.tileSize > 0
+      ? options.tileSize
+      : DEFAULT_TILE_SIZE;
+  const minZoom = options.minZoom ?? 0;
+  const maxZoom = options.maxZoom ?? 20;
+
+  const normMinX = (bounds.minLon + 180) / 360;
+  const normMaxX = (bounds.maxLon + 180) / 360;
+  const normMinY = latToNormalizedMercatorY(bounds.maxLat);
+  const normMaxY = latToNormalizedMercatorY(bounds.minLat);
+  const normW = Math.max(1e-9, normMaxX - normMinX);
+  const normH = Math.max(1e-9, normMaxY - normMinY);
+
+  const fitZoom = Math.min(
+    Math.log2(availW / (tileSize * normW)),
+    Math.log2(availH / (tileSize * normH)),
+  );
+  const zoom = Math.min(
+    maxZoom,
+    Math.max(minZoom, Number.isFinite(fitZoom) ? fitZoom : minZoom),
+  );
+  const centerLon = (bounds.minLon + bounds.maxLon) * 0.5;
+  const centerNormY = (normMinY + normMaxY) * 0.5;
+  const mercN = Math.PI - 2 * Math.PI * Math.min(1, Math.max(0, centerNormY));
+  const centerLat = Math.min(
+    MAX_MERCATOR_LAT,
+    Math.max(-MAX_MERCATOR_LAT, Math.atan(Math.sinh(mercN)) * RAD_TO_DEG),
+  );
+  return { center: { lon: centerLon, lat: centerLat }, zoom };
+}
+
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function latToNormalizedMercatorY(lat: number): number {
+  const clamped = Math.min(MAX_MERCATOR_LAT, Math.max(-MAX_MERCATOR_LAT, lat));
+  const sinLat = Math.sin(clamped * DEG_TO_RAD);
+  return 0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI);
+}
 
 function extendBounds(acc: MutableGeoBounds, pos: GeoPosition): void {
   const [lon, lat] = pos;

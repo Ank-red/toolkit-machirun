@@ -8,7 +8,11 @@
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import { projectGeoToScreen } from "./geo.ts";
-import { resolveCategorySpec } from "./layers.ts";
+import {
+  isMapLayerCategory,
+  MAP_CATEGORY_SPECS,
+  resolveCategorySpec,
+} from "./layers.ts";
 import { drawMapBackground, drawMapScaleBar } from "./mapCanvasBackground.ts";
 import {
   computeViewportGeoBounds,
@@ -19,6 +23,7 @@ import {
   CanvasLabelQueue,
   LABEL_PRIORITY,
   MAP_FONT_FAMILY,
+  resolveFacilityLabelTier,
 } from "./mapCanvasLabels.ts";
 import {
   drawCurrentPositionOverlay,
@@ -27,6 +32,7 @@ import {
 } from "./mapCanvasOverlays.ts";
 import {
   getCachedRoadLayerData,
+  isRailwayFeature,
   isSameFeature,
   resolveVisibleRoadSegments,
 } from "./mapCanvasRoadCache.ts";
@@ -62,17 +68,19 @@ const ROAD_CASING_MIN_ZOOM = 13;
 const FOOTWAY_DASH_PATTERN: readonly number[] = [4, 4];
 const TUNNEL_DASH_PATTERN: readonly number[] = [8, 5];
 const TUNNEL_ALPHA_FACTOR = 0.58;
+const DEFAULT_RAILWAY_DASH_PATTERN: readonly number[] = [8, 8];
 
 const LABEL_MIN_ZOOM_BY_CATEGORY: Record<MapLayerCategory, number> = {
-  "bus-stop": 12,
-  landmark: 12,
+  "bus-stop": 15,
+  landmark: 10.5,
+  railway: 10.5,
   public: 13.5,
   tourism: 13.5,
-  shop: 14,
+  shop: 13.5,
   "bus-route": 14,
   road: 15,
   building: 99,
-  custom: 14,
+  custom: 15,
 };
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
@@ -105,6 +113,8 @@ export interface MapCanvasRenderParams {
   readonly getBackgroundImage: (url: string) => CanvasImageCacheEntry | null;
   /** XYZ タイル画像取得関数（LRU 更新込み） */
   readonly getTileImage: (url: string) => CanvasImageCacheEntry | null;
+  /** 新規通信を起こさずキャッシュ済みタイルのみ確認する関数（省略可） */
+  readonly peekTileImage?: (url: string) => CanvasImageCacheEntry | null;
 }
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
@@ -131,6 +141,7 @@ export function renderMapCanvasFrame(params: MapCanvasRenderParams): void {
     theme,
     getBackgroundImage: params.getBackgroundImage,
     getTileImage: params.getTileImage,
+    ...(params.peekTileImage ? { peekTileImage: params.peekTileImage } : {}),
   });
   drawLayers(
     ctx,
@@ -276,30 +287,33 @@ function drawLayers(
           theme,
         );
       } else if (geometry.type === "LineString") {
-        drawPolyline(
-          ctx,
-          geometry.coordinates,
-          vp,
-          color,
-          strokeWidth,
-          useCasing,
-          isSelected,
-          theme,
-        );
-        enqueueLineLabel(
-          geometry.coordinates,
-          vp,
-          feature.properties.name,
-          spec.category,
-          isSelected,
-          theme,
-          labelQueue,
-        );
-      } else if (geometry.type === "MultiLineString") {
-        for (const line of geometry.coordinates) {
+        if (isRailwayFeature(feature, spec.category)) {
+          drawRailwayPolyline(
+            ctx,
+            geometry.coordinates,
+            vp,
+            feature.properties.color ??
+              (spec.category === "railway"
+                ? layerColor
+                : MAP_CATEGORY_SPECS.railway.defaultColor),
+            feature.properties.strokeWidth ??
+              MAP_CATEGORY_SPECS.railway.lineWidth,
+            isSelected,
+            theme,
+          );
+          enqueueLineLabel(
+            geometry.coordinates,
+            vp,
+            feature.properties.name,
+            "railway",
+            isSelected,
+            theme,
+            labelQueue,
+          );
+        } else {
           drawPolyline(
             ctx,
-            line,
+            geometry.coordinates,
             vp,
             color,
             strokeWidth,
@@ -307,11 +321,8 @@ function drawLayers(
             isSelected,
             theme,
           );
-        }
-        const firstLine = geometry.coordinates[0];
-        if (firstLine) {
           enqueueLineLabel(
-            firstLine,
+            geometry.coordinates,
             vp,
             feature.properties.name,
             spec.category,
@@ -320,19 +331,78 @@ function drawLayers(
             labelQueue,
           );
         }
+      } else if (geometry.type === "MultiLineString") {
+        const isRail = isRailwayFeature(feature, spec.category);
+        const railColor =
+          feature.properties.color ??
+          (spec.category === "railway"
+            ? layerColor
+            : MAP_CATEGORY_SPECS.railway.defaultColor);
+        const railWidth =
+          feature.properties.strokeWidth ??
+          MAP_CATEGORY_SPECS.railway.lineWidth;
+        for (const line of geometry.coordinates) {
+          if (isRail) {
+            drawRailwayPolyline(
+              ctx,
+              line,
+              vp,
+              railColor,
+              railWidth,
+              isSelected,
+              theme,
+            );
+          } else {
+            drawPolyline(
+              ctx,
+              line,
+              vp,
+              color,
+              strokeWidth,
+              useCasing,
+              isSelected,
+              theme,
+            );
+          }
+        }
+        const firstLine = geometry.coordinates[0];
+        if (firstLine) {
+          enqueueLineLabel(
+            firstLine,
+            vp,
+            feature.properties.name,
+            isRail ? "railway" : spec.category,
+            isSelected,
+            theme,
+            labelQueue,
+          );
+        }
       } else if (geometry.type === "Point") {
         const isEntrance = feature.properties.featureKind === "entrance";
-        const minLabelZoom = isEntrance
-          ? 15
-          : LABEL_MIN_ZOOM_BY_CATEGORY[spec.category];
+        const pointCategory = isMapLayerCategory(feature.properties.category)
+          ? feature.properties.category
+          : spec.category;
+        const pointSpec = resolveCategorySpec(pointCategory);
+        const tierSpec = resolveFacilityLabelTier(
+          pointCategory,
+          feature.properties,
+        );
         drawPoint(
           ctx,
           geometry.coordinates,
           vp,
-          color,
-          spec.pointRadius,
+          feature.properties.color ??
+            (pointCategory === spec.category
+              ? layerColor
+              : pointSpec.defaultColor),
+          tierSpec.tier === "major"
+            ? pointSpec.pointRadius + 1
+            : pointSpec.pointRadius,
           isEntrance,
-          minLabelZoom,
+          tierSpec.minZoom,
+          tierSpec.priority,
+          tierSpec.fontSizePx,
+          tierSpec.bold,
           isSelected,
           feature.properties.name,
           theme,
@@ -376,7 +446,23 @@ function drawRoadLayerTwoPass(
     selectedFeature,
     selectedLayerId,
   );
-  if (tunnelSegments.length === 0 && surfaceSegments.length === 0) return;
+  const railwaySegments = resolveVisibleRoadSegments(
+    cached.railwaySegments,
+    vp,
+    viewportBounds,
+    layer.entry.id,
+    MAP_CATEGORY_SPECS.railway.defaultColor,
+    MAP_CATEGORY_SPECS.railway.lineWidth,
+    selectedFeature,
+    selectedLayerId,
+  );
+  if (
+    tunnelSegments.length === 0 &&
+    surfaceSegments.length === 0 &&
+    railwaySegments.length === 0
+  ) {
+    return;
+  }
 
   const useCasing = vp.zoom >= ROAD_CASING_MIN_ZOOM;
   const baseAlpha =
@@ -416,6 +502,29 @@ function drawRoadLayerTwoPass(
   ctx.setLineDash([]);
   ctx.globalAlpha = baseAlpha;
   ctx.restore();
+
+  if (railwaySegments.length > 0) {
+    for (const seg of railwaySegments) {
+      drawRailwayPolyline(
+        ctx,
+        seg.coords,
+        vp,
+        seg.color,
+        seg.width,
+        seg.isSelected,
+        theme,
+      );
+      enqueueLineLabel(
+        seg.coords,
+        vp,
+        seg.name,
+        "railway",
+        seg.isSelected,
+        theme,
+        labelQueue,
+      );
+    }
+  }
 }
 
 function drawRoadSegmentPass(
@@ -545,6 +654,54 @@ function drawPolyline(
   ctx.restore();
 }
 
+function drawRailwayPolyline(
+  ctx: CanvasRenderingContext2D,
+  coords: readonly GeoPosition[],
+  vp: MapViewport,
+  color: string,
+  width: number,
+  isSelected: boolean,
+  theme: CanvasThemeColors,
+): void {
+  if (coords.length < 2) return;
+  const dash =
+    MAP_CATEGORY_SPECS.railway.dashPattern ?? DEFAULT_RAILWAY_DASH_PATTERN;
+  const innerWidth = Math.max(1.5, width - 1);
+  ctx.save();
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "round";
+
+  if (isSelected) {
+    tracePolyline(ctx, coords, vp);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = theme.primaryColor;
+    ctx.lineWidth = width + 6;
+    ctx.stroke();
+  }
+
+  // 外枠線 → 白色軌道下地 → 色破線の交互描画で道路と明確に区別する
+  tracePolyline(ctx, coords, vp);
+  ctx.setLineDash([]);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width + 1.5;
+  ctx.stroke();
+
+  tracePolyline(ctx, coords, vp);
+  ctx.setLineDash([]);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = innerWidth;
+  ctx.stroke();
+
+  tracePolyline(ctx, coords, vp);
+  ctx.setLineDash([...dash]);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = innerWidth;
+  ctx.stroke();
+
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
 function drawPoint(
   ctx: CanvasRenderingContext2D,
   pos: GeoPosition,
@@ -553,13 +710,21 @@ function drawPoint(
   radius: number,
   isEntrance: boolean,
   minLabelZoom: number,
+  labelPriority: number,
+  fontSizePx: number,
+  bold: boolean,
   isSelected: boolean,
   name: string | undefined,
   theme: CanvasThemeColors,
   labelQueue: CanvasLabelQueue,
 ): void {
   const pt = projectGeoToScreen({ lon: pos[0], lat: pos[1] }, vp);
-  const r = isSelected ? radius + 2.5 : radius;
+  const compactDot = !isSelected && vp.zoom < minLabelZoom - 1.5;
+  const r = isSelected
+    ? radius + 2.5
+    : compactDot
+      ? Math.max(2.5, radius - 2)
+      : radius;
   ctx.save();
   ctx.beginPath();
   if (isEntrance) {
@@ -580,14 +745,16 @@ function drawPoint(
   ctx.restore();
 
   if (name && (vp.zoom >= minLabelZoom || isSelected)) {
+    const weight = isSelected || bold ? "bold " : "";
+    const size = isSelected ? Math.max(12, fontSizePx) : fontSizePx;
     labelQueue.add({
       text: name,
       x: pt.x + r + 5,
       y: pt.y,
       align: "left",
       baseline: "middle",
-      priority: isSelected ? LABEL_PRIORITY.selected : LABEL_PRIORITY.poi,
-      font: `${isSelected ? "bold 12px" : "11px"} ${MAP_FONT_FAMILY}`,
+      priority: isSelected ? LABEL_PRIORITY.selected : labelPriority,
+      font: `${weight}${size}px ${MAP_FONT_FAMILY}`,
       textColor: theme.onSurfaceColor,
       haloColor: theme.bgSurface,
       haloWidth: 3.5,

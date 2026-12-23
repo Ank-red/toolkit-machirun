@@ -5,9 +5,11 @@
  * 回転付き逆投影（`unprojectScreenToGeo`）と交差判定することで、画面外地物の
  * 座標投影と描画を事前に排除する。
  */
-import type { GeoBounds, MapFeature, MapViewport } from "./types.js";
+import type { GeoBounds, GeoPoint, MapFeature, MapViewport } from "./types.js";
 /** ビューポート逆投影境界の既定余白（CSS px） */
 export declare const DEFAULT_VIEWPORT_PAD_PX = 48;
+/** `maxBounds` パン制限の既定外側余白比率 */
+export declare const DEFAULT_MAX_BOUNDS_PADDING_RATIO = 0.15;
 export type { GeoBounds };
 /**
  * 地物の地理 AABB を算出し、`WeakMap` にキャッシュして返す
@@ -49,3 +51,61 @@ export declare function intersectsGeoBounds(
   a: GeoBounds,
   b: GeoBounds,
 ): boolean;
+/**
+ * マップ領域サイズとビューポート画素サイズから実効最小ズーム下限を算出する
+ *
+ * `maxBounds` 全体が画面に収まるフィットズームから `0.5` レベルの余裕を持たせた値を下限とし、
+ * 領域から極端に引きすぎて周囲が巨大空白になることを防ぐ。
+ *
+ * @param explicitMinZoom 呼出側が明示した最小ズーム
+ * @param maxBounds 対象領域境界（省略時は `explicitMinZoom` をそのまま返す）
+ * @param widthPx ビューポート幅（CSS px）
+ * @param heightPx ビューポート高さ（CSS px）
+ * @param tileSize タイルサイズ（px、既定 `256`）
+ * @param maxZoom 最大ズーム上限（既定 `20`）
+ * @returns 実効最小ズームレベル
+ */
+export declare function computeEffectiveMinZoom(
+  explicitMinZoom: number,
+  maxBounds: GeoBounds | undefined,
+  widthPx: number,
+  heightPx: number,
+  tileSize?: number,
+  maxZoom?: number,
+): number;
+/**
+ * パン中心座標を `maxBounds`（＋外側余白比率）の範囲内へクランプする
+ *
+ * @param center 現在の中心地理座標
+ * @param maxBounds 許容する地理境界（省略時は `center` をそのまま返す）
+ * @param paddingRatio 境界幅・高さに対する余白比率（既定 `0.15`）
+ * @returns クランプ後の中心地理座標
+ */
+export declare function clampCenterToMaxBounds(
+  center: GeoPoint,
+  maxBounds: GeoBounds | undefined,
+  paddingRatio?: number,
+): GeoPoint;
+/**
+ * 指定地理境界がビューポートへ収まる中心座標・ズームレベルを算出する
+ *
+ * @param bounds 収めたい地理境界
+ * @param widthPx ビューポート幅（CSS px）
+ * @param heightPx ビューポート高さ（CSS px）
+ * @param options 余白・ズーム制限・タイルサイズ
+ * @returns 算出された中心座標およびズームレベル（寸法不正時は `null`）
+ */
+export declare function computeFitBoundsViewport(
+  bounds: GeoBounds,
+  widthPx: number,
+  heightPx: number,
+  options?: {
+    readonly paddingPx?: number;
+    readonly minZoom?: number;
+    readonly maxZoom?: number;
+    readonly tileSize?: number;
+  },
+): {
+  readonly center: GeoPoint;
+  readonly zoom: number;
+} | null;

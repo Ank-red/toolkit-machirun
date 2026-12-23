@@ -1,5 +1,19 @@
 # 更新履歴
 
+## [1.1.0] - 2026-12-23
+
+### ✨ 追加
+
+- 航空写真などの背景切替・高倍率拡大補完・鉄道路線表示に対応 ([`d9caeff`](https://github.com/Ank-red/toolkit-machirun/commit/d9caeff))
+
+### 🛠️ 変更・改善
+
+- 利用条件を単一の標準ライセンスへ統一 ([`179fb36`](https://github.com/Ank-red/toolkit-machirun/commit/179fb36))
+
+### 🐛 修正
+
+- 地図の範囲と倍率の制限・向き切替・検索精度と主要施設の表示を改善 ([`eb20184`](https://github.com/Ank-red/toolkit-machirun/commit/eb20184))
+
 ## [1.0.0] - 2026-12-22
 
 ### 🛠️ 変更・改善

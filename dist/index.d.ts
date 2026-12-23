@@ -23,6 +23,7 @@ export {
   DEFAULT_MAX_XYZ_TILES,
   DEFAULT_TILE_SIZE,
   DEFAULT_WORLD_COORDINATE_TRANSFORM,
+  expandTileUrlTemplate,
   geoToWorld,
   hitTestMapFeatures,
   isPlanarWorldGeoJson,
@@ -37,12 +38,14 @@ export {
   type XyzTileQueryConfig,
 } from "./core/geo.js";
 export {
+  basemapToBackgroundConfig,
   DEFAULT_MAX_FEATURES,
   findNearestPlaceAtScreenPoint,
   isMapLayerCategory,
   MAP_CATEGORY_SPECS,
   normalizeMapManifest,
   parseSafeGeoJson,
+  resolveActiveBasemapId,
   resolveCategorySpec,
   resolveManifestAssetUrl,
   searchMapFeatures,
@@ -52,6 +55,23 @@ export {
   type ParseGeoJsonOptions,
   type SearchMapFeaturesOptions,
 } from "./core/layers.js";
+export {
+  computeOverzoomTileCrop,
+  getParentTileCoord,
+  type OverzoomTileCropRect,
+} from "./core/mapCanvasBackground.js";
+export {
+  clampCenterToMaxBounds,
+  computeEffectiveMinZoom,
+  computeFitBoundsViewport,
+  DEFAULT_MAX_BOUNDS_PADDING_RATIO,
+} from "./core/mapCanvasBounds.js";
+export {
+  FACILITY_LABEL_TIER_SPECS,
+  resolveFacilityLabelTier,
+  type FacilityLabelTier,
+  type FacilityLabelTierSpec,
+} from "./core/mapCanvasLabels.js";
 export {
   DEFAULT_HEADING_SMOOTHING_ALPHA,
   DEFAULT_MAX_POSITION_HISTORY,
@@ -147,6 +167,8 @@ export type {
   LegacyMapLayerEntry,
   LineStringGeometry,
   MapBackgroundConfig,
+  MapBasemapEntry,
+  MapBasemapKind,
   MapCatalogV1,
   MapCatalogWorldEntry,
   MapDataSourceOption,

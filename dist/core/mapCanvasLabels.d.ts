@@ -4,6 +4,7 @@
  * 回転時もスクリーン水平を維持したまま優先度順で計測・配置し、
  * 重なり合う下位優先度ラベルを自動的に省略する。
  */
+import type { MapFeatureProperties, MapLayerCategory } from "./types.js";
 /** 地図キャンバス共通フォントスタック */
 export declare const MAP_FONT_FAMILY =
   '"Noto Sans JP Variable", "Noto Sans JP", sans-serif';
@@ -12,9 +13,31 @@ export declare const LABEL_PRIORITY: {
   readonly selected: 100;
   readonly route: 90;
   readonly highlight: 80;
+  readonly majorPoi: 70;
   readonly poi: 60;
+  readonly detailPoi: 50;
   readonly road: 40;
 };
+/** 施設ラベルのズーム連動表示ティア識別子 */
+export type FacilityLabelTier = "major" | "standard" | "detail";
+/** 施設ラベル表示ティアごとの描画仕様 */
+export interface FacilityLabelTierSpec {
+  /** ティア種別 */
+  readonly tier: FacilityLabelTier;
+  /** ラベルを表示し始める最小ズームレベル */
+  readonly minZoom: number;
+  /** ラベル衝突判定時の優先度 */
+  readonly priority: number;
+  /** フォントサイズ（px） */
+  readonly fontSizePx: number;
+  /** 太字強調するか */
+  readonly bold: boolean;
+}
+/** ズーム連動の施設ラベルティア定義レジストリ */
+export declare const FACILITY_LABEL_TIER_SPECS: Record<
+  FacilityLabelTier,
+  FacilityLabelTierSpec
+>;
 /** 2D 軸並行境界ボックス（スクリーン CSS px） */
 export interface ScreenAabb {
   /** 左端 X（px） */
@@ -51,6 +74,20 @@ export interface CanvasLabelCandidate {
   /** 衝突判定用余白（px、既定 `3`） */
   readonly paddingPx?: number;
 }
+/**
+ * 施設カテゴリと属性からズーム連動ラベル表示ティアを解決する
+ *
+ * 駅・市役所・病院・港等のランドマークや鉄道拠点は低〜中倍率から表示し、
+ * 商業施設・一般店舗は中倍率、バス停・入口・詳細ラベルは高倍率から表示する。
+ *
+ * @param category 解決済みレイヤーカテゴリ
+ * @param properties 地物属性辞書
+ * @returns 対応する `FacilityLabelTierSpec`
+ */
+export declare function resolveFacilityLabelTier(
+  category: MapLayerCategory,
+  properties: MapFeatureProperties,
+): FacilityLabelTierSpec;
 /**
  * 2 つのスクリーン AABB が重なるか判定する
  *

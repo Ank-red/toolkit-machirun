@@ -303,7 +303,7 @@ function normalizeLongitude(lon) {
   const wrapped = ((((lon + 180) % 360) + 360) % 360) - 180;
   return wrapped === -180 && lon > 0 ? 180 : wrapped;
 }
-function expandTileUrlTemplate(template, z, x, y) {
+export function expandTileUrlTemplate(template, z, x, y) {
   const maxY = 2 ** z - 1;
   return template
     .replaceAll("{z}", String(z))

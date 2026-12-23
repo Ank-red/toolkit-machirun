@@ -1,7 +1,9 @@
 import type { Component } from "svelte";
 import type {
+  GeoBounds,
   GeoPoint,
   MapBackgroundConfig,
+  MapBasemapEntry,
   MapDataSourceOption,
   MapFeature,
   MapFeatureHit,

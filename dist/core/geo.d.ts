@@ -172,3 +172,20 @@ export declare function convertWorldGeoJsonToCrs84(
   collection: MapFeatureCollection,
   transform?: WorldCoordinateTransform,
 ): MapFeatureCollection;
+/**
+ * XYZ タイル URL テンプレートのプレースホルダを展開する
+ *
+ * `{z}` / `{x}` / `{y}` および TMS 反転行番号 `{-y}` に対応する。
+ *
+ * @param template タイル URL テンプレート
+ * @param z ズームレベル（整数）
+ * @param x タイル列番号
+ * @param y タイル行番号
+ * @returns 展開済み URL
+ */
+export declare function expandTileUrlTemplate(
+  template: string,
+  z: number,
+  x: number,
+  y: number,
+): string;

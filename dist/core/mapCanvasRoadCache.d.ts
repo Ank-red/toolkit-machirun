@@ -10,6 +10,7 @@ import type {
   GeoPosition,
   MapFeature,
   MapFeatureCollection,
+  MapLayerCategory,
   MapViewport,
   RoadStructure,
 } from "./types.js";
@@ -42,6 +43,8 @@ export interface CachedRoadLayerData {
   readonly tunnelSegments: readonly CachedRoadSegment[];
   /** 道路種別昇順ソート済みの地上・橋梁区間 */
   readonly surfaceSegments: readonly CachedRoadSegment[];
+  /** 道路描画パスから分離された鉄道路線区間 */
+  readonly railwaySegments: readonly CachedRoadSegment[];
 }
 /** 1 フレームの 2 パス描画にそのまま渡す解決済み道路セグメント */
 export interface RoadSegmentDrawItem {
@@ -63,10 +66,21 @@ export interface RoadSegmentDrawItem {
   readonly name?: string;
 }
 /**
+ * 地物またはレイヤーカテゴリが鉄道路線か判定する
+ *
+ * @param feature 対象地物
+ * @param layerCategory 所属レイヤーカテゴリ（省略可）
+ * @returns 鉄道路線と判定された場合 `true`
+ */
+export declare function isRailwayFeature(
+  feature: MapFeature,
+  layerCategory?: MapLayerCategory,
+): boolean;
+/**
  * 道路 `MapFeatureCollection` から事前分類・ソート済みのセグメントデータをキャッシュ取得する
  *
  * @param collection 道路レイヤーの GeoJSON コレクション
- * @returns トンネル／地上別に道路種別昇順で整列されたキャッシュデータ
+ * @returns トンネル／地上／鉄道別に整列されたキャッシュデータ
  */
 export declare function getCachedRoadLayerData(
   collection: MapFeatureCollection,
