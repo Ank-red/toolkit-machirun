@@ -208,6 +208,7 @@ export type {
   ScreenPoint,
   TelemetryBatchPayload,
   TelemetryBatchSample,
+  TelemetryMotionHint,
   TelemetryPublicKeyConfig,
   TravelMode,
   WorldBounds2D,

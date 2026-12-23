@@ -468,4 +468,55 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
     const remaining = collector.peekPendingBatches();
     expect(remaining[0]?.payload.samples.map((s) => s.x)).toEqual([20, 30]);
   });
+
+  test("motionHint の vehicle / foot のみ伝播し、不正値・未指定は省略する", async () => {
+    const keyPair = await generateTelemetryKeyPair("k-motion");
+    const collector = new TelemetryCollector({
+      optedIn: true,
+      recipientKey: keyPair.publicKeyConfig,
+      minDistanceM: 1,
+      bucketDurationMs: 60_000,
+    });
+
+    collector.recordSample({
+      timestampMs: 60_000,
+      x: 0,
+      y: 0,
+      z: 0,
+      source: "gps",
+      motionHint: "vehicle",
+    });
+    collector.recordSample({
+      timestampMs: 65_000,
+      x: 10,
+      y: 0,
+      z: 0,
+      source: "gps",
+      motionHint: "foot",
+    });
+    collector.recordSample({
+      timestampMs: 70_000,
+      x: 20,
+      y: 0,
+      z: 0,
+      source: "gps",
+      motionHint: "bicycle" as unknown as "vehicle",
+    });
+    collector.recordSample({
+      timestampMs: 75_000,
+      x: 30,
+      y: 0,
+      z: 0,
+      source: "gps",
+    });
+
+    const envelope = await collector.flush();
+    expect(envelope).not.toBeNull();
+    const decoded = await decryptTelemetryBatch(envelope!, keyPair.privateKey);
+    expect(decoded.samples).toHaveLength(4);
+    expect(decoded.samples[0]?.motionHint).toBe("vehicle");
+    expect(decoded.samples[1]?.motionHint).toBe("foot");
+    expect("motionHint" in (decoded.samples[2] ?? {})).toBe(false);
+    expect("motionHint" in (decoded.samples[3] ?? {})).toBe(false);
+  });
 });

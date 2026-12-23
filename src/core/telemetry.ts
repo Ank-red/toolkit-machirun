@@ -7,8 +7,27 @@
  * - **WebCrypto 標準のみ**: Ephemeral ECDH P-256 → HKDF-SHA256 → AES-256-GCM で封筒化する。
  */
 
+// ─── ① 外部・標準モジュール import ───────────────────────────
+
+import {
+  assertNonEmptyKeyId,
+  assertUncompressedP256PublicKey,
+  base64UrlToBytes,
+  bytesToBase64Url,
+  createRandomSessionId,
+  deriveAesGcmKey,
+  getSubtleCrypto,
+  isContinuousSample,
+  IV_BYTES,
+  normalizeMotionHint,
+  SALT_BYTES,
+  TELEMETRY_HKDF_INFO,
+  toArrayBuffer,
+} from "./telemetryHelpers.ts";
+
 // ─── ② 型インポート ─────────────────────────────────────────
 
+import type { BufferedTelemetrySample } from "./telemetryHelpers.ts";
 import type {
   EncryptedTelemetryEnvelope,
   PositionSample,
@@ -19,23 +38,13 @@ import type {
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
+export { TELEMETRY_HKDF_INFO };
+
 /** 暗号方式識別子 */
 export const TELEMETRY_ALGORITHM = "ECDH-P256-HKDF-SHA256-AES-256-GCM" as const;
 
-/** HKDF-SHA256 の info 文字列 */
-export const TELEMETRY_HKDF_INFO = "ankred-machirun-telemetry-v1";
-
 /** AES-GCM AAD プレフィックス */
 export const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
-
-/** P-256 非圧縮公開鍵のバイト長（0x04 + X 32B + Y 32B） */
-const P256_RAW_PUBLIC_KEY_BYTES = 65;
-
-/** HKDF ソルトのバイト長 */
-const SALT_BYTES = 16;
-
-/** AES-GCM 初期化ベクトル（IV）のバイト長 */
-const IV_BYTES = 12;
 
 /** 既定の時刻丸めバケット幅（ミリ秒 = 60 秒） */
 export const DEFAULT_BUCKET_DURATION_MS = 60_000;
@@ -48,12 +57,6 @@ export const DEFAULT_MIN_DISTANCE_M = 5;
 
 /** 既定のメモリバッファ最大件数 */
 export const DEFAULT_MAX_BUFFER_SIZE = 2_000;
-
-/** 連続走行とみなして境界アンカー点を共有する最大時間差（ミリ秒） */
-const MAX_CONTINUITY_GAP_MS = 30_000;
-
-/** 連続走行とみなして境界アンカー点を共有する最大水平・3D 距離（メートル） */
-const MAX_CONTINUITY_DISTANCE_M = 45;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -103,17 +106,6 @@ export interface PendingTelemetryBatch {
   readonly consumedCount: number;
   /** バッチ末尾サンプルの単調増加シーケンス番号（非同期 `shift()` 競合防御用） */
   readonly lastSeq?: number;
-}
-
-/** 内部バッファに保持する生タイムスタンプ付き位置サンプル */
-interface BufferedTelemetrySample {
-  readonly seq: number;
-  readonly timestampMs: number;
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly yawDeg?: number;
-  readonly speedMps?: number;
 }
 
 // ─── ⑤ 公開関数・クラス ─────────────────────────────────────
@@ -428,6 +420,7 @@ export class TelemetryCollector {
         ? this.#lastRecorded.timestampMs
         : sample.timestampMs;
 
+    const motionHint = normalizeMotionHint(sample.motionHint);
     const entry: BufferedTelemetrySample = {
       seq: this.#nextSeq++,
       timestampMs,
@@ -442,6 +435,7 @@ export class TelemetryCollector {
       sample.speedMps >= 0
         ? { speedMps: sample.speedMps }
         : {}),
+      ...(motionHint ? { motionHint } : {}),
     };
 
     if (this.#buffer.length >= this.#maxBufferSize) {
@@ -665,6 +659,7 @@ export class TelemetryCollector {
     sample: BufferedTelemetrySample,
     offsetMs: number,
   ): TelemetryBatchSample {
+    const motionHint = normalizeMotionHint(sample.motionHint);
     return {
       offsetMs,
       x: this.#roundCoord(sample.x),
@@ -678,108 +673,11 @@ export class TelemetryCollector {
       sample.speedMps >= 0
         ? { speedMps: Math.round(sample.speedMps * 10) / 10 }
         : {}),
+      ...(motionHint ? { motionHint } : {}),
     };
   }
 
   #roundCoord(value: number): number {
     return Math.round(value * this.#coordFactor) / this.#coordFactor;
   }
-}
-
-// ─── ⑥ 内部補助関数 ─────────────────────────────────────────
-
-function isContinuousSample(
-  prev: BufferedTelemetrySample,
-  next: BufferedTelemetrySample,
-): boolean {
-  const dt = next.timestampMs - prev.timestampMs;
-  if (dt < 0 || dt > MAX_CONTINUITY_GAP_MS) {
-    return false;
-  }
-  const dist = Math.hypot(next.x - prev.x, next.y - prev.y, next.z - prev.z);
-  return dist <= MAX_CONTINUITY_DISTANCE_M;
-}
-
-function getSubtleCrypto(): SubtleCrypto {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) {
-    throw new Error("この実行環境では WebCrypto API が利用できません。");
-  }
-  return subtle;
-}
-
-function assertNonEmptyKeyId(keyId: string): void {
-  if (typeof keyId !== "string" || keyId.trim().length === 0) {
-    throw new Error("テレメトリ鍵 ID が空です。");
-  }
-}
-
-function assertUncompressedP256PublicKey(bytes: Uint8Array): void {
-  if (bytes.byteLength !== P256_RAW_PUBLIC_KEY_BYTES || bytes[0] !== 0x04) {
-    throw new Error(
-      "テレメトリ公開鍵は 65 バイト非圧縮 P-256 形式（先頭 0x04）である必要があります。",
-    );
-  }
-}
-
-async function deriveAesGcmKey(
-  cryptoApi: SubtleCrypto,
-  sharedBits: ArrayBuffer,
-  salt: Uint8Array,
-): Promise<CryptoKey> {
-  const hkdfKey = await cryptoApi.importKey("raw", sharedBits, "HKDF", false, [
-    "deriveKey",
-  ]);
-  const info = new TextEncoder().encode(TELEMETRY_HKDF_INFO);
-  return cryptoApi.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: toArrayBuffer(salt),
-      info: toArrayBuffer(info),
-    },
-    hkdfKey,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
-}
-
-function createRandomSessionId(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-  return bytesToBase64Url(bytes);
-}
-
-function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(copy).set(bytes);
-  return copy;
-}
-
-function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.byteLength; i += 1) {
-    binary += String.fromCharCode(bytes[i]!);
-  }
-  return btoa(binary)
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
-}
-
-function base64UrlToBytes(input: string): Uint8Array {
-  if (typeof input !== "string" || !/^[A-Za-z0-9_-]*$/.test(input)) {
-    throw new Error("不正な Base64URL 文字列です。");
-  }
-  const padded = input
-    .replaceAll("-", "+")
-    .replaceAll("_", "/")
-    .padEnd(Math.ceil(input.length / 4) * 4, "=");
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
 }
