@@ -23,6 +23,7 @@ import type { GeoBounds, MapBackgroundConfig, MapViewport } from "./types.ts";
 
 const SCALE_BAR_CANDIDATES_M = [50, 100, 200, 500, 1000] as const;
 const DEG_TO_RAD = Math.PI / 180;
+const MAX_IMAGE_LATITUDE_STRIPS = 32;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -172,25 +173,31 @@ export function drawMapBackground(params: CanvasBackgroundDrawParams): void {
 
   if (background.kind === "image") {
     const entry = params.getBackgroundImage(background.imageUrl);
+    const isRotated = getBearingDeg(viewport) !== 0;
     withCanvasRotation(ctx, viewport, (unrotatedVp) => {
       const rect = boundsToScreenRect(background.bounds, unrotatedVp);
       if (entry?.status === "loaded" && rect.w > 0 && rect.h > 0) {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, background.opacity ?? 1));
-        ctx.drawImage(entry.image, rect.x, rect.y, rect.w, rect.h);
-        ctx.restore();
-      } else {
-        drawPlaceholderRect(
+        const drawn = drawMercatorImageStrips(
           ctx,
-          rect.x,
-          rect.y,
-          rect.w,
-          rect.h,
-          theme.outlineColor,
-          theme.onSurfaceColor,
-          entry?.status === "error" ? "画像読込失敗" : "背景画像読込中",
+          entry.image,
+          background.bounds,
+          rect,
+          unrotatedVp,
+          Math.max(0, Math.min(1, background.opacity ?? 1)),
+          isRotated,
         );
+        if (drawn) return;
       }
+      drawPlaceholderRect(
+        ctx,
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        theme.outlineColor,
+        theme.onSurfaceColor,
+        entry?.status === "error" ? "画像読込失敗" : "背景画像読込中",
+      );
     });
     return;
   }
@@ -460,6 +467,79 @@ function boundsToScreenRect(
   const nw = projectGeoToScreen({ lon: bounds.minLon, lat: bounds.maxLat }, vp);
   const se = projectGeoToScreen({ lon: bounds.maxLon, lat: bounds.minLat }, vp);
   return { x: nw.x, y: nw.y, w: se.x - nw.x, h: se.y - nw.y };
+}
+
+function getImageDimension(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : 0;
+}
+
+/**
+ * 等緯度間隔の単一背景画像を Web Mercator 緯度非線形性に合わせて水平ストリップ分割描画する
+ *
+ * @returns 有効画像寸法として処理した場合 `true`（サイズ 0 等で未描画時は `false`）
+ */
+function drawMercatorImageStrips(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  bounds: GeoBounds,
+  rect: { x: number; y: number; w: number; h: number },
+  unrotatedVp: MapViewport,
+  alpha: number,
+  isRotated: boolean,
+): boolean {
+  const imgW =
+    getImageDimension(image.naturalWidth) || getImageDimension(image.width);
+  const imgH =
+    getImageDimension(image.naturalHeight) || getImageDimension(image.height);
+  const latSpanDeg = bounds.maxLat - bounds.minLat;
+  if (imgW <= 0 || imgH <= 0 || latSpanDeg <= 0) {
+    return false;
+  }
+
+  const stripCount = Math.max(
+    1,
+    Math.min(
+      MAX_IMAGE_LATITUDE_STRIPS,
+      Math.floor(imgH),
+      Math.ceil(latSpanDeg * 200 - 1e-9),
+    ),
+  );
+  const lonCenter = (bounds.minLon + bounds.maxLon) * 0.5;
+  const halfDiag = isRotated
+    ? Math.hypot(unrotatedVp.widthPx, unrotatedVp.heightPx) * 0.5
+    : 0;
+  const minVisY = isRotated ? unrotatedVp.heightPx * 0.5 - halfDiag : 0;
+  const maxVisY = isRotated
+    ? unrotatedVp.heightPx * 0.5 + halfDiag
+    : unrotatedVp.heightPx;
+
+  let prevDy = projectGeoToScreen(
+    { lon: lonCenter, lat: bounds.maxLat },
+    unrotatedVp,
+  ).y;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  for (let i = 0; i < stripCount; i += 1) {
+    const sy = (imgH * i) / stripCount;
+    const syNext = (imgH * (i + 1)) / stripCount;
+    const sh = syNext - sy;
+    const latBottom = bounds.maxLat - latSpanDeg * (syNext / imgH);
+    const dyTop = prevDy;
+    const dyBottom = projectGeoToScreen(
+      { lon: lonCenter, lat: latBottom },
+      unrotatedVp,
+    ).y;
+    prevDy = dyBottom;
+    const dh = dyBottom - dyTop;
+    if (sh <= 0 || dh <= 0) continue;
+    if (dyBottom < minVisY || dyTop > maxVisY) continue;
+    ctx.drawImage(image, 0, sy, imgW, sh, rect.x, dyTop, rect.w, dh);
+  }
+  ctx.restore();
+  return true;
 }
 
 function drawTileWithCrop(

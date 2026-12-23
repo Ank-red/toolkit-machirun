@@ -28,12 +28,6 @@ const ALLOWED_RASTER_EXTENSIONS = new Set([
   ".jpg",
   ".jpeg",
 ]);
-const DEFAULT_GLOBAL_IMAGE_BOUNDS: GeoBounds = Object.freeze({
-  minLon: -180,
-  minLat: -85.0511287798066,
-  maxLon: 180,
-  maxLat: 85.0511287798066,
-});
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
@@ -84,7 +78,9 @@ export function parseBasemapEntries(
   manifestUrl?: string,
 ): readonly MapBasemapEntry[] {
   const seenIds = new Set<string>();
-  return rawBasemaps.map((item, idx) => {
+  const entries: MapBasemapEntry[] = [];
+  for (let idx = 0; idx < rawBasemaps.length; idx += 1) {
+    const item = rawBasemaps[idx];
     if (!isPlainRecord(item)) {
       throw new Error(`basemaps[${idx}] がオブジェクトではありません。`);
     }
@@ -108,6 +104,13 @@ export function parseBasemapEntries(
     }
     const kind = item.kind as MapBasemapKind;
     const url = parseBasemapUrl(item.url, kind, idx, manifestUrl);
+    const bounds = isValidBasemapGeoBounds(item.bounds)
+      ? item.bounds
+      : undefined;
+    // 単一画像背景は有効な bounds が必須（Fail-Closed: 全世界範囲を当てず除外）
+    if (kind === "image" && !bounds) {
+      continue;
+    }
     const minZoom = clampOptionalZoom(item.minZoom);
     const rawMaxZoom = clampOptionalZoom(item.maxZoom);
     const maxZoom =
@@ -125,11 +128,8 @@ export function parseBasemapEntries(
       typeof item.opacity === "number" && Number.isFinite(item.opacity)
         ? Math.max(0, Math.min(1, item.opacity))
         : undefined;
-    const bounds = isValidBasemapGeoBounds(item.bounds)
-      ? item.bounds
-      : undefined;
 
-    return {
+    entries.push({
       id,
       label: item.label.trim(),
       kind,
@@ -147,8 +147,9 @@ export function parseBasemapEntries(
       ...(typeof item.isDefault === "boolean"
         ? { isDefault: item.isDefault }
         : {}),
-    };
-  });
+    });
+  }
+  return entries;
 }
 
 /**
@@ -185,10 +186,13 @@ export function basemapToBackgroundConfig(
     return { kind: "none" };
   }
   if (entry.kind === "image") {
+    if (!isValidBasemapGeoBounds(entry.bounds)) {
+      return { kind: "none" };
+    }
     return {
       kind: "image",
       imageUrl: entry.url,
-      bounds: entry.bounds ?? DEFAULT_GLOBAL_IMAGE_BOUNDS,
+      bounds: entry.bounds,
       ...(entry.opacity !== undefined ? { opacity: entry.opacity } : {}),
     };
   }
