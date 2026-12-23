@@ -33,6 +33,7 @@ const DEG_TO_RAD = Math.PI / 180;
 const DEFAULT_PLACE_MAX_DISTANCE_PX = 28;
 const NON_POI_CATEGORIES = new Set<MapLayerCategory>([
   "building",
+  "plaza",
   "road",
   "railway",
   "bus-route",
@@ -48,6 +49,7 @@ const CATEGORY_SEARCH_BOOST: Record<MapLayerCategory, number> = {
   shop: 15,
   "bus-route": 10,
   building: 0,
+  plaza: 0,
   road: 0,
   custom: 0,
 };

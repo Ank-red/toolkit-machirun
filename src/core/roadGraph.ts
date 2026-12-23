@@ -84,6 +84,7 @@ interface RawPolyline {
   structure?: RoadStructure;
   isTunnel: boolean;
   isTunnelOutput?: boolean;
+  junction?: "roundabout";
 }
 
 interface SplitCandidate {
@@ -605,6 +606,8 @@ function extractPolylines(
         properties.structure,
         properties.isTunnel,
       );
+      const junction =
+        properties.junction === "roundabout" ? "roundabout" : undefined;
       const lineLists =
         geometry.type === "LineString"
           ? [geometry.coordinates]
@@ -625,6 +628,7 @@ function extractPolylines(
             ...(structureInfo.isTunnelOutput !== undefined
               ? { isTunnelOutput: structureInfo.isTunnelOutput }
               : {}),
+            ...(junction ? { junction } : {}),
             ...(widthM !== undefined ? { widthM } : {}),
             ...(name ? { name } : {}),
             ...(roadClass ? { roadClass } : {}),
@@ -687,6 +691,7 @@ function pushEdgeIfValid(
     ...(poly.isTunnelOutput !== undefined
       ? { isTunnel: poly.isTunnelOutput }
       : {}),
+    ...(poly.junction ? { junction: poly.junction } : {}),
   });
 }
 

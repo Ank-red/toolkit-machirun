@@ -394,6 +394,7 @@ function sanitizeRoadEdge(item) {
       : rawIsTunnel === false
         ? false
         : undefined;
+  const junction = item.junction === "roundabout" ? "roundabout" : undefined;
   const points = parseEdgePoints(item.points);
   return {
     id: item.id,
@@ -413,6 +414,7 @@ function sanitizeRoadEdge(item) {
     ...(routeColor ? { routeColor } : {}),
     ...(structure ? { structure } : {}),
     ...(isTunnel !== undefined ? { isTunnel } : {}),
+    ...(junction ? { junction } : {}),
   };
 }
 function parseEdgePoints(raw) {

@@ -971,6 +971,15 @@ describe("cloud: 道路グラフ検証における structure / isTunnel 保持",
                 lengthM: 10,
                 layerId: "road",
                 isTunnel: true,
+                junction: "roundabout",
+              },
+              {
+                id: "invalid-junction",
+                from: "n0",
+                to: "n2",
+                lengthM: 20,
+                layerId: "road",
+                junction: "yes",
               },
             ],
           }),
@@ -987,6 +996,8 @@ describe("cloud: 道路グラフ検証における structure / isTunnel 保持",
     const byId = new Map(bundle.roadGraph.edges.map((e) => [e.id, e]));
     expect(byId.get("only-struct")?.isTunnel).toBe(true);
     expect(byId.get("only-flag")?.structure).toBe("tunnel");
+    expect(byId.get("only-flag")?.junction).toBe("roundabout");
+    expect(byId.get("invalid-junction")?.junction).toBeUndefined();
 
     // コレクション内に |x| > 180 の点があれば、同コレクションの [50, 50] も平面座標として最寄りノードへ一致
     const planarLayers: MapLayerSource[] = [

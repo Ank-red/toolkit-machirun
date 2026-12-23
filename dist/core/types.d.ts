@@ -1,9 +1,4 @@
-/**
- * `@ankred/toolkit-machirun` 共通型定義
- *
- * 特定ワールド・アプリ固有の名称を持たない汎用地図・経路探索・位置追跡・
- * E2EE テレメトリの契約型を集約する。
- */
+/** `@ankred/toolkit-machirun` 共通型定義（汎用地図・経路探索・位置追跡・E2EE テレメトリ） */
 /** 地図レイヤーの汎用カテゴリ識別子 */
 export type MapLayerCategory =
   | "bus-route"
@@ -11,6 +6,7 @@ export type MapLayerCategory =
   | "road"
   | "railway"
   | "building"
+  | "plaza"
   | "public"
   | "tourism"
   | "shop"
@@ -93,14 +89,7 @@ export interface WorldBounds2D {
   /** Z 最大値（メートル、minZ <= maxZ） */
   readonly maxZ: number;
 }
-/**
- * ワールド座標 `(x, y, z)` と CRS84 地理座標 `[lon, lat]` の可逆変換パラメータ
- *
- * 変換式:
- * 1. `dx = x - originX`、`dz = (invertZ ? -1 : 1) * (z - originZ)`
- * 2. 回転角 `rotationDeg`（反時計回り）で `(dx, dz)` を `(rx, rz)` へ回転
- * 3. `lon = originLon + rx / metersPerDegreeLon`、`lat = originLat + rz / metersPerDegreeLat`
- */
+/** ワールド座標 `(x, y, z)` と CRS84 地理座標 `[lon, lat]` の可逆変換パラメータ */
 export interface WorldCoordinateTransform {
   /** ワールド基準点 X 座標（メートル） */
   readonly originX: number;
@@ -439,6 +428,8 @@ export interface RoadEdge {
   readonly structure?: RoadStructure;
   /** トンネル区間か（`structure === "tunnel"` と整合、省略時は `false` 扱い） */
   readonly isTunnel?: boolean;
+  /** ロータリー環状区間識別子（省略可） */
+  readonly junction?: "roundabout";
 }
 /** 経路探索用道路グラフ */
 export interface RoadGraph {

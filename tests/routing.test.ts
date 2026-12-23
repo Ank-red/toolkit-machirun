@@ -880,4 +880,63 @@ describe("routing: 折れ点接続・案内厳格化・スナップ救済・地�
     });
     expect(fromSurface?.travelMode).toBe("transit");
   });
+
+  test("properties.junction が roundabout の場合のみ RoadEdge.junction に引き継ぐ", () => {
+    const collection: MapFeatureCollection = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 0, 0],
+              [20, 0, 0],
+            ],
+          },
+          properties: { name: "環状区間", junction: "roundabout" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 20, 0],
+              [20, 20, 0],
+            ],
+          },
+          properties: { name: "不正値区間A", junction: "circular" },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 40, 0],
+              [20, 40, 0],
+            ],
+          },
+          properties: { name: "不正値区間B", junction: true },
+        },
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [0, 60, 0],
+              [20, 60, 0],
+            ],
+          },
+          properties: { name: "未指定区間" },
+        },
+      ],
+    };
+
+    const graph = buildRoadGraphFromGeoJson([{ layerId: "road", collection }]);
+    const byName = new Map(graph.edges.map((e) => [e.name, e]));
+    expect(byName.get("環状区間")?.junction).toBe("roundabout");
+    expect(byName.get("不正値区間A")?.junction).toBeUndefined();
+    expect(byName.get("不正値区間B")?.junction).toBeUndefined();
+    expect(byName.get("未指定区間")?.junction).toBeUndefined();
+  });
 });
