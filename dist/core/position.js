@@ -1,5 +1,19 @@
+import {
+  CameraPoseMotionDetector,
+  DEFAULT_POSE_MOTION_MAX_FRAMES,
+  DEFAULT_POSE_MOTION_WINDOW_MS,
+  DEFAULT_VEHICLE_HYSTERESIS_MS,
+} from "./poseMotionDetector.js";
 import { worldToGeo } from "./geo.js";
 import { computeHeadingDeg } from "./routing.js";
+import { normalizeMotionHint } from "./telemetryHelpers.js";
+
+export {
+  CameraPoseMotionDetector,
+  DEFAULT_POSE_MOTION_MAX_FRAMES,
+  DEFAULT_POSE_MOTION_WINDOW_MS,
+  DEFAULT_VEHICLE_HYSTERESIS_MS,
+};
 export const DEFAULT_SPEED_SMOOTHING_ALPHA = 0.35;
 export const DEFAULT_HEADING_SMOOTHING_ALPHA = 0.4;
 export const DEFAULT_MIN_HEADING_SPEED_MPS = 0.25;
@@ -170,12 +184,23 @@ export class PositionTracker {
     } else {
       yawDeg = prev?.yawDeg;
     }
+    const motionHint = normalizeMotionHint(sample.motionHint);
+    const pitchDeg =
+      sample.pitchDeg !== undefined && Number.isFinite(sample.pitchDeg)
+        ? wrapAngle180(sample.pitchDeg)
+        : undefined;
+    const rollDeg =
+      sample.rollDeg !== undefined && Number.isFinite(sample.rollDeg)
+        ? wrapAngle180(sample.rollDeg)
+        : undefined;
     const next = {
       timestampMs: sample.timestampMs,
       x: sample.x,
       y: sample.y,
       z: sample.z,
       ...(yawDeg !== undefined ? { yawDeg } : {}),
+      ...(pitchDeg !== undefined ? { pitchDeg } : {}),
+      ...(rollDeg !== undefined ? { rollDeg } : {}),
       speedMps: Math.max(0, speedMps),
       source: sample.source,
       sampleCount: (prev?.sampleCount ?? 0) + 1,
@@ -185,6 +210,7 @@ export class PositionTracker {
         : {}),
       ...(courseOverGroundDeg !== undefined ? { courseOverGroundDeg } : {}),
       headingCalibrated: this.#headingOffsetDeg !== undefined,
+      ...(motionHint ? { motionHint } : {}),
     };
     this.#snapshot = next;
     this.#notify();

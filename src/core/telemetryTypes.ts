@@ -22,6 +22,10 @@ export interface PositionSample {
   readonly z: number;
   /** 進行方位角（度、0〜360、北=0°・東=90°時計回り、省略可） */
   readonly yawDeg?: number;
+  /** カメラピッチ角（度、-180〜180、省略可） */
+  readonly pitchDeg?: number;
+  /** カメラロール角（度、-180〜180、省略可） */
+  readonly rollDeg?: number;
   /** 移動速度（メートル/秒、0 以上、省略可） */
   readonly speedMps?: number;
   /** サンプル入力元 */
@@ -42,6 +46,10 @@ export interface PositionSnapshot {
   readonly z: number;
   /** 平滑化済み進行方位角（度、0〜360、未確定時は `undefined`） */
   readonly yawDeg?: number;
+  /** カメラピッチ角（度、-180〜180、省略可） */
+  readonly pitchDeg?: number;
+  /** カメラロール角（度、-180〜180、省略可） */
+  readonly rollDeg?: number;
   /** 平滑化済み移動速度（メートル/秒、0 以上） */
   readonly speedMps: number;
   /** 最新サンプル入力元 */
@@ -56,6 +64,8 @@ export interface PositionSnapshot {
   readonly courseOverGroundDeg?: number;
   /** 自動方位補正が 1 回以上確立済みか */
   readonly headingCalibrated?: boolean;
+  /** 移動手段ヒント（車両または徒歩、省略可） */
+  readonly motionHint?: TelemetryMotionHint;
 }
 
 /** テレメトリ受信側公開鍵設定（P-256 非圧縮 65 バイト Base64URL） */

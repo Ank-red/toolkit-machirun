@@ -74,16 +74,23 @@ export {
   type FacilityLabelTierSpec,
 } from "./core/mapCanvasLabels.ts";
 export {
+  CameraPoseMotionDetector,
   DEFAULT_HEADING_SMOOTHING_ALPHA,
   DEFAULT_MAX_POSITION_HISTORY,
   DEFAULT_MIN_CALIBRATION_CHORD_M,
   DEFAULT_MIN_CALIBRATION_SPEED_MPS,
   DEFAULT_MIN_CALIBRATION_STRAIGHTNESS,
   DEFAULT_MIN_HEADING_SPEED_MPS,
+  DEFAULT_POSE_MOTION_MAX_FRAMES,
+  DEFAULT_POSE_MOTION_WINDOW_MS,
   DEFAULT_SPEED_SMOOTHING_ALPHA,
+  DEFAULT_VEHICLE_HYSTERESIS_MS,
   PositionTracker,
+  type CameraPoseMotionDetectorOptions,
+  type PoseMotionAssessment,
   type PositionListener,
   type PositionTrackerOptions,
+  type RawCameraPoseInput,
 } from "./core/position.ts";
 export {
   buildRoadGraphFromGeoJson,
