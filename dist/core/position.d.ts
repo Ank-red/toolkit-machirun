@@ -5,11 +5,33 @@
  * 指数移動平均（EMA）による速度・進行方位推定、進行方向ベクトルに基づく
  * 円周 EMA 自動方位補正、および購読通知を提供する。
  */
+import {
+  CameraPoseMotionDetector,
+  DEFAULT_POSE_MOTION_MAX_FRAMES,
+  DEFAULT_POSE_MOTION_WINDOW_MS,
+  DEFAULT_VEHICLE_HYSTERESIS_MS,
+} from "./poseMotionDetector.js";
+import type {
+  CameraPoseMotionDetectorOptions,
+  PoseMotionAssessment,
+  RawCameraPoseInput,
+} from "./poseMotionDetector.js";
 import type {
   PositionSample,
   PositionSnapshot,
   WorldCoordinateTransform,
 } from "./types.js";
+export {
+  CameraPoseMotionDetector,
+  DEFAULT_POSE_MOTION_MAX_FRAMES,
+  DEFAULT_POSE_MOTION_WINDOW_MS,
+  DEFAULT_VEHICLE_HYSTERESIS_MS,
+};
+export type {
+  CameraPoseMotionDetectorOptions,
+  PoseMotionAssessment,
+  RawCameraPoseInput,
+};
 /** 速度 EMA 平滑化の既定係数（0〜1、大きいほど最新値を重視） */
 export declare const DEFAULT_SPEED_SMOOTHING_ALPHA = 0.35;
 /** 進行方位 EMA 平滑化の既定係数（0〜1） */

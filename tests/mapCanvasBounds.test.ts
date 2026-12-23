@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { unprojectScreenToGeo } from "../src/core/geo.ts";
+import { projectGeoToScreen, unprojectScreenToGeo } from "../src/core/geo.ts";
 import {
   computeViewportGeoBounds,
   DEFAULT_VIEWPORT_PAD_PX,
@@ -8,8 +8,11 @@ import {
 } from "../src/core/mapCanvasBounds.ts";
 import {
   CanvasLabelQueue,
+  enqueueLineLabel,
   LABEL_PRIORITY,
   MAP_FONT_FAMILY,
+  MIN_LINE_LABEL_LENGTH_PX,
+  ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX,
 } from "../src/core/mapCanvasLabels.ts";
 import { renderMapCanvasFrame } from "../src/core/mapCanvasRenderer.ts";
 import { DEFAULT_VR_MINIMAP_THEME } from "../src/core/vrMiniMap.ts";
@@ -612,5 +615,157 @@ describe("mapCanvasRenderer: 空間カリングと道路キャッシュ再利用
     });
     expect(light.fillColors).toContain("rgba(176, 190, 197, 0.45)");
     expect(light.strokeColors).toContain("#78909c");
+  });
+});
+
+describe("mapCanvasLabels: 短線分抑制・弧長50%補間・同名道路重複抑制", () => {
+  test("52px 未満の短線分を抑制し、折れ線の弧長 50% 位置を正確に補間する", () => {
+    expect(MIN_LINE_LABEL_LENGTH_PX).toBe(52);
+    expect(ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX).toBe(220);
+
+    const vp: MapViewport = {
+      center: { lon: 135.0, lat: 35.0 },
+      zoom: 16,
+      widthPx: 800,
+      heightPx: 600,
+    };
+    const pStart = unprojectScreenToGeo({ x: 100, y: 200 }, vp);
+    const pShortEnd = unprojectScreenToGeo({ x: 150, y: 200 }, vp);
+    const pMidBend = unprojectScreenToGeo({ x: 110, y: 200 }, vp);
+    const pLongEnd = unprojectScreenToGeo({ x: 210, y: 200 }, vp);
+
+    const fillTextPositions: { text: string; x: number; y: number }[] = [];
+    const ctx = {
+      fillStyle: "#000000",
+      strokeStyle: "#000000",
+      lineWidth: 1,
+      lineJoin: "miter",
+      font: "10px sans-serif",
+      textAlign: "center",
+      textBaseline: "middle",
+      save() {},
+      restore() {},
+      measureText(text: string) {
+        return { width: text.length * 8 };
+      },
+      strokeText() {},
+      fillText(text: string, x: number, y: number) {
+        fillTextPositions.push({ text, x, y });
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    const queue = new CanvasLabelQueue(vp.widthPx, vp.heightPx);
+    // 50px < 52px のため未選択時は抑制される
+    enqueueLineLabel(
+      [
+        [pStart.lon, pStart.lat],
+        [pShortEnd.lon, pShortEnd.lat],
+      ],
+      vp,
+      "短線道路",
+      "road",
+      false,
+      DEFAULT_VR_MINIMAP_THEME,
+      queue,
+    );
+    // 不均等 3 点折れ線（10px + 100px = 110px）の弧長 50% は x = 155
+    enqueueLineLabel(
+      [
+        [pStart.lon, pStart.lat],
+        [pMidBend.lon, pMidBend.lat],
+        [pLongEnd.lon, pLongEnd.lat],
+      ],
+      vp,
+      "幹線サンプル",
+      "road",
+      false,
+      DEFAULT_VR_MINIMAP_THEME,
+      queue,
+    );
+
+    const drawn = queue.flush(ctx, vp.widthPx, vp.heightPx);
+    expect(drawn).toBe(1);
+    expect(fillTextPositions).toHaveLength(1);
+    expect(fillTextPositions[0]?.text).toBe("幹線サンプル");
+    expect(fillTextPositions[0]?.x).toBeCloseTo(155, 1);
+    expect(fillTextPositions[0]?.y).toBeCloseTo(200, 1);
+    expect(
+      projectGeoToScreen({ lon: pMidBend.lon, lat: pMidBend.lat }, vp).x,
+    ).toBeCloseTo(110, 1);
+  });
+
+  test("同名道路ラベルは 220px 未満ならスキップし、220px 以上なら双方描画する（選択時は免除して周囲抑制）", () => {
+    const drawnTexts: { text: string; x: number; y: number }[] = [];
+    const ctx = {
+      fillStyle: "#000000",
+      strokeStyle: "#000000",
+      lineWidth: 1,
+      lineJoin: "miter",
+      font: "10px sans-serif",
+      textAlign: "center",
+      textBaseline: "middle",
+      save() {},
+      restore() {},
+      measureText(text: string) {
+        return { width: text.length * 8 };
+      },
+      strokeText() {},
+      fillText(text: string, x: number, y: number) {
+        drawnTexts.push({ text, x, y });
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    const queue = new CanvasLabelQueue(1000, 600);
+    const base = {
+      align: "center" as const,
+      baseline: "middle" as const,
+      font: `10px ${MAP_FONT_FAMILY}`,
+      textColor: "#ffffff",
+      haloColor: "#000000",
+      haloWidth: 3,
+      dedupeGroup: "road",
+    };
+
+    // 選択中（距離免除）を x=100 に配置 -> x=250（距離 150px）の同名未選択は抑止、x=360（距離 260px）は描画
+    queue.add({
+      ...base,
+      text: "環状サンプル線",
+      x: 100,
+      y: 200,
+      priority: LABEL_PRIORITY.selected,
+    });
+    queue.add({
+      ...base,
+      text: "環状サンプル線",
+      x: 250,
+      y: 200,
+      priority: LABEL_PRIORITY.road,
+      minSameTextDistancePx: ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX,
+    });
+    queue.add({
+      ...base,
+      text: "環状サンプル線",
+      x: 360,
+      y: 200,
+      priority: LABEL_PRIORITY.road,
+      minSameTextDistancePx: ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX,
+    });
+    // 別テキストは距離が近くても AABB が重ならなければ描画される
+    queue.add({
+      ...base,
+      text: "別路線",
+      x: 100,
+      y: 260,
+      priority: LABEL_PRIORITY.road,
+      minSameTextDistancePx: ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX,
+    });
+
+    const drawn = queue.flush(ctx, 1000, 600);
+    expect(drawn).toBe(3);
+    expect(drawnTexts.map((d) => [d.text, d.x])).toEqual([
+      ["環状サンプル線", 100],
+      ["環状サンプル線", 360],
+      ["別路線", 100],
+    ]);
   });
 });

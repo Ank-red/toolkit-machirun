@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
+import { projectGeoToScreen } from "../src/core/geo.ts";
 import {
   basemapToBackgroundConfig,
   normalizeMapManifest,
@@ -211,7 +212,15 @@ describe("basemaps: 正規化・URL 検証・背景変換", () => {
 
   test("危険スキーム・SVG・拡張子不正・プレースホルダ欠落・重複 ID を拒否する", () => {
     const invalidCases = [
-      [{ id: "a", label: "危険", kind: "image", url: "javascript:alert(1)" }],
+      [
+        {
+          id: "a",
+          label: "危険",
+          kind: "image",
+          url: "javascript:alert(1)",
+          bounds: { minLon: 135, minLat: 35, maxLon: 135.1, maxLat: 35.1 },
+        },
+      ],
       [
         {
           id: "a",
@@ -252,6 +261,58 @@ describe("basemaps: 正規化・URL 検証・背景変換", () => {
         }),
       ).toThrow();
     }
+  });
+
+  test("kind=image で bounds 欠落・不正な場合は Fail-Closed で除外し、変換も none を返す", () => {
+    const manifest = normalizeMapManifest({
+      schemaVersion: 2,
+      generatedAt: "2026-12-23T00:00:00Z",
+      layers: [],
+      defaultBasemapId: "img-missing-bounds",
+      basemaps: [
+        {
+          id: "img-missing-bounds",
+          label: "範囲欠落画像",
+          kind: "image",
+          url: "https://cdn.example/missing.png",
+        },
+        {
+          id: "img-inverted-bounds",
+          label: "範囲逆転画像",
+          kind: "image",
+          url: "https://cdn.example/inverted.png",
+          bounds: { minLon: 136, minLat: 35, maxLon: 135, maxLat: 36 },
+        },
+        {
+          id: "img-valid",
+          label: "有効画像",
+          kind: "image",
+          url: "https://cdn.example/valid.webp",
+          bounds: { minLon: 135, minLat: 35, maxLon: 135.1, maxLat: 35.1 },
+        },
+      ],
+    });
+
+    expect(manifest.basemaps?.map((b) => b.id)).toEqual(["img-valid"]);
+    expect(manifest.defaultBasemapId).toBeUndefined();
+
+    expect(
+      basemapToBackgroundConfig({
+        id: "img-no-bounds",
+        label: "範囲なし",
+        kind: "image",
+        url: "https://cdn.example/no-bounds.png",
+      }),
+    ).toEqual({ kind: "none" });
+    expect(
+      basemapToBackgroundConfig({
+        id: "img-bad-bounds",
+        label: "不正範囲",
+        kind: "image",
+        url: "https://cdn.example/bad-bounds.png",
+        bounds: { minLon: 135, minLat: 36, maxLon: 135.1, maxLat: 35 },
+      }),
+    ).toEqual({ kind: "none" });
   });
 });
 
@@ -342,30 +403,100 @@ describe("mapCanvasBackground: Overzoom 切り抜き算出・フォールバッ�
     expect(rec.drawImageCalls[0]).toHaveLength(9);
   });
 
-  test("単一画像背景（.avif/.webp/.png）が opacity と bounds を反映して描画される", () => {
+  test("単一画像背景（.avif/.webp/.png）が緯度方向ストリップ分割で Mercator 位置・opacity を反映して描画される", () => {
+    const bounds: GeoBounds = {
+      minLon: 135.0,
+      minLat: 35.0,
+      maxLon: 135.1,
+      maxLat: 35.1,
+    };
+    const vp: MapViewport = {
+      center: { lon: 135.05, lat: 35.05 },
+      zoom: 12,
+      widthPx: 500,
+      heightPx: 500,
+    };
     const rec = createRecordingCtx();
     drawMapBackground({
       ctx: rec.ctx,
-      viewport: {
-        center: { lon: 135.05, lat: 35.05 },
-        zoom: 12,
-        widthPx: 500,
-        heightPx: 500,
-      },
+      viewport: vp,
       theme: DEFAULT_VR_MINIMAP_THEME,
       background: {
         kind: "image",
         imageUrl: "https://cdn.example/base.avif",
-        bounds: { minLon: 135.0, minLat: 35.0, maxLon: 135.1, maxLat: 35.1 },
+        bounds,
         opacity: 0.6,
       },
       getBackgroundImage: () => makeFakeLoadedImage(512, 512),
       getTileImage: () => null,
     });
 
-    expect(rec.drawImageCalls).toHaveLength(1);
-    expect(rec.drawImageCalls[0]).toHaveLength(5);
-    expect(rec.alphas[0]).toBeCloseTo(0.6, 5);
+    // latSpan = 0.1 -> ceil(0.1 * 200) = 20 ストリップ（9 引数 drawImage）
+    expect(rec.drawImageCalls.length).toBe(20);
+    expect(rec.drawImageCalls.every((args) => args.length === 9)).toBe(true);
+    expect(rec.alphas.every((a) => Math.abs(a - 0.6) < 1e-5)).toBe(true);
+
+    // 各ストリップの上下境界が隙間なく連続し、元画像高さ 512 を完全に覆うこと
+    const first = rec.drawImageCalls[0] as number[];
+    const last = rec.drawImageCalls[rec.drawImageCalls.length - 1] as number[];
+    const nw = projectGeoToScreen(
+      { lon: bounds.minLon, lat: bounds.maxLat },
+      vp,
+    );
+    const se = projectGeoToScreen(
+      { lon: bounds.maxLon, lat: bounds.minLat },
+      vp,
+    );
+    expect(first[2]).toBe(0);
+    expect(last[2]! + last[4]!).toBeCloseTo(512, 6);
+    expect(first[6]).toBeCloseTo(nw.y, 6);
+    expect(last[6]! + last[8]!).toBeCloseTo(se.y, 6);
+
+    for (let i = 1; i < rec.drawImageCalls.length; i += 1) {
+      const prev = rec.drawImageCalls[i - 1] as number[];
+      const curr = rec.drawImageCalls[i] as number[];
+      expect(curr[6]).toBeCloseTo(prev[6]! + prev[8]!, 6);
+    }
+
+    // 中央ストリップ境界が等緯度（maxLat - 0.05 = 35.05°）の Mercator 投影 Y と一致すること
+    const mid = rec.drawImageCalls[10] as number[];
+    const expectedMidY = projectGeoToScreen({ lon: 135.05, lat: 35.05 }, vp).y;
+    expect(mid[6]).toBeCloseTo(expectedMidY, 6);
+
+    // naturalWidth/naturalHeight なし・width/height のみのモックでも描画される
+    const widthOnlyRec = createRecordingCtx();
+    drawMapBackground({
+      ctx: widthOnlyRec.ctx,
+      viewport: vp,
+      theme: DEFAULT_VR_MINIMAP_THEME,
+      background: {
+        kind: "image",
+        imageUrl: "https://cdn.example/width-only.png",
+        bounds,
+      },
+      getBackgroundImage: () => ({
+        image: { width: 256, height: 256 } as unknown as HTMLImageElement,
+        status: "loaded",
+      }),
+      getTileImage: () => null,
+    });
+    expect(widthOnlyRec.drawImageCalls.length).toBe(20);
+
+    // 画像サイズ 0 の場合は drawImage を呼ばずに安全にスキップ／フォールバックする
+    const zeroRec = createRecordingCtx();
+    drawMapBackground({
+      ctx: zeroRec.ctx,
+      viewport: vp,
+      theme: DEFAULT_VR_MINIMAP_THEME,
+      background: {
+        kind: "image",
+        imageUrl: "https://cdn.example/zero.png",
+        bounds,
+      },
+      getBackgroundImage: () => makeFakeLoadedImage(0, 0),
+      getTileImage: () => null,
+    });
+    expect(zeroRec.drawImageCalls).toHaveLength(0);
   });
 });
 

@@ -6,16 +6,16 @@
  * - **最小収集**: プレイヤー名・ワールド ID を保持せず、揮発ランダムセッション ID と丸め時刻のみ保持。
  * - **WebCrypto 標準のみ**: Ephemeral ECDH P-256 → HKDF-SHA256 → AES-256-GCM で封筒化する。
  */
+import { TELEMETRY_HKDF_INFO } from "./telemetryHelpers.js";
 import type {
   EncryptedTelemetryEnvelope,
   PositionSample,
   TelemetryBatchPayload,
   TelemetryPublicKeyConfig,
 } from "./types.js";
+export { TELEMETRY_HKDF_INFO };
 /** 暗号方式識別子 */
 export declare const TELEMETRY_ALGORITHM: "ECDH-P256-HKDF-SHA256-AES-256-GCM";
-/** HKDF-SHA256 の info 文字列 */
-export declare const TELEMETRY_HKDF_INFO = "ankred-machirun-telemetry-v1";
 /** AES-GCM AAD プレフィックス */
 export declare const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
 /** 既定の時刻丸めバケット幅（ミリ秒 = 60 秒） */

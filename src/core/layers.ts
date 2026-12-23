@@ -558,6 +558,9 @@ function normalizeManifestV2(
       ? { coordinateTransform: raw.coordinateTransform }
       : {}),
     ...(isValidBasemapGeoBounds(raw.bounds) ? { bounds: raw.bounds } : {}),
+    ...(isValidBasemapGeoBounds(raw.worldBounds)
+      ? { worldBounds: raw.worldBounds }
+      : {}),
     ...(Array.isArray(raw.tiles)
       ? { tiles: parseTileEntries(raw.tiles, manifestUrl) }
       : {}),

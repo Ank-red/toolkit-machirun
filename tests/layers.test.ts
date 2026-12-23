@@ -130,6 +130,58 @@ describe("layers: マニフェスト正規化とカテゴリ仕様", () => {
     expect(manifest.layers[1]?.defaultVisible).toBe(false);
   });
 
+  test("v2 の worldBounds は有効値のみ保持し、不正値は無視して bounds と区別する", () => {
+    const validWorldBounds = {
+      minLon: 135.0,
+      minLat: 35.0,
+      maxLon: 135.2,
+      maxLat: 35.2,
+    };
+    const featureBounds = {
+      minLon: 135.05,
+      minLat: 35.05,
+      maxLon: 135.15,
+      maxLat: 35.15,
+    };
+    const withValid = normalizeMapManifest({
+      schemaVersion: 2,
+      generatedAt: "2026-12-23T00:00:00Z",
+      bounds: featureBounds,
+      worldBounds: validWorldBounds,
+      layers: [],
+    });
+    expect(withValid.bounds).toEqual(featureBounds);
+    expect(withValid.worldBounds).toEqual(validWorldBounds);
+
+    const withInvalid = normalizeMapManifest({
+      schemaVersion: 2,
+      generatedAt: "2026-12-23T00:00:00Z",
+      bounds: featureBounds,
+      worldBounds: {
+        minLon: 135.2,
+        minLat: 35.0,
+        maxLon: 135.0,
+        maxLat: 35.2,
+      },
+      layers: [],
+    });
+    expect(withInvalid.bounds).toEqual(featureBounds);
+    expect(withInvalid.worldBounds).toBeUndefined();
+
+    const withNaN = normalizeMapManifest({
+      schemaVersion: 2,
+      generatedAt: "2026-12-23T00:00:00Z",
+      worldBounds: {
+        minLon: Number.NaN,
+        minLat: 35.0,
+        maxLon: 135.1,
+        maxLat: 35.1,
+      },
+      layers: [],
+    });
+    expect(withNaN.worldBounds).toBeUndefined();
+  });
+
   test("v2 形式の危険 URL を拒否する", () => {
     expect(() =>
       normalizeMapManifest({

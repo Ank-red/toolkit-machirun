@@ -12,6 +12,7 @@ import {
 } from "./mapCanvasBounds.js";
 import {
   CanvasLabelQueue,
+  enqueueLineLabel,
   LABEL_PRIORITY,
   MAP_FONT_FAMILY,
   resolveFacilityLabelTier,
@@ -33,19 +34,6 @@ const FOOTWAY_DASH_PATTERN = [4, 4];
 const TUNNEL_DASH_PATTERN = [8, 5];
 const TUNNEL_ALPHA_FACTOR = 0.58;
 const DEFAULT_RAILWAY_DASH_PATTERN = [8, 8];
-const LABEL_MIN_ZOOM_BY_CATEGORY = {
-  "bus-stop": 15,
-  landmark: 10.5,
-  railway: 10.5,
-  public: 13.5,
-  tourism: 13.5,
-  shop: 13.5,
-  "bus-route": 14,
-  road: 15,
-  building: 99,
-  plaza: 99,
-  custom: 15,
-};
 export function renderMapCanvasFrame(params) {
   const { ctx, viewport, theme } = params;
   ctx.fillStyle = theme.bgSurface;
@@ -619,33 +607,6 @@ function drawPoint(
       haloWidth: 3.5,
     });
   }
-}
-function enqueueLineLabel(
-  coords,
-  vp,
-  name,
-  category,
-  isSelected,
-  theme,
-  labelQueue,
-) {
-  if (!name || coords.length < 2) return;
-  if (!isSelected && vp.zoom < LABEL_MIN_ZOOM_BY_CATEGORY[category]) return;
-  const mid = coords[Math.floor(coords.length * 0.5)];
-  if (!mid) return;
-  const pt = projectGeoToScreen({ lon: mid[0], lat: mid[1] }, vp);
-  labelQueue.add({
-    text: name,
-    x: pt.x,
-    y: pt.y,
-    align: "center",
-    baseline: "middle",
-    priority: isSelected ? LABEL_PRIORITY.selected : LABEL_PRIORITY.road,
-    font: `${isSelected ? "bold 11px" : "10px"} ${MAP_FONT_FAMILY}`,
-    textColor: theme.onSurfaceColor,
-    haloColor: theme.bgSurface,
-    haloWidth: 3,
-  });
 }
 function tracePolyline(ctx, coords, vp) {
   ctx.beginPath();
