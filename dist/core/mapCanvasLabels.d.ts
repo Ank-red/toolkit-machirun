@@ -4,7 +4,12 @@
  * 回転時もスクリーン水平を維持したまま優先度順で計測・配置し、
  * 重なり合う下位優先度ラベルを自動的に省略する。
  */
-import type { MapFeatureProperties, MapLayerCategory } from "./types.js";
+import type {
+  GeoPosition,
+  MapFeatureProperties,
+  MapLayerCategory,
+  MapViewport,
+} from "./types.js";
 /** 地図キャンバス共通フォントスタック */
 export declare const MAP_FONT_FAMILY =
   '"Noto Sans JP Variable", "Noto Sans JP", sans-serif';
@@ -37,6 +42,15 @@ export interface FacilityLabelTierSpec {
 export declare const FACILITY_LABEL_TIER_SPECS: Record<
   FacilityLabelTier,
   FacilityLabelTierSpec
+>;
+/** 線地物ラベルを表示する最小画面投影長（CSS px） */
+export declare const MIN_LINE_LABEL_LENGTH_PX = 52;
+/** 同名道路ラベルの最小離隔距離（CSS px） */
+export declare const ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX = 220;
+/** 線地物カテゴリ別の最小ラベル表示ズームレベル */
+export declare const LABEL_MIN_ZOOM_BY_CATEGORY: Record<
+  MapLayerCategory,
+  number
 >;
 /** 2D 軸並行境界ボックス（スクリーン CSS px） */
 export interface ScreenAabb {
@@ -73,6 +87,17 @@ export interface CanvasLabelCandidate {
   readonly haloWidth: number;
   /** 衝突判定用余白（px、既定 `3`） */
   readonly paddingPx?: number;
+  /** 同名重複抑制のグループ識別子（省略時は重複抑制なし） */
+  readonly dedupeGroup?: string;
+  /** 同一グループ・同一テキスト間の最小中心距離（px、正値時のみ有効） */
+  readonly minSameTextDistancePx?: number;
+}
+/** 線ラベル描画時に必要な最小限の色スタイル */
+export interface LineLabelStyle {
+  /** 文字色（CSS 色文字列） */
+  readonly onSurfaceColor: string;
+  /** 文字縁取り色（CSS 色文字列） */
+  readonly bgSurface: string;
 }
 /**
  * 施設カテゴリと属性からズーム連動ラベル表示ティアを解決する
@@ -145,3 +170,19 @@ export declare class CanvasLabelQueue {
     viewportHeightPx: number,
   ): number;
 }
+/**
+ * 折れ線の画面投影弧長 50% 位置へ線ラベル候補を追加する
+ *
+ * 画面上の累積長が `MIN_LINE_LABEL_LENGTH_PX` 未満（かつ未選択）の短線分は抑制する。
+ * 道路ラベルは `dedupeGroup: "road"` と `minSameTextDistancePx: 220` で同名重複を抑える
+ * （選択中の道路ラベルは距離免除しつつ配置記録へ残して周囲の重複を抑止する）。
+ */
+export declare function enqueueLineLabel(
+  coords: readonly GeoPosition[],
+  vp: MapViewport,
+  name: string | undefined,
+  category: MapLayerCategory,
+  isSelected: boolean,
+  theme: LineLabelStyle,
+  labelQueue: CanvasLabelQueue,
+): void;

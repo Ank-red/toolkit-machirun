@@ -1,15 +1,26 @@
+import {
+  assertNonEmptyKeyId,
+  assertUncompressedP256PublicKey,
+  base64UrlToBytes,
+  bytesToBase64Url,
+  createRandomSessionId,
+  deriveAesGcmKey,
+  getSubtleCrypto,
+  isContinuousSample,
+  IV_BYTES,
+  normalizeMotionHint,
+  SALT_BYTES,
+  TELEMETRY_HKDF_INFO,
+  toArrayBuffer,
+} from "./telemetryHelpers.js";
+
+export { TELEMETRY_HKDF_INFO };
 export const TELEMETRY_ALGORITHM = "ECDH-P256-HKDF-SHA256-AES-256-GCM";
-export const TELEMETRY_HKDF_INFO = "ankred-machirun-telemetry-v1";
 export const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
-const P256_RAW_PUBLIC_KEY_BYTES = 65;
-const SALT_BYTES = 16;
-const IV_BYTES = 12;
 export const DEFAULT_BUCKET_DURATION_MS = 60000;
 export const DEFAULT_SAMPLE_TIME_STEP_MS = 1000;
 export const DEFAULT_MIN_DISTANCE_M = 5;
 export const DEFAULT_MAX_BUFFER_SIZE = 2000;
-const MAX_CONTINUITY_GAP_MS = 30000;
-const MAX_CONTINUITY_DISTANCE_M = 45;
 export async function generateTelemetryKeyPair(keyId) {
   assertNonEmptyKeyId(keyId);
   const cryptoApi = getSubtleCrypto();
@@ -248,6 +259,7 @@ export class TelemetryCollector {
       sample.timestampMs < this.#lastRecorded.timestampMs
         ? this.#lastRecorded.timestampMs
         : sample.timestampMs;
+    const motionHint = normalizeMotionHint(sample.motionHint);
     const entry = {
       seq: this.#nextSeq++,
       timestampMs,
@@ -262,6 +274,7 @@ export class TelemetryCollector {
       sample.speedMps >= 0
         ? { speedMps: sample.speedMps }
         : {}),
+      ...(motionHint ? { motionHint } : {}),
     };
     if (this.#buffer.length >= this.#maxBufferSize) {
       this.#buffer.shift();
@@ -431,6 +444,7 @@ export class TelemetryCollector {
     return Math.min(maxOffset, this.#toRawOffsetMs(timestampMs, bucketStartMs));
   }
   #toBatchSample(sample, offsetMs) {
+    const motionHint = normalizeMotionHint(sample.motionHint);
     return {
       offsetMs,
       x: this.#roundCoord(sample.x),
@@ -444,89 +458,10 @@ export class TelemetryCollector {
       sample.speedMps >= 0
         ? { speedMps: Math.round(sample.speedMps * 10) / 10 }
         : {}),
+      ...(motionHint ? { motionHint } : {}),
     };
   }
   #roundCoord(value) {
     return Math.round(value * this.#coordFactor) / this.#coordFactor;
   }
-}
-function isContinuousSample(prev, next) {
-  const dt = next.timestampMs - prev.timestampMs;
-  if (dt < 0 || dt > MAX_CONTINUITY_GAP_MS) {
-    return false;
-  }
-  const dist = Math.hypot(next.x - prev.x, next.y - prev.y, next.z - prev.z);
-  return dist <= MAX_CONTINUITY_DISTANCE_M;
-}
-function getSubtleCrypto() {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) {
-    throw new Error("この実行環境では WebCrypto API が利用できません。");
-  }
-  return subtle;
-}
-function assertNonEmptyKeyId(keyId) {
-  if (typeof keyId !== "string" || keyId.trim().length === 0) {
-    throw new Error("テレメトリ鍵 ID が空です。");
-  }
-}
-function assertUncompressedP256PublicKey(bytes) {
-  if (bytes.byteLength !== P256_RAW_PUBLIC_KEY_BYTES || bytes[0] !== 4) {
-    throw new Error(
-      "テレメトリ公開鍵は 65 バイト非圧縮 P-256 形式（先頭 0x04）である必要があります。",
-    );
-  }
-}
-async function deriveAesGcmKey(cryptoApi, sharedBits, salt) {
-  const hkdfKey = await cryptoApi.importKey("raw", sharedBits, "HKDF", false, [
-    "deriveKey",
-  ]);
-  const info = new TextEncoder().encode(TELEMETRY_HKDF_INFO);
-  return cryptoApi.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: toArrayBuffer(salt),
-      info: toArrayBuffer(info),
-    },
-    hkdfKey,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
-}
-function createRandomSessionId() {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-  return bytesToBase64Url(bytes);
-}
-function toArrayBuffer(bytes) {
-  const copy = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(copy).set(bytes);
-  return copy;
-}
-function bytesToBase64Url(bytes) {
-  let binary = "";
-  for (let i = 0; i < bytes.byteLength; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary)
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
-}
-function base64UrlToBytes(input) {
-  if (typeof input !== "string" || !/^[A-Za-z0-9_-]*$/.test(input)) {
-    throw new Error("不正な Base64URL 文字列です。");
-  }
-  const padded = input
-    .replaceAll("-", "+")
-    .replaceAll("_", "/")
-    .padEnd(Math.ceil(input.length / 4) * 4, "=");
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
 }

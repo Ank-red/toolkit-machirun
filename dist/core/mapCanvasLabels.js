@@ -1,3 +1,4 @@
+import { projectGeoToScreen } from "./geo.js";
 export const MAP_FONT_FAMILY =
   '"Noto Sans JP Variable", "Noto Sans JP", sans-serif';
 export const LABEL_PRIORITY = {
@@ -36,6 +37,21 @@ const MAJOR_FACILITY_SUFFIX_PATTERN =
   /(?:駅|市役所|区役所|町役場|村役場|庁舎|病院|総合病院|空港|港|フェリー乗り場|ターミナル|操車場|車両基地|車庫|消防署|警察署|図書館|博物館|美術館|大学)$/;
 const DEFAULT_PADDING_PX = 3;
 const LABEL_PRE_CULL_MARGIN_PX = 140;
+export const MIN_LINE_LABEL_LENGTH_PX = 52;
+export const ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX = 220;
+export const LABEL_MIN_ZOOM_BY_CATEGORY = {
+  "bus-stop": 15,
+  landmark: 10.5,
+  railway: 10.5,
+  public: 13.5,
+  tourism: 13.5,
+  shop: 13.5,
+  "bus-route": 14,
+  road: 15,
+  building: 99,
+  plaza: 99,
+  custom: 15,
+};
 export function resolveFacilityLabelTier(category, properties) {
   if (
     properties.featureKind === "entrance" ||
@@ -153,10 +169,41 @@ export class CanvasLabelQueue {
       ) {
         continue;
       }
-      if (placed.some((existing) => screenAabbOverlaps(existing, box))) {
+      if (placed.some((existing) => screenAabbOverlaps(existing.box, box))) {
         continue;
       }
-      placed.push(box);
+      const cx = (box.minX + box.maxX) * 0.5;
+      const cy = (box.minY + box.maxY) * 0.5;
+      const minSameDist = item.minSameTextDistancePx;
+      if (
+        item.dedupeGroup !== undefined &&
+        minSameDist !== undefined &&
+        Number.isFinite(minSameDist) &&
+        minSameDist > 0
+      ) {
+        const minDistSq = minSameDist * minSameDist;
+        const duplicated = placed.some((existing) => {
+          if (
+            existing.dedupeGroup !== item.dedupeGroup ||
+            existing.text !== item.text
+          ) {
+            return false;
+          }
+          const dx = existing.cx - cx;
+          const dy = existing.cy - cy;
+          return dx * dx + dy * dy < minDistSq;
+        });
+        if (duplicated) {
+          continue;
+        }
+      }
+      placed.push({
+        box,
+        dedupeGroup: item.dedupeGroup,
+        text: item.text,
+        cx,
+        cy,
+      });
       ctx.textAlign = item.align;
       ctx.textBaseline = item.baseline;
       ctx.strokeStyle = item.haloColor;
@@ -169,6 +216,69 @@ export class CanvasLabelQueue {
     ctx.restore();
     return drawn;
   }
+}
+export function enqueueLineLabel(
+  coords,
+  vp,
+  name,
+  category,
+  isSelected,
+  theme,
+  labelQueue,
+) {
+  const text = name?.trim();
+  if (!text || coords.length < 2) return;
+  if (!isSelected && vp.zoom < LABEL_MIN_ZOOM_BY_CATEGORY[category]) return;
+  const pts = coords.map((pos) =>
+    projectGeoToScreen({ lon: pos[0], lat: pos[1] }, vp),
+  );
+  const segLengths = [];
+  let totalLength = 0;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const len = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    segLengths.push(len);
+    totalLength += len;
+  }
+  if (!isSelected && totalLength < MIN_LINE_LABEL_LENGTH_PX) return;
+  let labelX = pts[0].x;
+  let labelY = pts[0].y;
+  if (totalLength > 0) {
+    const targetDist = totalLength * 0.5;
+    let acc = 0;
+    labelX = pts[pts.length - 1].x;
+    labelY = pts[pts.length - 1].y;
+    for (let i = 0; i < segLengths.length; i += 1) {
+      const segLen = segLengths[i];
+      if (acc + segLen >= targetDist && segLen > 0) {
+        const t = (targetDist - acc) / segLen;
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        labelX = p0.x + (p1.x - p0.x) * t;
+        labelY = p0.y + (p1.y - p0.y) * t;
+        break;
+      }
+      acc += segLen;
+    }
+  }
+  const isRoad = category === "road";
+  labelQueue.add({
+    text,
+    x: labelX,
+    y: labelY,
+    align: "center",
+    baseline: "middle",
+    priority: isSelected ? LABEL_PRIORITY.selected : LABEL_PRIORITY.road,
+    font: `${isSelected ? "bold 11px" : "10px"} ${MAP_FONT_FAMILY}`,
+    textColor: theme.onSurfaceColor,
+    haloColor: theme.bgSurface,
+    haloWidth: 3,
+    ...(isRoad ? { dedupeGroup: "road" } : {}),
+    ...(isRoad && !isSelected
+      ? { minSameTextDistancePx: ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX }
+      : {}),
+  });
 }
 function isOutsideLabelMargin(x, y, viewportWidthPx, viewportHeightPx) {
   return (

@@ -7,12 +7,6 @@ const ALLOWED_RASTER_EXTENSIONS = new Set([
   ".jpg",
   ".jpeg",
 ]);
-const DEFAULT_GLOBAL_IMAGE_BOUNDS = Object.freeze({
-  minLon: -180,
-  minLat: -85.0511287798066,
-  maxLon: 180,
-  maxLat: 85.0511287798066,
-});
 export function resolveSafeTileUrlTemplate(rawTemplate, label, manifestUrl) {
   let suffix = "";
   while (rawTemplate.includes(`__ANKTILE${suffix}_`)) suffix += "X";
@@ -34,7 +28,9 @@ export function resolveSafeTileUrlTemplate(rawTemplate, label, manifestUrl) {
 }
 export function parseBasemapEntries(rawBasemaps, manifestUrl) {
   const seenIds = new Set();
-  return rawBasemaps.map((item, idx) => {
+  const entries = [];
+  for (let idx = 0; idx < rawBasemaps.length; idx += 1) {
+    const item = rawBasemaps[idx];
     if (!isPlainRecord(item)) {
       throw new Error(`basemaps[${idx}] がオブジェクトではありません。`);
     }
@@ -54,6 +50,12 @@ export function parseBasemapEntries(rawBasemaps, manifestUrl) {
     }
     const kind = item.kind;
     const url = parseBasemapUrl(item.url, kind, idx, manifestUrl);
+    const bounds = isValidBasemapGeoBounds(item.bounds)
+      ? item.bounds
+      : undefined;
+    if (kind === "image" && !bounds) {
+      continue;
+    }
     const minZoom = clampOptionalZoom(item.minZoom);
     const rawMaxZoom = clampOptionalZoom(item.maxZoom);
     const maxZoom =
@@ -71,10 +73,7 @@ export function parseBasemapEntries(rawBasemaps, manifestUrl) {
       typeof item.opacity === "number" && Number.isFinite(item.opacity)
         ? Math.max(0, Math.min(1, item.opacity))
         : undefined;
-    const bounds = isValidBasemapGeoBounds(item.bounds)
-      ? item.bounds
-      : undefined;
-    return {
+    entries.push({
       id,
       label: item.label.trim(),
       kind,
@@ -92,8 +91,9 @@ export function parseBasemapEntries(rawBasemaps, manifestUrl) {
       ...(typeof item.isDefault === "boolean"
         ? { isDefault: item.isDefault }
         : {}),
-    };
-  });
+    });
+  }
+  return entries;
 }
 export function resolveActiveBasemapId(basemaps, preferredId) {
   if (basemaps.length === 0) return "";
@@ -108,10 +108,13 @@ export function basemapToBackgroundConfig(entry) {
     return { kind: "none" };
   }
   if (entry.kind === "image") {
+    if (!isValidBasemapGeoBounds(entry.bounds)) {
+      return { kind: "none" };
+    }
     return {
       kind: "image",
       imageUrl: entry.url,
-      bounds: entry.bounds ?? DEFAULT_GLOBAL_IMAGE_BOUNDS,
+      bounds: entry.bounds,
       ...(entry.opacity !== undefined ? { opacity: entry.opacity } : {}),
     };
   }
