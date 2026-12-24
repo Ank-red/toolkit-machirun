@@ -332,7 +332,7 @@
     if (wasSingle && !didDragMove && onSelectFeature) {
       const hit = allowHiddenPoiSelect
         ? findNearestPlaceAtScreenPoint(pt, layers, currentViewport)
-        : hitTestMapFeatures(pt, layers, currentViewport);
+        : hitTestMapFeatures(pt, layers, currentViewport, { selectedFeature });
       onSelectFeature(hit);
     }
     if (activePointers.size === 0) {

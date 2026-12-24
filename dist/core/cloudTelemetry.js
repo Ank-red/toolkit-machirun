@@ -7,6 +7,7 @@ export class CloudTelemetrySender {
   #endpointUrl;
   #publicKeyUrl;
   #flushIntervalMs;
+  #requireEncryption;
   #collector;
   #fetchPubKeyFn;
   #postBatchFn;
@@ -32,6 +33,7 @@ export class CloudTelemetrySender {
       1000,
       Math.floor(options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS),
     );
+    this.#requireEncryption = options.requireEncryption !== false;
     this.#collector = new TelemetryCollector({
       ...options.collectorOptions,
       optedIn: false,
@@ -61,6 +63,9 @@ export class CloudTelemetrySender {
     this.#stopTimer();
     this.#collector.setOptedIn(false);
     this.#collector.clear();
+  }
+  setValidBounds(bounds) {
+    this.#collector.setValidBounds(bounds);
   }
   recordSample(sample) {
     if (!this.#enabled || this.#disposed) {
@@ -106,6 +111,11 @@ export class CloudTelemetrySender {
         !recipientKey
       ) {
         throw new Error("テレメトリ受信側公開鍵の形式が不正です。");
+      }
+      if (!recipientKey && this.#requireEncryption) {
+        throw new Error(
+          "テレメトリ暗号化用の公開鍵を取得できないため、平文送信を行わずバッファに保持しました。",
+        );
       }
       for (const batch of batches) {
         if (!this.#enabled || this.#disposed) return false;

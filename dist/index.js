@@ -4,6 +4,7 @@ export {
   fetchCloudMapBundle,
   normalizeMapCatalog,
   resolveFeatureNearestRoadNodeId,
+  resolveFeatureRouteAnchor,
 } from "./core/cloud.js";
 export {
   boundsIntersect,
@@ -56,6 +57,7 @@ export {
 export {
   CameraPoseMotionDetector,
   DEFAULT_HEADING_SMOOTHING_ALPHA,
+  DEFAULT_MAX_CALIBRATION_WINDOW_SEC,
   DEFAULT_MAX_POSITION_HISTORY,
   DEFAULT_MIN_CALIBRATION_CHORD_M,
   DEFAULT_MIN_CALIBRATION_SPEED_MPS,

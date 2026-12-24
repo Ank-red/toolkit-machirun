@@ -7,8 +7,11 @@ import {
   deriveAesGcmKey,
   getSubtleCrypto,
   isContinuousSample,
+  isWithinWorldBounds3D,
   IV_BYTES,
   normalizeMotionHint,
+  normalizeTiltAngleDeg,
+  normalizeWorldBounds3D,
   SALT_BYTES,
   TELEMETRY_HKDF_INFO,
   toArrayBuffer,
@@ -182,7 +185,9 @@ export class TelemetryCollector {
   #sampleTimeStepMs;
   #coordFactor;
   #maxBufferSize;
+  #requireValidBounds;
   #onFlush;
+  #validBounds;
   #sessionId = null;
   #nextSeq = 1;
   #lastRecorded = null;
@@ -212,6 +217,8 @@ export class TelemetryCollector {
       1,
       Math.floor(options.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE),
     );
+    this.#validBounds = normalizeWorldBounds3D(options.validBounds);
+    this.#requireValidBounds = options.requireValidBounds === true;
     this.#onFlush = options.onFlush;
   }
   get optedIn() {
@@ -229,6 +236,11 @@ export class TelemetryCollector {
   setRecipientKey(key) {
     this.#recipientKey = key;
   }
+  setValidBounds(bounds) {
+    this.#validBounds = normalizeWorldBounds3D(bounds);
+    this.#lastRecorded = null;
+    this.#lastCommittedSample = null;
+  }
   recordSample(sample) {
     if (!this.#optedIn) {
       return false;
@@ -239,6 +251,19 @@ export class TelemetryCollector {
       !Number.isFinite(sample.y) ||
       !Number.isFinite(sample.z)
     ) {
+      return false;
+    }
+    if (this.#requireValidBounds && !this.#validBounds) {
+      this.#lastRecorded = null;
+      this.#lastCommittedSample = null;
+      return false;
+    }
+    if (
+      this.#validBounds &&
+      !isWithinWorldBounds3D(sample.x, sample.y, sample.z, this.#validBounds)
+    ) {
+      this.#lastRecorded = null;
+      this.#lastCommittedSample = null;
       return false;
     }
     if (this.#lastRecorded) {
@@ -260,6 +285,8 @@ export class TelemetryCollector {
         ? this.#lastRecorded.timestampMs
         : sample.timestampMs;
     const motionHint = normalizeMotionHint(sample.motionHint);
+    const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
+    const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
     const entry = {
       seq: this.#nextSeq++,
       timestampMs,
@@ -269,6 +296,8 @@ export class TelemetryCollector {
       ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
         ? { yawDeg: sample.yawDeg }
         : {}),
+      ...(pitchDeg !== undefined ? { pitchDeg } : {}),
+      ...(rollDeg !== undefined ? { rollDeg } : {}),
       ...(sample.speedMps !== undefined &&
       Number.isFinite(sample.speedMps) &&
       sample.speedMps >= 0
@@ -445,6 +474,8 @@ export class TelemetryCollector {
   }
   #toBatchSample(sample, offsetMs) {
     const motionHint = normalizeMotionHint(sample.motionHint);
+    const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
+    const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
     return {
       offsetMs,
       x: this.#roundCoord(sample.x),
@@ -453,6 +484,8 @@ export class TelemetryCollector {
       ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
         ? { yawDeg: Math.round(((sample.yawDeg % 360) + 360) % 360) % 360 }
         : {}),
+      ...(pitchDeg !== undefined ? { pitchDeg } : {}),
+      ...(rollDeg !== undefined ? { rollDeg } : {}),
       ...(sample.speedMps !== undefined &&
       Number.isFinite(sample.speedMps) &&
       sample.speedMps >= 0

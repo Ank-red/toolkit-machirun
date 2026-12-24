@@ -39,13 +39,29 @@ export {
 };
 const DEFAULT_DRIVING_ARTERIAL_SPEED_MPS = 12.5;
 const DEFAULT_DRIVING_STREET_SPEED_MPS = 10;
+const DEFAULT_STRICT_ELEVATION_DIFF_M = 3.5;
+const TUNNEL_HINT_MISMATCH_PENALTY_M = 25;
 export function snapPositionToRoadGraph(position, graph, options = {}) {
   const maxDistanceM = options.maxDistanceM ?? Number.POSITIVE_INFINITY;
-  const maxElevationDiffM =
-    options.maxElevationDiffM ?? DEFAULT_GRADE_SEPARATION_M;
   const headingPenaltyM = options.headingPenaltyM ?? 12;
   const nodeMap = new Map();
   for (const node of graph.nodes) nodeMap.set(node.id, node);
+  if (options.snapMode === "2d-surface") {
+    return findBestRoadSnap(
+      position,
+      graph,
+      nodeMap,
+      maxDistanceM,
+      Number.POSITIVE_INFINITY,
+      headingPenaltyM,
+      options,
+      true,
+    );
+  }
+  const maxElevationDiffM =
+    options.snapMode === "3d-strict"
+      ? (options.maxElevationDiffM ?? DEFAULT_STRICT_ELEVATION_DIFF_M)
+      : (options.maxElevationDiffM ?? DEFAULT_GRADE_SEPARATION_M);
   const match = findBestRoadSnap(
     position,
     graph,
@@ -57,6 +73,7 @@ export function snapPositionToRoadGraph(position, graph, options = {}) {
   );
   if (match) return match;
   if (
+    options.snapMode !== "3d-strict" &&
     options.maxElevationDiffM === undefined &&
     Math.abs(position.y) <= ROUTING_EPSILON
   ) {
@@ -85,7 +102,14 @@ export function findRoute(graph, start, goal, options = {}) {
     "__virtual_start__",
     effectiveRoadMode,
     options.startYawDeg,
-    options.maxElevationDiffM,
+    options.startSnapMode === "3d-strict"
+      ? (options.strictElevationDiffM ??
+          options.maxElevationDiffM ??
+          DEFAULT_STRICT_ELEVATION_DIFF_M)
+      : options.maxElevationDiffM,
+    options.startSnapMode,
+    options.currentInTunnelHint,
+    options.maxSnapDistanceM,
   );
   const goalNodeId = resolveEndpointWithVirtualSplit(
     goal,
@@ -93,7 +117,14 @@ export function findRoute(graph, start, goal, options = {}) {
     "__virtual_goal__",
     effectiveRoadMode,
     undefined,
-    options.maxElevationDiffM,
+    options.goalSnapMode === "3d-strict"
+      ? (options.strictElevationDiffM ??
+          options.maxElevationDiffM ??
+          DEFAULT_STRICT_ELEVATION_DIFF_M)
+      : options.maxElevationDiffM,
+    options.goalSnapMode,
+    undefined,
+    options.maxSnapDistanceM,
   );
   if (!startNodeId || !goalNodeId) return null;
   if (startNodeId === goalNodeId) {
@@ -261,8 +292,18 @@ function findBestRoadSnap(
               ? 15
               : 0.5
             : 0;
+        const tunnelHintPenalty =
+          !surfaceRescue &&
+          options.isTunnelHint !== undefined &&
+          isTunnel !== options.isTunnelHint
+            ? TUNNEL_HINT_MISMATCH_PENALTY_M
+            : 0;
         const score =
-          proj.distanceM + elevDiff * elevWeight + penalty + tunnelPenalty;
+          proj.distanceM +
+          elevDiff * elevWeight +
+          penalty +
+          tunnelPenalty +
+          tunnelHintPenalty;
         const distFromStart = cumulative + segLen * proj.t;
         const candidate = {
           edgeId: edge.id,
@@ -363,6 +404,9 @@ function resolveEndpointWithVirtualSplit(
   mode,
   yawDeg,
   maxElevationDiffM,
+  snapMode,
+  isTunnelHint,
+  maxSnapDistanceM,
 ) {
   if (typeof target === "string") {
     return working.nodeMap.has(target) ? target : null;
@@ -374,6 +418,11 @@ function resolveEndpointWithVirtualSplit(
       mode,
       ...(yawDeg !== undefined ? { yawDeg } : {}),
       ...(maxElevationDiffM !== undefined ? { maxElevationDiffM } : {}),
+      ...(snapMode ? { snapMode } : {}),
+      ...(isTunnelHint !== undefined ? { isTunnelHint } : {}),
+      ...(maxSnapDistanceM !== undefined
+        ? { maxDistanceM: maxSnapDistanceM }
+        : {}),
     },
   );
   if (snap) {

@@ -17,10 +17,15 @@ export {
 export const DEFAULT_SPEED_SMOOTHING_ALPHA = 0.35;
 export const DEFAULT_HEADING_SMOOTHING_ALPHA = 0.4;
 export const DEFAULT_MIN_HEADING_SPEED_MPS = 0.25;
-export const DEFAULT_MIN_CALIBRATION_SPEED_MPS = 1;
-export const DEFAULT_MIN_CALIBRATION_CHORD_M = 1.8;
-export const DEFAULT_MIN_CALIBRATION_STRAIGHTNESS = 0.8;
-export const DEFAULT_MAX_POSITION_HISTORY = 16;
+export const DEFAULT_MIN_CALIBRATION_SPEED_MPS = 6.2;
+export const DEFAULT_MIN_CALIBRATION_CHORD_M = 6;
+export const DEFAULT_MIN_CALIBRATION_STRAIGHTNESS = 0.88;
+export const DEFAULT_MAX_POSITION_HISTORY = 128;
+export const DEFAULT_MAX_CALIBRATION_WINDOW_SEC = 4;
+const VEHICLE_HINT_MIN_CALIBRATION_SPEED_MPS = 2.5;
+const VEHICLE_HINT_MIN_CALIBRATION_CHORD_M = 4;
+const EMA_REFERENCE_DT_SEC = 0.1;
+const EMA_MAX_DT_SEC = 0.5;
 const INITIAL_CALIBRATION_SAMPLES = 3;
 const INITIAL_CALIBRATION_ALPHA = 0.55;
 const STEADY_CALIBRATION_ALPHA = 0.15;
@@ -38,6 +43,9 @@ export class PositionTracker {
   #minCalibrationSpeedMps;
   #minCalibrationChordM;
   #minCalibrationStraightness;
+  #hasCustomCalibrationSpeed;
+  #hasCustomCalibrationChord;
+  #maxCalibrationWindowSec;
   #maxHistory;
   #listeners = new Set();
   #history = [];
@@ -67,6 +75,10 @@ export class PositionTracker {
       ? (options.northOffsetDeg ?? 0)
       : 0;
     this.#coordinateTransform = options.coordinateTransform;
+    this.#hasCustomCalibrationSpeed =
+      options.minCalibrationSpeedMps !== undefined;
+    this.#hasCustomCalibrationChord =
+      options.minCalibrationChordM !== undefined;
     this.#minCalibrationSpeedMps = Math.max(
       0,
       options.minCalibrationSpeedMps ?? DEFAULT_MIN_CALIBRATION_SPEED_MPS,
@@ -83,6 +95,10 @@ export class PositionTracker {
           DEFAULT_MIN_CALIBRATION_STRAIGHTNESS,
       ),
     );
+    this.#maxCalibrationWindowSec = Math.max(
+      this.#minDeltaTimeSec,
+      options.maxCalibrationWindowSec ?? DEFAULT_MAX_CALIBRATION_WINDOW_SEC,
+    );
     this.#maxHistory = Math.max(
       2,
       Math.floor(options.maxHistory ?? DEFAULT_MAX_POSITION_HISTORY),
@@ -97,6 +113,7 @@ export class PositionTracker {
     ) {
       throw new Error("位置サンプルに非有限値が含まれています。");
     }
+    const motionHint = normalizeMotionHint(sample.motionHint);
     const prev = this.#snapshot;
     if (prev && sample.timestampMs < prev.timestampMs) {
       this.#history = [];
@@ -106,6 +123,7 @@ export class PositionTracker {
       x: sample.x,
       y: sample.y,
       z: sample.z,
+      ...(motionHint ? { motionHint } : {}),
     });
     while (this.#history.length > this.#maxHistory) {
       this.#history.shift();
@@ -118,9 +136,13 @@ export class PositionTracker {
         : undefined;
     let instantSpeedMps;
     let instantCogDeg;
+    let effectiveDtSec = EMA_REFERENCE_DT_SEC;
     if (prev) {
       const dtSec = (sample.timestampMs - prev.timestampMs) / 1000;
       const dist = Math.hypot(sample.x - prev.x, sample.z - prev.z);
+      if (dtSec > 0 && dtSec <= this.#maxDeltaTimeSec) {
+        effectiveDtSec = dtSec;
+      }
       if (dtSec >= this.#minDeltaTimeSec && dtSec <= this.#maxDeltaTimeSec) {
         const computedSpeed = dist / dtSec;
         instantSpeedMps = computedSpeed;
@@ -132,28 +154,35 @@ export class PositionTracker {
         }
       }
     }
+    const speedAlpha = computeTimeNormalizedAlpha(
+      this.#speedAlpha,
+      effectiveDtSec,
+    );
+    const headingAlpha = computeTimeNormalizedAlpha(
+      this.#headingAlpha,
+      effectiveDtSec,
+    );
     const speedMps =
       rawSpeed === undefined
         ? (prev?.speedMps ?? 0)
         : prev
-          ? prev.speedMps + (rawSpeed - prev.speedMps) * this.#speedAlpha
+          ? prev.speedMps + (rawSpeed - prev.speedMps) * speedAlpha
           : rawSpeed;
     const rawYawDeg =
       sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
         ? wrap360(sample.yawDeg)
         : undefined;
-    const calibrationWindow = this.#evaluateCalibrationWindow();
-    const isMovingForCalibration =
-      instantSpeedMps !== undefined &&
-      instantSpeedMps >= this.#minCalibrationSpeedMps;
-    const courseOverGroundDeg = isMovingForCalibration
-      ? (calibrationWindow?.cogDeg ?? instantCogDeg)
-      : instantCogDeg;
-    if (
-      isMovingForCalibration &&
-      calibrationWindow &&
-      rawYawDeg !== undefined
-    ) {
+    const calibrationWindow = this.#evaluateCalibrationWindow(motionHint);
+    const canCalibrate = motionHint !== "foot" && calibrationWindow !== null;
+    const courseOverGroundDeg = canCalibrate
+      ? calibrationWindow.cogDeg
+      : (instantCogDeg ??
+        (motionHint === "foot" &&
+        instantSpeedMps !== undefined &&
+        instantSpeedMps >= this.#minHeadingSpeedMps
+          ? instantCogDeg
+          : undefined));
+    if (canCalibrate && rawYawDeg !== undefined) {
       this.#updateHeadingBias(calibrationWindow.cogDeg, rawYawDeg);
     }
     if (courseOverGroundDeg !== undefined) {
@@ -163,7 +192,7 @@ export class PositionTracker {
           : wrap360(
               this.#smoothedCogDeg +
                 wrapAngle180(courseOverGroundDeg - this.#smoothedCogDeg) *
-                  this.#headingAlpha,
+                  headingAlpha,
             );
     }
     let yawDeg;
@@ -175,7 +204,7 @@ export class PositionTracker {
           prev?.yawDeg !== undefined
             ? wrap360(
                 prev.yawDeg +
-                  wrapAngle180(rawYawDeg - prev.yawDeg) * this.#headingAlpha,
+                  wrapAngle180(rawYawDeg - prev.yawDeg) * headingAlpha,
               )
             : rawYawDeg;
       }
@@ -184,7 +213,6 @@ export class PositionTracker {
     } else {
       yawDeg = prev?.yawDeg;
     }
-    const motionHint = normalizeMotionHint(sample.motionHint);
     const pitchDeg =
       sample.pitchDeg !== undefined && Number.isFinite(sample.pitchDeg)
         ? wrapAngle180(sample.pitchDeg)
@@ -252,24 +280,41 @@ export class PositionTracker {
     }
     return wrap360(computeHeadingDeg(from, to) + this.#northOffsetDeg);
   }
-  #evaluateCalibrationWindow() {
+  #evaluateCalibrationWindow(latestHint) {
+    if (latestHint === "foot") return null;
     const count = this.#history.length;
     if (count < 2) return null;
     const end = this.#history[count - 1];
+    const minSpeed = this.#hasCustomCalibrationSpeed
+      ? this.#minCalibrationSpeedMps
+      : latestHint === "vehicle"
+        ? VEHICLE_HINT_MIN_CALIBRATION_SPEED_MPS
+        : this.#minCalibrationSpeedMps;
+    const minChord = this.#hasCustomCalibrationChord
+      ? this.#minCalibrationChordM
+      : latestHint === "vehicle"
+        ? VEHICLE_HINT_MIN_CALIBRATION_CHORD_M
+        : this.#minCalibrationChordM;
     let pathLength = 0;
     for (let i = count - 2; i >= 0; i -= 1) {
       const curr = this.#history[i];
+      if (curr.motionHint === "foot") break;
       const next = this.#history[i + 1];
       const dtSec = (end.timestampMs - curr.timestampMs) / 1000;
-      if (dtSec > this.#maxDeltaTimeSec) break;
+      if (
+        dtSec > this.#maxDeltaTimeSec ||
+        dtSec > this.#maxCalibrationWindowSec
+      ) {
+        break;
+      }
       pathLength += Math.hypot(next.x - curr.x, next.z - curr.z);
       if (dtSec < this.#minDeltaTimeSec) continue;
       const chord = Math.hypot(end.x - curr.x, end.z - curr.z);
-      if (chord < this.#minCalibrationChordM) continue;
+      if (chord < minChord) continue;
       const speed = chord / dtSec;
       const straightness = pathLength > 0.000001 ? chord / pathLength : 0;
       if (
-        speed >= this.#minCalibrationSpeedMps &&
+        speed >= minSpeed &&
         straightness >= this.#minCalibrationStraightness
       ) {
         return {
@@ -303,6 +348,11 @@ export class PositionTracker {
 function clampAlpha(value) {
   if (!Number.isFinite(value)) return DEFAULT_SPEED_SMOOTHING_ALPHA;
   return Math.min(1, Math.max(0.01, value));
+}
+function computeTimeNormalizedAlpha(baseAlpha, dtSec) {
+  if (baseAlpha >= 1) return 1;
+  const clampedDt = Math.min(EMA_MAX_DT_SEC, Math.max(0.001, dtSec));
+  return 1 - (1 - baseAlpha) ** (clampedDt / EMA_REFERENCE_DT_SEC);
 }
 function wrap360(deg) {
   return ((deg % 360) + 360) % 360;

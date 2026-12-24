@@ -4,6 +4,63 @@ export const SALT_BYTES = 16;
 export const IV_BYTES = 12;
 const MAX_CONTINUITY_GAP_MS = 30000;
 const MAX_CONTINUITY_DISTANCE_M = 45;
+export function normalizeTiltAngleDeg(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return;
+  const wrapped = (((value % 360) + 540) % 360) - 180;
+  const rounded = Math.round(wrapped * 10) / 10;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+export function isWithinWorldBounds3D(x, y, z, bounds) {
+  if (
+    x < bounds.minX ||
+    x > bounds.maxX ||
+    z < bounds.minZ ||
+    z > bounds.maxZ
+  ) {
+    return false;
+  }
+  if (
+    bounds.minY !== undefined &&
+    Number.isFinite(bounds.minY) &&
+    y < bounds.minY
+  ) {
+    return false;
+  }
+  if (
+    bounds.maxY !== undefined &&
+    Number.isFinite(bounds.maxY) &&
+    y > bounds.maxY
+  ) {
+    return false;
+  }
+  return true;
+}
+export function normalizeWorldBounds3D(bounds) {
+  if (!bounds) return null;
+  if (
+    !Number.isFinite(bounds.minX) ||
+    !Number.isFinite(bounds.maxX) ||
+    !Number.isFinite(bounds.minZ) ||
+    !Number.isFinite(bounds.maxZ) ||
+    bounds.minX > bounds.maxX ||
+    bounds.minZ > bounds.maxZ
+  ) {
+    return null;
+  }
+  const hasMinY = bounds.minY !== undefined && Number.isFinite(bounds.minY);
+  const hasMaxY = bounds.maxY !== undefined && Number.isFinite(bounds.maxY);
+  if (hasMinY && hasMaxY && bounds.minY > bounds.maxY) {
+    return null;
+  }
+  return {
+    minX: bounds.minX,
+    maxX: bounds.maxX,
+    minZ: bounds.minZ,
+    maxZ: bounds.maxZ,
+    ...(hasMinY ? { minY: bounds.minY } : {}),
+    ...(hasMaxY ? { maxY: bounds.maxY } : {}),
+  };
+}
 export function normalizeMotionHint(value) {
   return value === "vehicle" || value === "foot" ? value : undefined;
 }

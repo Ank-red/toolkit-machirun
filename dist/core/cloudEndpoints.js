@@ -1,6 +1,9 @@
 import { geoToWorld, isPlanarWorldGeoJson } from "./geo.js";
 import { isMapLayerCategory } from "./layers.js";
+import { getEdgePoints, projectPointToSegment2D } from "./roadGraph.js";
 export const DEFAULT_MAX_SNAP_DISTANCE_M = 200;
+const DUPLICATE_ENDPOINT_DISTANCE_M = 2;
+const TUNNEL_SURFACE_PENALTY_M = 50;
 const ENDPOINT_CATEGORY_PRIORITY = {
   "bus-stop": 5,
   public: 4,
@@ -15,15 +18,20 @@ export function extractNamedRouteEndpoints(
   transform,
   maxSnapDistanceM = DEFAULT_MAX_SNAP_DISTANCE_M,
 ) {
-  if (roadGraph.nodes.length === 0) return [];
+  if (roadGraph.nodes.length === 0 && roadGraph.edges.length === 0) return [];
   const limitM =
     Number.isFinite(maxSnapDistanceM) && maxSnapDistanceM > 0
       ? maxSnapDistanceM
       : DEFAULT_MAX_SNAP_DISTANCE_M;
-  const bestByNodeId = new Map();
+  const nodeMap = buildNodeMap(roadGraph);
+  const accepted = [];
+  const usedIds = new Set();
   for (const layer of layers) {
     const isPlanar = isPlanarWorldGeoJson(layer.collection);
-    for (const feature of layer.collection.features) {
+    const features = layer.collection.features;
+    for (let idx = 0; idx < features.length; idx += 1) {
+      const feature = features[idx];
+      if (!feature) continue;
       const rawName = feature.properties.name;
       if (typeof rawName !== "string") continue;
       const label = rawName.trim();
@@ -33,39 +41,104 @@ export function extractNamedRouteEndpoints(
         : layer.entry.category;
       const priority = ENDPOINT_CATEGORY_PRIORITY[category];
       if (priority === undefined) continue;
-      const nearest = findNearestRoadNode(
-        feature,
+      const extracted = extractFeatureWorldPoint(feature, transform, isPlanar);
+      if (!extracted) continue;
+      const anchor = snapWorldPointToRoadGraph(
+        extracted.worldPt,
+        extracted.is2D,
         roadGraph,
-        transform,
+        nodeMap,
         limitM,
-        isPlanar,
       );
-      if (!nearest) continue;
-      const current = bestByNodeId.get(nearest.nodeId);
-      if (
-        !current ||
-        priority > current.priority ||
-        (priority === current.priority && nearest.distM < current.distM) ||
-        (priority === current.priority &&
-          nearest.distM === current.distM &&
-          label.localeCompare(current.label, "ja") < 0)
-      ) {
-        bestByNodeId.set(nearest.nodeId, {
+      if (!anchor) continue;
+      const normalizedLabel = label.toLocaleLowerCase("ja");
+      const dupIdx = accepted.findIndex(
+        (existing) =>
+          existing.normalizedLabel === normalizedLabel &&
+          Math.hypot(
+            existing.anchorPt.x - extracted.worldPt.x,
+            existing.anchorPt.z - extracted.worldPt.z,
+          ) <= DUPLICATE_ENDPOINT_DISTANCE_M,
+      );
+      if (dupIdx >= 0) {
+        const current = accepted[dupIdx];
+        if (
+          priority > current.priority ||
+          (priority === current.priority && anchor.distanceM < current.distM)
+        ) {
+          accepted[dupIdx] = {
+            option: {
+              ...current.option,
+              label,
+              category,
+              point: anchor.point,
+              nodeId: anchor.nodeId,
+              is2D: anchor.is2D,
+            },
+            anchorPt: extracted.worldPt,
+            normalizedLabel,
+            priority,
+            distM: anchor.distanceM,
+          };
+        }
+        continue;
+      }
+      const baseId = buildUniquePoiId(layer.entry.id, feature, idx, usedIds);
+      accepted.push({
+        option: {
+          id: baseId,
           label,
           category,
-          priority,
-          distM: nearest.distM,
-        });
-      }
+          point: anchor.point,
+          nodeId: anchor.nodeId,
+          is2D: anchor.is2D,
+        },
+        anchorPt: extracted.worldPt,
+        normalizedLabel,
+        priority,
+        distM: anchor.distanceM,
+      });
     }
   }
-  return [...bestByNodeId.entries()]
+  return accepted
     .sort((a, b) =>
-      b[1].priority !== a[1].priority
-        ? b[1].priority - a[1].priority
-        : a[1].label.localeCompare(b[1].label, "ja"),
+      b.priority !== a.priority
+        ? b.priority - a.priority
+        : a.option.label.localeCompare(b.option.label, "ja"),
     )
-    .map(([id, meta]) => ({ id, label: meta.label, category: meta.category }));
+    .map((entry) => entry.option);
+}
+export function resolveFeatureRouteAnchor(
+  feature,
+  roadGraph,
+  transform,
+  optionsOrMaxDist = DEFAULT_MAX_SNAP_DISTANCE_M,
+) {
+  const opts =
+    typeof optionsOrMaxDist === "number"
+      ? { maxSnapDistanceM: optionsOrMaxDist }
+      : optionsOrMaxDist;
+  const limitM =
+    opts.maxSnapDistanceM !== undefined &&
+    Number.isFinite(opts.maxSnapDistanceM) &&
+    opts.maxSnapDistanceM > 0
+      ? opts.maxSnapDistanceM
+      : DEFAULT_MAX_SNAP_DISTANCE_M;
+  const isPlanar =
+    opts.isPlanar ??
+    isPlanarWorldGeoJson({
+      type: "FeatureCollection",
+      features: [feature],
+    });
+  const extracted = extractFeatureWorldPoint(feature, transform, isPlanar);
+  if (!extracted) return null;
+  return snapWorldPointToRoadGraph(
+    extracted.worldPt,
+    extracted.is2D,
+    roadGraph,
+    buildNodeMap(roadGraph),
+    limitM,
+  );
 }
 export function resolveFeatureNearestRoadNodeId(
   feature,
@@ -73,44 +146,131 @@ export function resolveFeatureNearestRoadNodeId(
   transform,
   maxSnapDistanceM = DEFAULT_MAX_SNAP_DISTANCE_M,
 ) {
-  const limitM =
-    Number.isFinite(maxSnapDistanceM) && maxSnapDistanceM > 0
-      ? maxSnapDistanceM
-      : DEFAULT_MAX_SNAP_DISTANCE_M;
-  const isPlanar = isPlanarWorldGeoJson({
-    type: "FeatureCollection",
-    features: [feature],
-  });
   return (
-    findNearestRoadNode(feature, roadGraph, transform, limitM, isPlanar)
+    resolveFeatureRouteAnchor(feature, roadGraph, transform, maxSnapDistanceM)
       ?.nodeId ?? null
   );
 }
-function findNearestRoadNode(
-  feature,
+function buildNodeMap(roadGraph) {
+  const map = new Map();
+  for (const node of roadGraph.nodes) map.set(node.id, node);
+  return map;
+}
+function isEdgeTunnel(edge) {
+  return edge.isTunnel === true || edge.structure === "tunnel";
+}
+function snapWorldPointToRoadGraph(
+  worldPt,
+  is2D,
   roadGraph,
-  transform,
+  nodeMap,
   maxSnapDistanceM,
-  isPlanar,
 ) {
-  const anchor = extractFeatureAnchorPosition(feature);
-  if (!anchor) return null;
-  const worldPt = isPlanar
-    ? { x: anchor[0], y: anchor[2] ?? 0, z: anchor[1] }
-    : geoToWorld(
-        { lon: anchor[0], lat: anchor[1], alt: anchor[2] ?? 0 },
-        transform,
-      );
-  let bestId = null;
+  if (roadGraph.edges.length > 0) {
+    let bestSurface = null;
+    let bestSurfaceScore = Number.POSITIVE_INFINITY;
+    let bestTunnel = null;
+    let bestTunnelScore = Number.POSITIVE_INFINITY;
+    for (const edge of roadGraph.edges) {
+      const pts = getEdgePoints(edge, nodeMap);
+      if (pts.length < 2) continue;
+      const tunnel = isEdgeTunnel(edge);
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const proj = projectPointToSegment2D(worldPt, a, b);
+        if (proj.distanceM > maxSnapDistanceM) continue;
+        const interpY = a.y + (b.y - a.y) * proj.t;
+        const pt = { x: proj.x, y: interpY, z: proj.z };
+        const fromNode = nodeMap.get(edge.from);
+        const toNode = nodeMap.get(edge.to);
+        const nodeId =
+          fromNode && toNode
+            ? Math.hypot(fromNode.x - pt.x, fromNode.z - pt.z) <=
+              Math.hypot(toNode.x - pt.x, toNode.z - pt.z)
+              ? fromNode.id
+              : toNode.id
+            : edge.from;
+        const elevDiff = is2D ? 0 : Math.abs(worldPt.y - interpY);
+        const tunnelPenalty =
+          !is2D && tunnel && worldPt.y > interpY + 3
+            ? TUNNEL_SURFACE_PENALTY_M
+            : 0;
+        const score = proj.distanceM + elevDiff * 1.5 + tunnelPenalty;
+        const candidate = {
+          point: pt,
+          nodeId,
+          edgeId: edge.id,
+          distanceM: proj.distanceM,
+          is2D,
+        };
+        if (tunnel) {
+          if (score < bestTunnelScore) {
+            bestTunnelScore = score;
+            bestTunnel = candidate;
+          }
+        } else if (score < bestSurfaceScore) {
+          bestSurfaceScore = score;
+          bestSurface = candidate;
+        }
+      }
+    }
+    if (is2D) {
+      if (bestSurface) return bestSurface;
+      return bestTunnel;
+    }
+    if (!bestSurface) return bestTunnel;
+    if (!bestTunnel) return bestSurface;
+    return bestTunnelScore < bestSurfaceScore ? bestTunnel : bestSurface;
+  }
+  let bestNode = null;
   let bestDist = maxSnapDistanceM;
   for (const node of roadGraph.nodes) {
     const dist = Math.hypot(node.x - worldPt.x, node.z - worldPt.z);
     if (dist <= bestDist) {
       bestDist = dist;
-      bestId = node.id;
+      bestNode = node;
     }
   }
-  return bestId !== null ? { nodeId: bestId, distM: bestDist } : null;
+  return bestNode
+    ? {
+        point: { x: bestNode.x, y: bestNode.y, z: bestNode.z },
+        nodeId: bestNode.id,
+        distanceM: bestDist,
+        is2D,
+      }
+    : null;
+}
+function buildUniquePoiId(layerId, feature, index, usedIds) {
+  const rawToken =
+    feature.id !== undefined && String(feature.id).trim().length > 0
+      ? String(feature.id).trim()
+      : typeof feature.properties.id === "string" &&
+          feature.properties.id.trim().length > 0
+        ? feature.properties.id.trim()
+        : String(index);
+  const safeLayer = layerId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const safeToken = rawToken.replace(/[^a-zA-Z0-9_.:-]/g, "_");
+  let id = `poi:${safeLayer}:${safeToken}`;
+  let suffix = 2;
+  while (usedIds.has(id)) {
+    id = `poi:${safeLayer}:${safeToken}_${suffix}`;
+    suffix += 1;
+  }
+  usedIds.add(id);
+  return id;
+}
+function extractFeatureWorldPoint(feature, transform, isPlanar) {
+  const anchor = extractFeatureAnchorPosition(feature);
+  if (!anchor) return null;
+  const hasFiniteAlt = anchor[2] !== undefined && Number.isFinite(anchor[2]);
+  const worldPt = isPlanar
+    ? { x: anchor[0], y: hasFiniteAlt ? anchor[2] : 0, z: anchor[1] }
+    : geoToWorld(
+        { lon: anchor[0], lat: anchor[1], alt: hasFiniteAlt ? anchor[2] : 0 },
+        transform,
+      );
+  return { worldPt, is2D: !hasFiniteAlt };
 }
 function extractFeatureAnchorPosition(feature) {
   const { geometry } = feature;
@@ -143,7 +303,7 @@ function extractFeatureAnchorPosition(feature) {
         const pos = ring[i];
         sumLon += pos[0];
         sumLat += pos[1];
-        if (pos[2] !== undefined) {
+        if (pos[2] !== undefined && Number.isFinite(pos[2])) {
           sumAlt += pos[2];
           hasAlt = true;
         }

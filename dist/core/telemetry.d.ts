@@ -12,6 +12,7 @@ import type {
   PositionSample,
   TelemetryBatchPayload,
   TelemetryPublicKeyConfig,
+  WorldBounds3D,
 } from "./types.js";
 export { TELEMETRY_HKDF_INFO };
 /** 暗号方式識別子 */
@@ -56,6 +57,10 @@ export interface TelemetryCollectorOptions {
   readonly coordPrecisionDecimals?: number;
   /** メモリバッファ上限件数（既定 `2_000`） */
   readonly maxBufferSize?: number;
+  /** 記録を許可する 3D ワールド空間境界（省略時は制限なし、`worldId` は保持しない） */
+  readonly validBounds?: WorldBounds3D | null;
+  /** `true` のとき `validBounds` 未設定中は記録を Fail-Closed で抑止する（既定 `false`） */
+  readonly requireValidBounds?: boolean;
   /** 暗号化済み封筒の送信コールバック（任意） */
   readonly onFlush?: (
     envelope: EncryptedTelemetryEnvelope,
@@ -127,10 +132,14 @@ export declare class TelemetryCollector {
    */
   setRecipientKey(key: TelemetryPublicKeyConfig | undefined): void;
   /**
-   * 位置サンプルを記録する。未同意時は完全 No-Op として `false` を返す
+   * 記録許可 3D 空間境界を動的に更新する（境界変更時は連続アンカーを切断する）
+   */
+  setValidBounds(bounds: WorldBounds3D | null): void;
+  /**
+   * 位置サンプルを記録する。未同意・境界外時は記録せず `false` を返す
    *
    * @param sample 記録候補の位置サンプル
-   * @returns バッファへ採用された場合 `true`、未同意または間引き時 `false`
+   * @returns バッファへ採用された場合 `true`、未同意・境界外・間引き時 `false`
    */
   recordSample(sample: PositionSample): boolean;
   /**

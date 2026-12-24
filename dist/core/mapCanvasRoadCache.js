@@ -1,5 +1,7 @@
+import { FOOTWAY_MIN_ZOOM } from "./geoHitTest.js";
 import { getFeatureGeoBounds, intersectsGeoBounds } from "./mapCanvasBounds.js";
-export const FOOTWAY_MIN_ZOOM = 14.5;
+
+export { FOOTWAY_MIN_ZOOM };
 const roadLayerCache = new WeakMap();
 export function isRailwayFeature(feature, layerCategory) {
   return (

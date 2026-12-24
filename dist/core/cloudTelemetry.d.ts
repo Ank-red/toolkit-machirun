@@ -9,6 +9,7 @@ import type { TelemetryCollectorOptions } from "./telemetry.js";
 import type {
   CloudTelemetryPublicKeyResponse,
   PositionSample,
+  WorldBounds3D,
 } from "./types.js";
 /** `CloudTelemetrySender` の設定オプション（送信先 URL は外部注入） */
 export interface CloudTelemetrySenderOptions {
@@ -18,6 +19,8 @@ export interface CloudTelemetrySenderOptions {
   readonly publicKeyUrl?: string;
   /** 定期フラッシュ間隔（ミリ秒、既定 `60_000`） */
   readonly flushIntervalMs?: number;
+  /** 公開鍵未取得時に平文 `plain-v1` フォールバックを禁止する Fail-Closed 制御（既定 `true`） */
+  readonly requireEncryption?: boolean;
   /** 内部 `TelemetryCollector` へ渡す設定（`optedIn` / `onFlush` は送信器が管理） */
   readonly collectorOptions?: Omit<
     TelemetryCollectorOptions,
@@ -50,6 +53,10 @@ export declare class CloudTelemetrySender {
    * 送信の有効／無効を切り替える。無効化時はタイマー停止とバッファ即時破棄を行う
    */
   setEnabled(enabled: boolean): void;
+  /**
+   * 記録許可 3D ワールド空間境界を動的に更新する
+   */
+  setValidBounds(bounds: WorldBounds3D | null): void;
   /**
    * 位置サンプルを記録する。無効時は完全 No-Op として `false` を返す
    */

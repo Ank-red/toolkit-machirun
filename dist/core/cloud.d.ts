@@ -8,8 +8,13 @@
 import {
   extractNamedRouteEndpoints,
   resolveFeatureNearestRoadNodeId,
+  resolveFeatureRouteAnchor,
 } from "./cloudEndpoints.js";
 import { CloudTelemetrySender } from "./cloudTelemetry.js";
+import type {
+  ResolvedFeatureRouteAnchor,
+  ResolveEndpointOptions,
+} from "./cloudEndpoints.js";
 import type { CloudTelemetrySenderOptions } from "./cloudTelemetry.js";
 import type {
   GeoPoint,
@@ -25,8 +30,13 @@ export {
   CloudTelemetrySender,
   extractNamedRouteEndpoints,
   resolveFeatureNearestRoadNodeId,
+  resolveFeatureRouteAnchor,
 };
-export type { CloudTelemetrySenderOptions };
+export type {
+  CloudTelemetrySenderOptions,
+  ResolvedFeatureRouteAnchor,
+  ResolveEndpointOptions,
+};
 /** `fetchCloudMapBundle` の取得設定オプション */
 export interface FetchCloudMapOptions {
   /** クラウド地図カタログ URL（`manifestUrl` 未指定時は必須） */

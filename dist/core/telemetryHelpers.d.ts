@@ -1,7 +1,7 @@
 /**
  * テレメトリ検証・丸め・WebCrypto 変換補助モジュール（`telemetry.ts` 内部用）
  */
-import type { TelemetryMotionHint } from "./types.js";
+import type { TelemetryMotionHint, WorldBounds3D } from "./types.js";
 /** HKDF-SHA256 の info 文字列 */
 export declare const TELEMETRY_HKDF_INFO = "ankred-machirun-telemetry-v1";
 /** P-256 非圧縮公開鍵のバイト長（0x04 + X 32B + Y 32B） */
@@ -18,9 +18,32 @@ export interface BufferedTelemetrySample {
   readonly y: number;
   readonly z: number;
   readonly yawDeg?: number;
+  readonly pitchDeg?: number;
+  readonly rollDeg?: number;
   readonly speedMps?: number;
   readonly motionHint?: TelemetryMotionHint;
 }
+/**
+ * 角度を `-180..180` へ正規化し `0.1°` 単位へ丸める（非有限値は `undefined`）
+ */
+export declare function normalizeTiltAngleDeg(
+  value: unknown,
+): number | undefined;
+/**
+ * 座標 `(x, y, z)` が有効な 3D 空間境界ボックス内にあるか検証する
+ */
+export declare function isWithinWorldBounds3D(
+  x: number,
+  y: number,
+  z: number,
+  bounds: WorldBounds3D,
+): boolean;
+/**
+ * `WorldBounds3D` の各値が有限かつ `min <= max` か検証する
+ */
+export declare function normalizeWorldBounds3D(
+  bounds: WorldBounds3D | null | undefined,
+): WorldBounds3D | null;
 /**
  * 移動手段ヒントが有効な `"vehicle"` / `"foot"` のときのみ返す
  */

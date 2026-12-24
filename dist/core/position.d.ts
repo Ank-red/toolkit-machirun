@@ -38,14 +38,16 @@ export declare const DEFAULT_SPEED_SMOOTHING_ALPHA = 0.35;
 export declare const DEFAULT_HEADING_SMOOTHING_ALPHA = 0.4;
 /** 移動方向から方位を推定する最小速度（メートル/秒） */
 export declare const DEFAULT_MIN_HEADING_SPEED_MPS = 0.25;
-/** 自動方位補正を発動する最小移動速度（メートル/秒） */
-export declare const DEFAULT_MIN_CALIBRATION_SPEED_MPS = 1;
-/** 自動方位補正を発動する最小直線弦長（メートル） */
-export declare const DEFAULT_MIN_CALIBRATION_CHORD_M = 1.8;
+/** 自動方位補正を発動する最小移動速度（メートル/秒、`motionHint` 未指定時は車両巡航域） */
+export declare const DEFAULT_MIN_CALIBRATION_SPEED_MPS = 6.2;
+/** 自動方位補正を発動する最小直線弦長（メートル、`motionHint` 未指定時は長距離直進） */
+export declare const DEFAULT_MIN_CALIBRATION_CHORD_M = 6;
 /** 自動方位補正を発動する最小直線率（弦長 / 経路長、0〜1） */
-export declare const DEFAULT_MIN_CALIBRATION_STRAIGHTNESS = 0.8;
-/** 座標履歴リングバッファの既定最大保持件数 */
-export declare const DEFAULT_MAX_POSITION_HISTORY = 16;
+export declare const DEFAULT_MIN_CALIBRATION_STRAIGHTNESS = 0.88;
+/** 座標履歴リングバッファの既定最大保持件数（30Hz で約 4.2 秒） */
+export declare const DEFAULT_MAX_POSITION_HISTORY = 128;
+/** 自動方位較正の評価に用いる最大時間窓（秒） */
+export declare const DEFAULT_MAX_CALIBRATION_WINDOW_SEC = 4;
 /** `PositionTracker` の設定オプション */
 export interface PositionTrackerOptions {
   /** 速度 EMA の平滑化係数（0 < alpha <= 1、既定 `0.35`） */
@@ -62,13 +64,15 @@ export interface PositionTrackerOptions {
   readonly northOffsetDeg?: number;
   /** 真北基準 CoG 算出に用いるワールド⇔地理座標変換（省略可） */
   readonly coordinateTransform?: WorldCoordinateTransform;
-  /** 自動方位較正を発動する最小速度（m/s、既定 `1.0`） */
+  /** 自動方位較正を発動する最小速度（m/s、既定 `6.2`、`vehicle` ヒント時は `2.5`） */
   readonly minCalibrationSpeedMps?: number;
-  /** 自動方位較正を発動する最小直線弦長（m、既定 `1.8`） */
+  /** 自動方位較正を発動する最小直線弦長（m、既定 `6.0`、`vehicle` ヒント時は `4.0`） */
   readonly minCalibrationChordM?: number;
-  /** 自動方位較正を発動する最小直線率（弦長 / 経路長、既定 `0.80`） */
+  /** 自動方位較正を発動する最小直線率（弦長 / 経路長、既定 `0.88`） */
   readonly minCalibrationStraightness?: number;
-  /** 内部座標履歴リングバッファの上限件数（既定 `16`、最小 `2`） */
+  /** 自動方位較正に遡る最大時間窓（秒、既定 `4.0`） */
+  readonly maxCalibrationWindowSec?: number;
+  /** 内部座標履歴リングバッファの上限件数（既定 `128`、最小 `2`） */
   readonly maxHistory?: number;
 }
 /** 位置更新購読コールバック */

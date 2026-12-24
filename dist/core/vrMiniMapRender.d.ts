@@ -66,12 +66,12 @@ export interface NavigationMiniMapRgbaResult {
   readonly aheadDistanceM: number;
 }
 /**
- * VR ミニマップ描画向けにレイヤーを建物・道路のみへ絞り込む
+ * VR ミニマップ描画向けにレイヤーを建物・広場・道路・鉄道のみへ絞り込む
  *
  * 店舗・停留所等の高密度 POI レイヤーを除外して描画負荷を抑える。
  *
  * @param layers 入力レイヤー一覧
- * @returns `category` が `"building"` または `"road"` のレイヤーのみを含む新配列
+ * @returns `category` が `"building"` / `"plaza"` / `"road"` / `"railway"` のレイヤーのみを含む新配列
  */
 export declare function filterMiniMapLayers(
   layers: readonly MapLayerSource[],

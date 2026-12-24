@@ -8,8 +8,8 @@
 import type { TelemetryMotionHint } from "./types.js";
 /** 評価ウィンドウの保持時間（ミリ秒） */
 export declare const DEFAULT_POSE_MOTION_WINDOW_MS = 2500;
-/** 評価ウィンドウの最大フレーム保持数 */
-export declare const DEFAULT_POSE_MOTION_MAX_FRAMES = 40;
+/** 評価ウィンドウの最大フレーム保持数（30Hz で約 3.2 秒保持） */
+export declare const DEFAULT_POSE_MOTION_MAX_FRAMES = 96;
 /** 信号待ち・一時停止時の車両判定維持ヒステリシス時間（ミリ秒） */
 export declare const DEFAULT_VEHICLE_HYSTERESIS_MS = 3000;
 /** 間引き前の生 6DoF カメラポーズ入力 */

@@ -4,6 +4,7 @@
  * ブラウザ／Bun 双方で動作する純粋計算のみを収録し、外部ライブラリへ依存しない。
  */
 import type {
+  MapFeature,
   MapFeatureHit,
   MapLayerSource,
   MapViewport,
@@ -11,12 +12,16 @@ import type {
 } from "./types.js";
 /** 当たり判定の既定許容距離（CSS px） */
 export declare const DEFAULT_HIT_THRESHOLD_PX = 12;
+/** 歩道描画および当たり判定の最小ズームレベル */
+export declare const FOOTWAY_MIN_ZOOM = 14.5;
 /** 地物当たり判定のオプション */
 export interface HitTestOptions {
   /** 点・線の許容距離（CSS px、既定 `12`） */
   readonly thresholdPx?: number;
   /** 非表示レイヤーも対象にするか（既定 `false`） */
   readonly includeHidden?: boolean;
+  /** 選択中の地物（`FOOTWAY_MIN_ZOOM` 未満の歩道スキップ対象から除外する） */
+  readonly selectedFeature?: MapFeature | null;
 }
 /**
  * スクリーン座標に対してレイヤー群の地物当たり判定を行う
