@@ -1,19 +1,6 @@
 <script lang="ts">
   import { resolveCategorySpec } from "../core/layers.ts";
-  import type { MapFeatureHit } from "../core/types.ts";
-
-  interface Props {
-    /** 選択中の地物ヒット情報（未選択時は `null`） */
-    hit: MapFeatureHit | null;
-    /** シートを閉じる時のコールバック */
-    onClose?: () => void;
-    /** 選択地物を出発地へ設定する時のコールバック */
-    onSetRouteStart?: (hit: MapFeatureHit) => void;
-    /** 選択地物を目的地へ設定する時のコールバック */
-    onSetRouteGoal?: (hit: MapFeatureHit) => void;
-    /** ジオメトリ種別・レイヤー ID 等の技術メタ情報を表示するか（既定 `false`） */
-    showTechnicalMeta?: boolean;
-  }
+  import type { MapFeatureSheetProps } from "../core/svelteComponentProps.ts";
 
   let {
     hit,
@@ -21,7 +8,7 @@
     onSetRouteStart = undefined,
     onSetRouteGoal = undefined,
     showTechnicalMeta = false,
-  }: Props = $props();
+  }: MapFeatureSheetProps = $props();
 
   const RESERVED_KEYS = new Set([
     "name",
