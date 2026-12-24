@@ -5,7 +5,7 @@
     "": {
       "name": "@ankred/toolkit-machirun",
       "devDependencies": {
-        "@ankred/toolkit-dev": "github:Ank-red/toolkit-dev#develop",
+        "@ankred/toolkit-dev": "github:Ank-red/toolkit-dev#prime",
         "@sveltejs/vite-plugin-svelte": "^7.4.0",
         "@tsconfig/svelte": "^5.0.9",
         "@types/bun": "^1.5.0",
@@ -26,7 +26,7 @@
     },
   },
   "packages": {
-    "@ankred/toolkit-dev": ["@ankred/toolkit-dev@github:Ank-red/toolkit-dev#9cb4347", { "bin": { "toolkit-dev": "cli.ts", "ank-dev": "cli.ts", "ank-release": "src/release.ts", "ank-context": "src/context.ts", "ank-release-notes": "src/releaseNotes.ts", "ank-changelog": "src/changelog.ts", "ank-ci-release": "src/ciRelease.ts", "ank-architecture": "src/architecture.ts" } }, "Ank-red-toolkit-dev-9cb4347", "sha512-OnEV2Wz/OZXIXq+F9r1ZqrD0ab6z8XSRWJzg0H0SZciujjqEQGR6Ax/exmb4L87XTfjnNjICrC1hwqFf9PeYdg=="],
+    "@ankred/toolkit-dev": ["@ankred/toolkit-dev@github:Ank-red/toolkit-dev#923a799", { "bin": { "toolkit-dev": "cli.ts", "ank-dev": "cli.ts", "ank-release": "src/release.ts", "ank-context": "src/context.ts", "ank-release-notes": "src/releaseNotes.ts", "ank-changelog": "src/changelog.ts", "ank-ci-release": "src/ciRelease.ts", "ank-architecture": "src/architecture.ts" } }, "Ank-red-toolkit-dev-923a799", "sha512-nqpI60xKUx9QEg/tnCOGDmCANwQhNKaHmSe7uaEih29JOngDyl0ZEI0y6U5/25jW+MFl6QqpeOmAwYtCpSEzOA=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 

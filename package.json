@@ -108,7 +108,7 @@
     }
   },
   "devDependencies": {
-    "@ankred/toolkit-dev": "github:Ank-red/toolkit-dev#develop",
+    "@ankred/toolkit-dev": "github:Ank-red/toolkit-dev#prime",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tsconfig/svelte": "^5.0.9",
     "@types/bun": "^1.5.0",
