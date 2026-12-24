@@ -31,6 +31,17 @@ export {
   type SequentialStopsRoute,
 } from "../core/multiStopRoute.ts";
 export {
+  AUTO_REROUTE_CONSECUTIVE_COUNT,
+  AUTO_REROUTE_COOLDOWN_MS,
+  AUTO_REROUTE_DEVIATION_THRESHOLD_M,
+  AUTO_REROUTE_MIN_SUSTAINED_MS,
+  AutoRerouteMonitor,
+  estimateRemainingDurationSec,
+  formatDistanceM,
+  formatDurationSec,
+  type AutoRerouteMonitorOptions,
+} from "../core/navigationMonitor.ts";
+export {
   DEFAULT_STOP_GEO_DELTA_DEG,
   normalizeStopNameForMatch,
   resolveStopSequenceWorldPoints,

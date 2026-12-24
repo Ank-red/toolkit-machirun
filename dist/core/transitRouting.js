@@ -1,3 +1,4 @@
+import { MinHeap } from "./minHeap.js";
 import {
   computePolylineLength3D,
   distance3D,
@@ -252,29 +253,30 @@ function runTransitAStar(startNodeId, goalNodeId, allNodes, adjacency) {
     hasBoarded: false,
   };
   const startKey = stateKey(startState);
-  const openSet = new Set([startKey]);
+  const openHeap = new MinHeap();
   const stateByKey = new Map([[startKey, startState]]);
   const cameFrom = new Map();
   const gScore = new Map([[startKey, 0]]);
-  const fScore = new Map([
-    [startKey, distance3D(startPt, goalPt) / TRANSIT_LINE_SPEED_MPS],
-  ]);
+  const startF = distance3D(startPt, goalPt) / TRANSIT_LINE_SPEED_MPS;
+  openHeap.push(startKey, startF);
   let bestGoalKey = null;
   let bestGoalCost = Number.POSITIVE_INFINITY;
-  while (openSet.size > 0) {
-    let currentKey = null;
-    let bestF = Number.POSITIVE_INFINITY;
-    for (const candidate of openSet) {
-      const f = fScore.get(candidate) ?? Number.POSITIVE_INFINITY;
-      if (f < bestF) {
-        bestF = f;
-        currentKey = candidate;
-      }
-    }
-    if (!currentKey || bestF >= bestGoalCost) break;
-    openSet.delete(currentKey);
+  while (openHeap.size > 0) {
+    const popped = openHeap.pop();
+    const currentKey = popped.value;
+    const bestF = popped.priority;
+    if (bestF >= bestGoalCost) break;
     const currentState = stateByKey.get(currentKey);
     const currentG = gScore.get(currentKey) ?? Number.POSITIVE_INFINITY;
+    if (
+      bestF >
+      currentG +
+        distance3D(allNodes.get(currentState.nodeId), goalPt) /
+          TRANSIT_LINE_SPEED_MPS +
+        0.000001
+    ) {
+      continue;
+    }
     if (currentState.nodeId === goalNodeId) {
       if (currentG < bestGoalCost) {
         bestGoalCost = currentG;
@@ -308,8 +310,7 @@ function runTransitAStar(startNodeId, goalNodeId, allNodes, adjacency) {
         gScore.set(nextKey, tentativeG);
         const toPt = allNodes.get(edge.to);
         const h = toPt ? distance3D(toPt, goalPt) / TRANSIT_LINE_SPEED_MPS : 0;
-        fScore.set(nextKey, tentativeG + h);
-        openSet.add(nextKey);
+        openHeap.push(nextKey, tentativeG + h);
       }
     }
   }
@@ -372,6 +373,8 @@ function reconstructTransitPlan(
       estimatedDurationSec: totalDurationSec,
       travelMode: usedTransit ? "transit" : "walking",
       legs,
+      segmentEdgeIds,
+      segmentIsTunnel: segmentEdgeIds.map(() => false),
     },
     segmentEdgeIds,
   };

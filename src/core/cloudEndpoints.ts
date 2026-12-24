@@ -9,6 +9,7 @@
 import { geoToWorld, isPlanarWorldGeoJson } from "./geo.ts";
 import { isMapLayerCategory } from "./layers.ts";
 import { getEdgePoints, projectPointToSegment2D } from "./roadGraph.ts";
+import { SpatialBoxGrid } from "./roadGraphSpatial.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
@@ -91,6 +92,7 @@ export function extractNamedRouteEndpoints(
       ? maxSnapDistanceM
       : DEFAULT_MAX_SNAP_DISTANCE_M;
   const nodeMap = buildNodeMap(roadGraph);
+  const edgeGrid = buildEdgeSpatialGrid(roadGraph, nodeMap);
 
   interface CandidateRecord {
     readonly option: RouteEndpointOption;
@@ -128,6 +130,7 @@ export function extractNamedRouteEndpoints(
         roadGraph,
         nodeMap,
         limitM,
+        edgeGrid,
       );
       if (!anchor) continue;
 
@@ -256,20 +259,54 @@ function isEdgeTunnel(edge: RoadEdge): boolean {
   return edge.isTunnel === true || edge.structure === "tunnel";
 }
 
+function buildEdgeSpatialGrid(
+  roadGraph: RoadGraph,
+  nodeMap: Map<string, RoadNode>,
+): SpatialBoxGrid | null {
+  if (roadGraph.edges.length === 0) return null;
+  const grid = new SpatialBoxGrid(64);
+  for (let i = 0; i < roadGraph.edges.length; i += 1) {
+    const pts = getEdgePoints(roadGraph.edges[i]!, nodeMap);
+    if (pts.length < 2) continue;
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY;
+    let maxZ = Number.NEGATIVE_INFINITY;
+    for (const pt of pts) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.z < minZ) minZ = pt.z;
+      if (pt.z > maxZ) maxZ = pt.z;
+    }
+    grid.insert(i, minX, maxX, minZ, maxZ);
+  }
+  return grid;
+}
+
 function snapWorldPointToRoadGraph(
   worldPt: WorldPoint,
   is2D: boolean,
   roadGraph: RoadGraph,
   nodeMap: Map<string, RoadNode>,
   maxSnapDistanceM: number,
+  edgeGrid: SpatialBoxGrid | null = null,
 ): ResolvedFeatureRouteAnchor | null {
   if (roadGraph.edges.length > 0) {
+    const candidateIndices = edgeGrid
+      ? edgeGrid.query(
+          worldPt.x - maxSnapDistanceM,
+          worldPt.x + maxSnapDistanceM,
+          worldPt.z - maxSnapDistanceM,
+          worldPt.z + maxSnapDistanceM,
+        )
+      : roadGraph.edges.map((_, idx) => idx);
     let bestSurface: ResolvedFeatureRouteAnchor | null = null;
     let bestSurfaceScore = Number.POSITIVE_INFINITY;
     let bestTunnel: ResolvedFeatureRouteAnchor | null = null;
     let bestTunnelScore = Number.POSITIVE_INFINITY;
 
-    for (const edge of roadGraph.edges) {
+    for (const edgeIdx of candidateIndices) {
+      const edge = roadGraph.edges[edgeIdx]!;
       const pts = getEdgePoints(edge, nodeMap);
       if (pts.length < 2) continue;
       const tunnel = isEdgeTunnel(edge);

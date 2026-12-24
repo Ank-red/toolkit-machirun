@@ -37,9 +37,11 @@ const DISMOUNT_MAX_HORIZONTAL_M = 2.5;
 const DISMOUNT_MIN_VERTICAL_M = 1.2;
 const ROLL_STD_VEHICLE_MIN_DEG = 0.12;
 const ROLL_STD_VEHICLE_MAX_DEG = 20;
-const VERTICAL_BOUNCE_MIN_M = 0.008;
+const VERTICAL_BOUNCE_MIN_M = 0.015;
 const VERTICAL_BOUNCE_MAX_M = 0.25;
 const VEHICLE_SCORE_THRESHOLD = 0.6;
+const MAX_CLOCK_ROLLBACK_CLAMP_MS = 2_000;
+const STEP_DIRECTION_MIN_SPEED_MPS = 1.2;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -73,7 +75,7 @@ export interface PoseMotionAssessment {
 export interface CameraPoseMotionDetectorOptions {
   /** スライディングウィンドウ保持時間（ミリ秒、既定 `2_500`） */
   readonly windowMs?: number;
-  /** スライディングウィンドウ最大フレーム数（既定 `40`） */
+  /** スライディングウィンドウ最大フレーム数（既定 `96`） */
   readonly maxFrames?: number;
   /** 一時停止・徐行時に車両状態を維持するヒステリシス時間（ミリ秒、既定 `3_000`） */
   readonly vehicleHysteresisMs?: number;
@@ -129,8 +131,25 @@ export class CameraPoseMotionDetector {
       return { vehicleScore: 0 };
     }
 
+    const prev = this.#frames[this.#frames.length - 1];
+    let effectiveTimestampMs = input.timestampMs;
+    if (prev) {
+      if (effectiveTimestampMs < prev.timestampMs) {
+        if (
+          prev.timestampMs - effectiveTimestampMs <=
+          MAX_CLOCK_ROLLBACK_CLAMP_MS
+        ) {
+          // NTP 等による微小な時刻逆行では履歴を破棄せず直前時刻へ単調非減少クランプする
+          effectiveTimestampMs = prev.timestampMs;
+        } else {
+          this.#frames = [];
+          this.#lastVehicleTimestampMs = null;
+        }
+      }
+    }
+
     const frame: NormalizedPoseFrame = {
-      timestampMs: input.timestampMs,
+      timestampMs: effectiveTimestampMs,
       x: input.x,
       y: input.y,
       z: input.z,
@@ -145,20 +164,17 @@ export class CameraPoseMotionDetector {
         : {}),
     };
 
-    const prev = this.#frames[this.#frames.length - 1];
-    if (prev) {
+    const currentPrev = this.#frames[this.#frames.length - 1];
+    if (currentPrev) {
       const jumpDist = Math.hypot(
-        frame.x - prev.x,
-        frame.y - prev.y,
-        frame.z - prev.z,
+        frame.x - currentPrev.x,
+        frame.y - currentPrev.y,
+        frame.z - currentPrev.z,
       );
-      if (
-        frame.timestampMs < prev.timestampMs ||
-        jumpDist > MAX_CONTINUOUS_JUMP_M
-      ) {
+      if (jumpDist > MAX_CONTINUOUS_JUMP_M) {
         this.#frames = [];
         this.#lastVehicleTimestampMs = null;
-      } else if (detectDismountStep(prev, frame)) {
+      } else if (detectDismountStep(currentPrev, frame)) {
         this.#lastVehicleTimestampMs = null;
       }
     }
@@ -239,7 +255,7 @@ export class CameraPoseMotionDetector {
       prevSpeed = speed;
       prevDtSec = dtSec;
 
-      if (ds >= 0.08 && speed >= 0.5) {
+      if (speed >= STEP_DIRECTION_MIN_SPEED_MPS && ds > 1e-4) {
         const moveHeadingDeg = wrap360((Math.atan2(dx, dz) * 180) / Math.PI);
         const headingRad = (moveHeadingDeg * Math.PI) / 180;
         if (b.ryDeg !== undefined) {
@@ -262,8 +278,9 @@ export class CameraPoseMotionDetector {
         prevHeadingRad = headingRad;
 
         if (b.rxDeg !== undefined) {
+          // Unity X 回転は下向きが正のため、上り勾配角 slopeDeg を加算して整合を見る
           const slopeDeg = (Math.atan2(dy, ds) * 180) / Math.PI;
-          pitchDiffValues.push(Math.abs(b.rxDeg - slopeDeg));
+          pitchDiffValues.push(Math.abs(wrap180(b.rxDeg + slopeDeg)));
         }
       }
 
@@ -283,7 +300,8 @@ export class CameraPoseMotionDetector {
     }
 
     const speedP50 = percentile(speeds, 0.5);
-    const maxAccel = accelerations.length > 0 ? Math.max(...accelerations) : 0;
+    const accelP90 =
+      accelerations.length > 0 ? percentile(accelerations, 0.9) : 0;
     const minCurveRadius =
       curveRadii.length > 0 ? percentile(curveRadii, 0.15) : Infinity;
     const strafeRatio =
@@ -312,7 +330,7 @@ export class CameraPoseMotionDetector {
       strafeRatio < 0.2 &&
       !hasReversal &&
       minCurveRadius >= MIN_VEHICLE_CURVE_RADIUS_M &&
-      maxAccel <= MAX_VEHICLE_ACCEL_MPS2;
+      accelP90 <= MAX_VEHICLE_ACCEL_MPS2;
 
     const rollStdDeg = computeStdDev(rollValues);
     const hasDynamicRoll =
@@ -338,7 +356,7 @@ export class CameraPoseMotionDetector {
     const hasSmoothForwardAccel =
       signedAccels.length >= 3 &&
       speedDelta >= 0.3 &&
-      maxAccel <= 6.0 &&
+      accelP90 <= 6.0 &&
       computeStdDev(signedAccels) <= 2.5;
 
     let vehicleScore = 0;
@@ -347,10 +365,11 @@ export class CameraPoseMotionDetector {
       speedP50 < HIGH_SPEED_CRUISE_MIN_MPS &&
       nonHolonomicOk
     ) {
-      vehicleScore = 0.65;
-      if (hasDynamicRoll) vehicleScore += 0.2;
+      // 平坦な通常走行単体で車両へ誤判定しないようベーススコアを抑え、複数姿勢特徴の複合で判定する
+      vehicleScore = 0.3;
+      if (hasDynamicRoll) vehicleScore += 0.28;
       if (pitchAligned) vehicleScore += 0.08;
-      if (hasSuspensionVibration) vehicleScore += 0.07;
+      if (hasSuspensionVibration) vehicleScore += 0.18;
       vehicleScore = Math.min(0.95, vehicleScore);
     } else if (speedP50 >= FOOT_SPEED_MIN_MPS) {
       if (!hasReversal && strafeRatio < 0.25) {
@@ -362,7 +381,7 @@ export class CameraPoseMotionDetector {
       if (hasSuspensionVibration && !hasReversal && strafeRatio < 0.2) {
         vehicleScore += 0.25;
       }
-      if (minCurveRadius >= MIN_VEHICLE_CURVE_RADIUS_M && maxAccel <= 10) {
+      if (minCurveRadius >= MIN_VEHICLE_CURVE_RADIUS_M && accelP90 <= 10) {
         vehicleScore += 0.1;
       }
       if (

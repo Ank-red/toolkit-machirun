@@ -11,6 +11,35 @@ import type {
   PositionSample,
   WorldBounds3D,
 } from "./types.js";
+/** テレメトリ送信実行結果のステータス */
+export type TelemetryFlushStatus =
+  | "sent"
+  | "disabled"
+  | "disposed"
+  | "busy"
+  | "empty"
+  | "server-disabled"
+  | "invalid-config"
+  | "rejected"
+  | "error";
+/** `flushWithStatus()` の構造化実行結果 */
+export interface TelemetryFlushResult {
+  /** 実行ステータス */
+  readonly status: TelemetryFlushStatus;
+  /** 正常送信完了したバッチ数 */
+  readonly sentBatches: number;
+  /** 恒久 4xx 応答により隔離破棄したバッチ数 */
+  readonly rejectedBatches: number;
+  /** 失敗時のエラー詳細（成功・通常スキップ時は `undefined`） */
+  readonly error?: unknown;
+}
+/** `postBatchFn` へ渡される任意送信オプション */
+export interface TelemetryPostOptions {
+  /** 無効化・タイムアウト中断シグナル */
+  readonly signal?: AbortSignal;
+  /** 終了時送信等で `fetch(..., { keepalive: true })` を有効化するか */
+  readonly keepalive?: boolean;
+}
 /** `CloudTelemetrySender` の設定オプション（送信先 URL は外部注入） */
 export interface CloudTelemetrySenderOptions {
   /** テレメトリ送信先 HTTPS URL（外部注入、`postBatchFn` 未指定時は必須） */
@@ -19,6 +48,8 @@ export interface CloudTelemetrySenderOptions {
   readonly publicKeyUrl?: string;
   /** 定期フラッシュ間隔（ミリ秒、既定 `60_000`） */
   readonly flushIntervalMs?: number;
+  /** 有効時に内部定期タイマーを自動起動するか（既定 `true`） */
+  readonly autoFlush?: boolean;
   /** 公開鍵未取得時に平文 `plain-v1` フォールバックを禁止する Fail-Closed 制御（既定 `true`） */
   readonly requireEncryption?: boolean;
   /** 内部 `TelemetryCollector` へ渡す設定（`optedIn` / `onFlush` は送信器が管理） */
@@ -29,9 +60,16 @@ export interface CloudTelemetrySenderOptions {
   /** 公開鍵 API 取得関数の差し替え（テスト用、省略時は `fetch`） */
   readonly fetchPubKeyFn?: (
     url: string,
+    signal?: AbortSignal,
   ) => Promise<CloudTelemetryPublicKeyResponse | null>;
   /** バッチ POST 送信関数の差し替え（テスト用、省略時は `fetch`） */
-  readonly postBatchFn?: (url: string, bodyJson: string) => Promise<void>;
+  readonly postBatchFn?: (
+    url: string,
+    bodyJson: string,
+    options?: TelemetryPostOptions,
+  ) => Promise<void>;
+  /** バッファ件数変化時の通知コールバック（省略可） */
+  readonly onBufferChange?: (bufferedCount: number) => void;
   /** 送信・設定検証エラー通知コールバック（省略可） */
   readonly onError?: (err: unknown) => void;
 }
@@ -62,14 +100,16 @@ export declare class CloudTelemetrySender {
    */
   recordSample(sample: PositionSample): boolean;
   /**
-   * 未送信バッファをバケットごとに公開鍵の有無に応じて E2EE 封筒または `plain-v1` で非破壊送信する
+   * 未送信バッファを理由付き結果で非破壊送信する
    *
-   * 各バッチは `postBatchFn` の成功後にのみバッファから消費される。
-   * 公開鍵取得の通信障害・非 2xx・不正 JSON、または送信失敗・タイムアウト時は
-   * 未送信バッチを破棄せず次回リトライに保持し、`onError` を通知する。
-   * サーバーが明示的に `{ enabled: false }` を返した場合もバッファを保持してスキップする。
-   *
-   * @returns 1 件以上の未送信バッチをすべて送信完了した場合 `true`、スキップまたは失敗時 `false`
+   * 無効化・破棄で世代番号が進んだ進行中リクエストの送信および `commitBatch` は即座に中断する。
+   * 恒久的な HTTP 4xx（`408` / `429` を除く）は毒バッチとして隔離破棄し、後続詰まりを防ぐ。
+   */
+  flushWithStatus(options?: {
+    readonly keepalive?: boolean;
+  }): Promise<TelemetryFlushResult>;
+  /**
+   * 未送信バッファを送信する互換 API（1 件以上送信完了時 `true`）
    */
   flush(): Promise<boolean>;
   /**

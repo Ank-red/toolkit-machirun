@@ -1,6 +1,10 @@
 <script lang="ts">
   import { resolveCategorySpec } from "../core/layers.ts";
   import { isDarkColor } from "../core/mapCanvasRenderer.ts";
+  import {
+    formatDistanceM,
+    formatDurationSec,
+  } from "../core/navigationMonitor.ts";
   import type { MapRoutePanelProps } from "../core/svelteComponentProps.ts";
   import type {
     RouteEndpointOption,
@@ -51,19 +55,6 @@
     "transfer-transit": "transfer_within_a_station",
     arrive: "flag",
   };
-
-  function formatDistance(distanceM: number): string {
-    if (!Number.isFinite(distanceM)) return "-";
-    if (distanceM >= 1000) {
-      return `${(distanceM / 1000).toFixed(2)} km`;
-    }
-    return `${Math.round(distanceM)} m`;
-  }
-
-  function formatDuration(sec: number): string {
-    const minutes = Math.max(1, Math.round(sec / 60));
-    return `約 ${minutes} 分`;
-  }
 
   function resolveBadgeStyle(bgColor?: string): string | undefined {
     if (!bgColor) return undefined;
@@ -212,18 +203,18 @@
     <div class="row wrap ank-chip-row">
       <span class="chip small primary-container ank-summary-chip">
         <i>straighten</i>
-        <span>{formatDistance(routePlan.totalDistanceM)}</span>
+        <span>{formatDistanceM(routePlan.totalDistanceM)}</span>
       </span>
       {#if routePlan.estimatedDurationSec !== undefined}
         <span class="chip small border ank-summary-chip">
           <i>schedule</i>
-          <span>{formatDuration(routePlan.estimatedDurationSec)}</span>
+          <span>{formatDurationSec(routePlan.estimatedDurationSec)}</span>
         </span>
       {/if}
       {#if progress?.isOffRoute}
         <span class="chip small error-container ank-summary-chip">
           <i>warning</i>
-          <span>ルート逸脱 ({formatDistance(progress.deviationM)})</span>
+          <span>ルート逸脱 ({formatDistanceM(progress.deviationM)})</span>
         </span>
       {:else if progress?.isArrived}
         <span class="chip small primary-container ank-summary-chip">
@@ -232,7 +223,7 @@
         </span>
       {:else if progress}
         <span class="chip small border ank-summary-chip">
-          <span>残り {formatDistance(progress.remainingDistanceM)}</span>
+          <span>残り {formatDistanceM(progress.remainingDistanceM)}</span>
         </span>
       {/if}
     </div>
@@ -256,7 +247,7 @@
             <span>
               {leg.mode === "transit"
                 ? (leg.lineName ?? "路線")
-                : formatDistance(leg.distanceM)}
+                : formatDistanceM(leg.distanceM)}
             </span>
           </span>
         {/each}
@@ -294,11 +285,11 @@
           </span>
           {#if progress?.nextStepIndex === step.index && progress.distanceToNextStepM > 0}
             <span class="small-text ank-step-dist">
-              あと {formatDistance(progress.distanceToNextStepM)}
+              あと {formatDistanceM(progress.distanceToNextStepM)}
             </span>
           {:else if step.distanceM > 0}
             <span class="small-text ank-step-dist"
-              >{formatDistance(step.distanceM)}</span
+              >{formatDistanceM(step.distanceM)}</span
             >
           {/if}
         </button>

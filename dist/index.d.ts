@@ -17,6 +17,11 @@ export {
   type ResolvedFeatureRouteAnchor,
   type ResolveEndpointOptions,
 } from "./core/cloud.js";
+export type {
+  TelemetryFlushResult,
+  TelemetryFlushStatus,
+  TelemetryPostOptions,
+} from "./core/cloudTelemetry.js";
 export {
   boundsIntersect,
   computeGeoBoundsFromFeatures,
@@ -121,6 +126,17 @@ export {
   type SequentialStopsRoute,
 } from "./core/multiStopRoute.js";
 export {
+  AUTO_REROUTE_CONSECUTIVE_COUNT,
+  AUTO_REROUTE_COOLDOWN_MS,
+  AUTO_REROUTE_DEVIATION_THRESHOLD_M,
+  AUTO_REROUTE_MIN_SUSTAINED_MS,
+  AutoRerouteMonitor,
+  estimateRemainingDurationSec,
+  formatDistanceM,
+  formatDurationSec,
+  type AutoRerouteMonitorOptions,
+} from "./core/navigationMonitor.js";
+export {
   DEFAULT_STOP_GEO_DELTA_DEG,
   normalizeStopNameForMatch,
   resolveStopSequenceWorldPoints,
@@ -150,6 +166,34 @@ export {
   type NavigationMiniMapRgbaResult,
   type RenderNavigationMiniMapOptions,
 } from "./core/vrMiniMap.js";
+export {
+  buildVrMiniMapContextKey,
+  buildVrMiniMapRenderKey,
+  bucketMiniMapSpeedMps,
+  computeAngularDiffDeg,
+  createMiniMapStreamer,
+  createVrMiniMapRenderSnapshot,
+  packMiniMapRawFrame,
+  resolveVrMiniMapSize,
+  shouldExecuteVrPreviewRefresh,
+  shouldRenderVrMiniMapForState,
+  shouldRerenderVrMiniMap,
+  VR_MINI_MAP_SIZE_BY_PLACEMENT,
+  VR_MINIMAP_MAX_DIMENSION_PX,
+  VR_MINIMAP_MOVE_THRESHOLD_M,
+  VR_MINIMAP_RAW_HEADER_BYTES,
+  VR_MINIMAP_SPEED_BUCKETS_MPS,
+  VR_MINIMAP_SYNC_INTERVAL_MS,
+  VR_MINIMAP_YAW_THRESHOLD_DEG,
+  VR_PREVIEW_REFRESH_INTERVAL_MS,
+  VR_WRIST_MINI_MAP_WITH_TABS_HEIGHT_PX,
+  VrMiniMapSyncScheduler,
+  type MiniMapStreamer,
+  type MiniMapStreamerOptions,
+  type VrMiniMapRenderKeyInput,
+  type VrMiniMapRenderSnapshot,
+  type VrMiniMapVisibilityGateInput,
+} from "./core/vrMiniMapSync.js";
 export {
   decryptTelemetryBatch,
   DEFAULT_BUCKET_DURATION_MS,

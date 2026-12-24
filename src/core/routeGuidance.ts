@@ -48,7 +48,9 @@ export const PLAN_SEGMENT_IS_TUNNEL = new WeakMap<
 >();
 
 const MICRO_STEP_THRESHOLD_M = 8;
-const TUNNEL_MISMATCH_PENALTY_M = 100;
+const CONTINUITY_BACK_MARGIN_M = 25;
+const CONTINUITY_AHEAD_MARGIN_M = 120;
+const CONTINUITY_JUMP_PENALTY_M = 35;
 const RAD_TO_DEG = 180 / Math.PI;
 
 /** マヌーバごとの日本語案内ラベル */
@@ -78,7 +80,9 @@ export interface EvaluateRouteProgressOptions {
   readonly arrivalThresholdM?: number;
   /** 現在の進行ステップ下限（逆戻り防止用、既定 `0`） */
   readonly minStepIndex?: number;
-  /** 現在地がトンネル内かどうかの任意ヒント（指定時は別階層セグメントへ強いペナルティ） */
+  /** 前回の進行状況（指定時は前後の連続区間を優先し、周回・往復路の進捗飛びを抑止する） */
+  readonly previousProgress?: RouteProgress | null;
+  /** 後方互換用フィールド（トンネル自己ロック廃止のため現在は無視しマッチ区間属性を返す） */
   readonly isTunnel?: boolean;
 }
 
@@ -150,7 +154,12 @@ export function evaluateRouteProgress(
     };
   }
 
-  const segTunnels = PLAN_SEGMENT_IS_TUNNEL.get(plan);
+  const segTunnels = plan.segmentIsTunnel ?? PLAN_SEGMENT_IS_TUNNEL.get(plan);
+  const prevAlongM =
+    options.previousProgress &&
+    Number.isFinite(options.previousProgress.distanceAlongRouteM)
+      ? options.previousProgress.distanceAlongRouteM
+      : null;
   let bestScore = Number.POSITIVE_INFINITY;
   let bestDist2D = Number.POSITIVE_INFINITY;
   let bestPoint = plan.points[0]!;
@@ -162,6 +171,8 @@ export function evaluateRouteProgress(
     const a = plan.points[i]!;
     const b = plan.points[i + 1]!;
     const segLen = distance3D(a, b);
+    const segStart = cumulative;
+    const segEnd = cumulative + segLen;
     const proj = projectPointToSegment2D(position, a, b);
     const interpY = a.y + (b.y - a.y) * proj.t;
     const elevDiff = Math.abs(position.y - interpY);
@@ -169,22 +180,23 @@ export function evaluateRouteProgress(
       elevDiff > DEFAULT_GRADE_SEPARATION_M
         ? elevDiff * 4 + 10
         : elevDiff * 1.5;
-    const segTunnel = segTunnels?.[i];
-    const tunnelPenalty =
-      options.isTunnel !== undefined &&
-      segTunnel !== undefined &&
-      segTunnel !== options.isTunnel
-        ? TUNNEL_MISMATCH_PENALTY_M
+    // 前回進行位置近傍の連続ウィンドウ外にのみ軽いバイアスを課し、
+    // トンネル入口の自己ロックを防ぎつつ周回・往復路での進捗ジャンプを抑止する
+    const continuityPenalty =
+      prevAlongM !== null &&
+      (segEnd < prevAlongM - CONTINUITY_BACK_MARGIN_M ||
+        segStart > prevAlongM + CONTINUITY_AHEAD_MARGIN_M)
+        ? CONTINUITY_JUMP_PENALTY_M
         : 0;
-    const score = proj.distanceM + elevPenalty + tunnelPenalty;
+    const score = proj.distanceM + elevPenalty + continuityPenalty;
     if (score < bestScore) {
       bestScore = score;
       bestDist2D = proj.distanceM;
       bestPoint = { x: proj.x, y: interpY, z: proj.z };
-      bestAlong = cumulative + segLen * proj.t;
+      bestAlong = segStart + segLen * proj.t;
       bestSegIndex = i;
     }
-    cumulative += segLen;
+    cumulative = segEnd;
   }
 
   const totalLen = Math.max(plan.totalDistanceM, cumulative);
@@ -290,18 +302,26 @@ export function buildGuidanceStepsFromHops(
     const prevTunnel = isEdgeTunnel(prev.edge);
     const currTunnel = isEdgeTunnel(curr.edge);
     const enteringTunnel = !prevTunnel && currTunnel;
+    const sameTunnel = prevTunnel === currTunnel;
     const sameRoad = Boolean(
-      prevName &&
-      currName &&
-      prevName === currName &&
-      prevTunnel === currTunnel,
+      prevName && currName && prevName === currName && sameTunnel,
     );
+    const bothUnnamedStraight =
+      !prevName &&
+      !currName &&
+      sameTunnel &&
+      maneuver === "straight" &&
+      (last.maneuver === "straight" || last.maneuver === "depart");
     const isMicroMerge =
       sameRoad &&
       last.distanceM < MICRO_STEP_THRESHOLD_M &&
       Math.abs(turnAngle) < 60;
 
-    if ((maneuver === "straight" && sameRoad) || isMicroMerge) {
+    if (
+      (maneuver === "straight" && sameRoad) ||
+      bothUnnamedStraight ||
+      isMicroMerge
+    ) {
       steps[steps.length - 1] = {
         ...last,
         distanceM: last.distanceM + curr.edge.lengthM,
@@ -357,7 +377,7 @@ function resolveSnappedSegmentEdgeId(
   bestAlong: number,
   stepOffsets: readonly number[],
 ): string | null {
-  const mapped = PLAN_SEGMENT_EDGE_IDS.get(plan);
+  const mapped = plan.segmentEdgeIds ?? PLAN_SEGMENT_EDGE_IDS.get(plan);
   if (mapped && mapped.length > 0) {
     return mapped[Math.min(segIndex, mapped.length - 1)] ?? null;
   }

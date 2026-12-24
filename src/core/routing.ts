@@ -1,13 +1,15 @@
 /**
  * 道路グラフスナップ・マルチモーダル時間最適 A* 経路探索モジュール
  *
- * 道路グラフ構築 API（`buildRoadGraphFromGeoJson` 等）および案内・進捗 API
+ * 道路グラフ構築 API（`buildRoadGraphFromGeoJson` 等）、スナップ API
+ * （`snapPositionToRoadGraph` 等）、および案内・進捗 API
  * （`evaluateRouteProgress` 等）を再エクスポートし、`@ankred/toolkit-machirun/routing`
  * サブパスの単一窓口を提供する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
+import { MinHeap } from "./minHeap.ts";
 import {
   buildRoadGraphFromGeoJson,
   computePolylineLength3D,
@@ -16,9 +18,14 @@ import {
   distance3D,
   getEdgePoints,
   nodeToPoint,
-  projectPointToSegment2D,
   ROUTING_EPSILON,
 } from "./roadGraph.ts";
+import {
+  DEFAULT_STRICT_ELEVATION_DIFF_M,
+  isEdgeAllowedForMode,
+  isEdgeTunnel,
+  snapPositionToRoadGraph,
+} from "./roadSnap.ts";
 import {
   buildGuidanceStepsFromHops,
   classifyTurnManeuver,
@@ -43,6 +50,7 @@ import type {
   BuildRoadGraphOptions,
   RoadGraphInputLayer,
 } from "./roadGraph.ts";
+import type { RoadSnapResult, SnapToRoadOptions } from "./roadSnap.ts";
 import type {
   EvaluateRouteProgressOptions,
   GuidanceHop,
@@ -70,55 +78,22 @@ export {
   DEFAULT_OFF_ROUTE_THRESHOLD_M,
   DEFAULT_SNAP_TOLERANCE_M,
   evaluateRouteProgress,
+  snapPositionToRoadGraph,
 };
 export type {
   BuildRoadGraphOptions,
   EvaluateRouteProgressOptions,
   RoadGraphInputLayer,
+  RoadSnapResult,
+  SnapToRoadOptions,
 };
 
 const DEFAULT_DRIVING_ARTERIAL_SPEED_MPS = 12.5;
 const DEFAULT_DRIVING_STREET_SPEED_MPS = 10.0;
-const DEFAULT_STRICT_ELEVATION_DIFF_M = 3.5;
-const TUNNEL_HINT_MISMATCH_PENALTY_M = 25;
+const START_REVERSAL_PENALTY_M = 60;
+const START_REVERSAL_ANGLE_DEG = 120;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
-
-/** グラフスナップ結果 */
-export interface RoadSnapResult {
-  /** スナップ先エッジ ID */
-  readonly edgeId: string;
-  /** エッジ上の最近接 3D ワールド座標 */
-  readonly point: WorldPoint;
-  /** 入力座標からの水平距離（メートル） */
-  readonly distanceM: number;
-  /** 入力座標からの鉛直差絶対値（メートル） */
-  readonly elevationDiffM: number;
-  /** エッジ折れ線上の正規化位置（0 〜 1） */
-  readonly ratio: number;
-  /** エッジ始点からの距離（メートル） */
-  readonly distanceFromStartM: number;
-  /** スナップ先エッジの進行方位角（度、0〜360） */
-  readonly edgeHeadingDeg: number;
-}
-
-/** `snapPositionToRoadGraph` のオプション */
-export interface SnapToRoadOptions {
-  /** 現在進行方位角（度、0〜360、指定時は方向一致を優遇） */
-  readonly yawDeg?: number;
-  /** 許容する最大水平距離（メートル、既定 `Infinity`） */
-  readonly maxDistanceM?: number;
-  /** 許容する最大鉛直差（メートル、既定 `gradeSeparationM` = `2.5`） */
-  readonly maxElevationDiffM?: number;
-  /** 進行方向逆行時の追加コスト（メートル相当、既定 `12`） */
-  readonly headingPenaltyM?: number;
-  /** 対象移動手段でフィルタする場合に指定（省略時は全エッジ対象） */
-  readonly mode?: TravelMode;
-  /** 端点スナップモード（`"2d-surface"` は地上救済＋トンネル除外、`"3d-strict"` は厳格立体分離） */
-  readonly snapMode?: RouteSnapMode;
-  /** 現在地がトンネル走行中かどうかの継続ヒント（不一致エッジにペナルティ） */
-  readonly isTunnelHint?: boolean;
-}
 
 /** 経路探索のオプション */
 export interface FindRouteOptions {
@@ -142,6 +117,8 @@ export interface FindRouteOptions {
   readonly mode?: TravelMode;
   /** `mode: "transit"` 時に用いる `bus-route` / `bus-stop` レイヤー群 */
   readonly transitLayers?: readonly MapLayerSource[];
+  /** `mode: "transit"` で交通機関経路が見つからない場合に道路徒歩へフォールバックするか（既定 `true`） */
+  readonly allowTransitWalkFallback?: boolean;
   /** 公共交通レイヤー座標変換パラメータ（省略可） */
   readonly coordinateTransform?: WorldCoordinateTransform;
 }
@@ -156,84 +133,8 @@ interface WorkingGraphState {
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
 /**
- * 現在地 `(x, y, z)` と進行角から道路グラフ上の最適エッジスナップ点を求める
- *
- * @param position 現在位置（ワールド座標）
- * @param graph 対象道路グラフ
- * @param options 方位・最大距離・鉛直差制限・移動手段
- * @returns 最適スナップ結果（該当なしの場合は `null`）
- */
-export function snapPositionToRoadGraph(
-  position: WorldPoint,
-  graph: RoadGraph,
-  options: SnapToRoadOptions = {},
-): RoadSnapResult | null {
-  const maxDistanceM = options.maxDistanceM ?? Number.POSITIVE_INFINITY;
-  const headingPenaltyM = options.headingPenaltyM ?? 12;
-  const nodeMap = new Map<string, RoadNode>();
-  for (const node of graph.nodes) nodeMap.set(node.id, node);
-
-  if (options.snapMode === "2d-surface") {
-    return findBestRoadSnap(
-      position,
-      graph,
-      nodeMap,
-      maxDistanceM,
-      Number.POSITIVE_INFINITY,
-      headingPenaltyM,
-      options,
-      true,
-    );
-  }
-
-  const maxElevationDiffM =
-    options.snapMode === "3d-strict"
-      ? (options.maxElevationDiffM ?? DEFAULT_STRICT_ELEVATION_DIFF_M)
-      : (options.maxElevationDiffM ?? DEFAULT_GRADE_SEPARATION_M);
-
-  const match = findBestRoadSnap(
-    position,
-    graph,
-    nodeMap,
-    maxDistanceM,
-    maxElevationDiffM,
-    headingPenaltyM,
-    options,
-  );
-  if (match) return match;
-
-  // 2D 由来地点（y = 0 等）で標高差制限未指定かつ 3d-strict でない場合は高所地上道路を救済する
-  if (
-    options.snapMode !== "3d-strict" &&
-    options.maxElevationDiffM === undefined &&
-    Math.abs(position.y) <= ROUTING_EPSILON
-  ) {
-    return findBestRoadSnap(
-      position,
-      graph,
-      nodeMap,
-      maxDistanceM,
-      Number.POSITIVE_INFINITY,
-      headingPenaltyM,
-      options,
-      true,
-    );
-  }
-
-  return null;
-}
-
-/**
- * 時間最適 A* アルゴリズムで経路を探索し、ターンバイターンまたは乗降案内を生成する
- *
- * `start` / `goal` が `WorldPoint` の場合は最寄り対応エッジ上へ一時仮想ノードを
- * 分割挿入し、長い道路エッジの端点まで逆戻りする遠回りを防止する。
- *
- * @param graph 探索対象の道路グラフ
- * @param start 出発地（ノード ID またはワールド座標）
- * @param goal 目的地（ノード ID またはワールド座標）
- * @param options 移動手段・方位・平均速度・公共交通レイヤー等
- * @returns 経路計画（到達不能な場合は `null`）
+ * バイナリ最小ヒープを用いた時間最適 A* アルゴリズムで経路を探索し、
+ * ターンバイターンまたは乗降案内を生成する
  */
 export function findRoute(
   graph: RoadGraph,
@@ -301,33 +202,38 @@ export function findRoute(
       estimatedDurationSec: 0,
       travelMode: requestedMode,
       legs: [],
+      segmentEdgeIds: [],
+      segmentIsTunnel: [],
     };
     PLAN_SEGMENT_EDGE_IDS.set(plan, []);
+    PLAN_SEGMENT_IS_TUNNEL.set(plan, []);
     return plan;
   }
 
-  if (
-    requestedMode === "transit" &&
-    options.transitLayers &&
-    options.transitLayers.length > 0
-  ) {
-    const transitResult = findTransitRoute(
-      { schemaVersion: 1, nodes: working.nodes, edges: working.edges },
-      startNodeId,
-      goalNodeId,
-      options.transitLayers,
-      options.coordinateTransform,
-    );
-    if (transitResult) {
-      PLAN_SEGMENT_EDGE_IDS.set(
-        transitResult.plan,
-        transitResult.segmentEdgeIds,
+  if (requestedMode === "transit") {
+    if (options.transitLayers && options.transitLayers.length > 0) {
+      const transitResult = findTransitRoute(
+        { schemaVersion: 1, nodes: working.nodes, edges: working.edges },
+        startNodeId,
+        goalNodeId,
+        options.transitLayers,
+        options.coordinateTransform,
       );
-      PLAN_SEGMENT_IS_TUNNEL.set(
-        transitResult.plan,
-        transitResult.segmentEdgeIds.map(() => false),
-      );
-      return transitResult.plan;
+      if (transitResult) {
+        PLAN_SEGMENT_EDGE_IDS.set(
+          transitResult.plan,
+          transitResult.segmentEdgeIds,
+        );
+        PLAN_SEGMENT_IS_TUNNEL.set(
+          transitResult.plan,
+          transitResult.plan.segmentIsTunnel ??
+            transitResult.segmentEdgeIds.map(() => false),
+        );
+        return transitResult.plan;
+      }
+    }
+    if (options.allowTransitWalkFallback === false) {
+      return null;
     }
   }
 
@@ -337,27 +243,16 @@ export function findRoute(
     options.averageSpeedMps,
   );
   const goalNode = working.nodeMap.get(goalNodeId)!;
-  const openSet = new Set<string>([startNodeId]);
+  const openHeap = new MinHeap<string>();
   const cameFrom = new Map<string, { prevNode: string; via: GuidanceHop }>();
   const gScore = new Map<string, number>([[startNodeId, 0]]);
-  const fScore = new Map<string, number>([
-    [
-      startNodeId,
-      distance3D(working.nodeMap.get(startNodeId)!, goalNode) / maxSpeedMps,
-    ],
-  ]);
+  const startF =
+    distance3D(working.nodeMap.get(startNodeId)!, goalNode) / maxSpeedMps;
+  openHeap.push(startNodeId, startF);
 
-  while (openSet.size > 0) {
-    let current: string | null = null;
-    let bestF = Number.POSITIVE_INFINITY;
-    for (const candidate of openSet) {
-      const score = fScore.get(candidate) ?? Number.POSITIVE_INFINITY;
-      if (score < bestF) {
-        bestF = score;
-        current = candidate;
-      }
-    }
-    if (!current) break;
+  while (openHeap.size > 0) {
+    const popped = openHeap.pop()!;
+    const current = popped.value;
     if (current === goalNodeId) {
       return reconstructRoutePlan(
         current,
@@ -368,22 +263,45 @@ export function findRoute(
       );
     }
 
-    openSet.delete(current);
     const currentG = gScore.get(current) ?? Number.POSITIVE_INFINITY;
+    const currentNode = working.nodeMap.get(current)!;
+    if (
+      popped.priority >
+      currentG + distance3D(currentNode, goalNode) / maxSpeedMps + 1e-6
+    ) {
+      continue;
+    }
+
     for (const adj of adjacency.get(current) ?? []) {
-      const tentativeG = currentG + adj.durationSec;
+      const startTurnPenaltySec =
+        current === startNodeId &&
+        effectiveRoadMode !== "walking" &&
+        options.startYawDeg !== undefined
+          ? computeStartReversalPenaltySec(
+              adj,
+              working.nodeMap,
+              options.startYawDeg,
+              maxSpeedMps,
+            )
+          : 0;
+      const tunnelHintTieBreakSec =
+        options.currentInTunnelHint !== undefined &&
+        isEdgeTunnel(adj.edge) !== options.currentInTunnelHint
+          ? adj.durationSec * 1e-4
+          : 0;
+      const tentativeG =
+        currentG +
+        adj.durationSec +
+        startTurnPenaltySec +
+        tunnelHintTieBreakSec;
       if (tentativeG < (gScore.get(adj.to) ?? Number.POSITIVE_INFINITY)) {
         cameFrom.set(adj.to, { prevNode: current, via: adj });
         gScore.set(adj.to, tentativeG);
         const neighborNode = working.nodeMap.get(adj.to);
-        fScore.set(
-          adj.to,
-          tentativeG +
-            (neighborNode
-              ? distance3D(neighborNode, goalNode) / maxSpeedMps
-              : 0),
-        );
-        openSet.add(adj.to);
+        const h = neighborNode
+          ? distance3D(neighborNode, goalNode) / maxSpeedMps
+          : 0;
+        openHeap.push(adj.to, tentativeG + h);
       }
     }
   }
@@ -403,112 +321,19 @@ function createWorkingGraph(graph: RoadGraph): WorkingGraphState {
   return { nodes, edges, nodeMap, edgeOriginId };
 }
 
-function isEdgeTunnel(edge: RoadEdge): boolean {
-  return edge.isTunnel === true || edge.structure === "tunnel";
-}
-
-function findBestRoadSnap(
-  position: WorldPoint,
-  graph: RoadGraph,
+function computeStartReversalPenaltySec(
+  hop: GuidanceHop,
   nodeMap: Map<string, RoadNode>,
-  maxDistanceM: number,
-  maxElevationDiffM: number,
-  headingPenaltyM: number,
-  options: SnapToRoadOptions,
-  surfaceRescue = false,
-): RoadSnapResult | null {
-  let bestSurface: RoadSnapResult | null = null;
-  let bestSurfaceScore = Number.POSITIVE_INFINITY;
-  let bestTunnel: RoadSnapResult | null = null;
-  let bestTunnelScore = Number.POSITIVE_INFINITY;
-
-  for (const edge of graph.edges) {
-    if (options.mode && !isEdgeAllowedForMode(edge, options.mode)) continue;
-    const isTunnel = isEdgeTunnel(edge);
-    const pts = getEdgePoints(edge, nodeMap);
-    if (pts.length < 2) continue;
-
-    let cumulative = 0;
-    const totalLen = Math.max(ROUTING_EPSILON, computePolylineLength3D(pts));
-    for (let i = 0; i < pts.length - 1; i += 1) {
-      const a = pts[i]!;
-      const b = pts[i + 1]!;
-      const segLen = distance3D(a, b);
-      const proj = projectPointToSegment2D(position, a, b);
-      const interpY = a.y + (b.y - a.y) * proj.t;
-      const elevDiff = Math.abs(position.y - interpY);
-
-      if (proj.distanceM <= maxDistanceM && elevDiff <= maxElevationDiffM) {
-        const edgeHeading = computeHeadingDeg(a, b);
-        let penalty = 0;
-        if (options.yawDeg !== undefined) {
-          const diff = Math.abs(
-            shortestAngleDiffDeg(options.yawDeg, edgeHeading),
-          );
-          const effectiveDiff =
-            options.mode !== "walking" && edge.oneWay
-              ? diff
-              : Math.min(diff, 180 - diff);
-          penalty = (effectiveDiff / 180) * headingPenaltyM;
-        }
-        const elevWeight = surfaceRescue ? 0.05 : 0.8;
-        const tunnelPenalty =
-          !surfaceRescue && isTunnel
-            ? position.y > interpY + 0.5
-              ? 15
-              : 0.5
-            : 0;
-        const tunnelHintPenalty =
-          !surfaceRescue &&
-          options.isTunnelHint !== undefined &&
-          isTunnel !== options.isTunnelHint
-            ? TUNNEL_HINT_MISMATCH_PENALTY_M
-            : 0;
-        const score =
-          proj.distanceM +
-          elevDiff * elevWeight +
-          penalty +
-          tunnelPenalty +
-          tunnelHintPenalty;
-        const distFromStart = cumulative + segLen * proj.t;
-        const candidate: RoadSnapResult = {
-          edgeId: edge.id,
-          point: { x: proj.x, y: interpY, z: proj.z },
-          distanceM: proj.distanceM,
-          elevationDiffM: elevDiff,
-          ratio: Math.min(1, Math.max(0, distFromStart / totalLen)),
-          distanceFromStartM: distFromStart,
-          edgeHeadingDeg: edgeHeading,
-        };
-        if (isTunnel) {
-          if (score < bestTunnelScore) {
-            bestTunnelScore = score;
-            bestTunnel = candidate;
-          }
-        } else if (score < bestSurfaceScore) {
-          bestSurfaceScore = score;
-          bestSurface = candidate;
-        }
-      }
-      cumulative += segLen;
-    }
-  }
-
-  if (surfaceRescue) {
-    return bestSurface ?? bestTunnel;
-  }
-  if (!bestSurface) return bestTunnel;
-  if (!bestTunnel) return bestSurface;
-  return bestTunnelScore < bestSurfaceScore ? bestTunnel : bestSurface;
-}
-
-function isEdgeAllowedForMode(edge: RoadEdge, mode: TravelMode): boolean {
-  if (edge.allowedModes) return edge.allowedModes.includes(mode);
-  if (mode === "driving") {
-    return edge.roadClass !== "footway" && edge.roadClass !== "transit";
-  }
-  if (mode === "walking") return edge.roadClass !== "transit";
-  return true;
+  startYawDeg: number,
+  maxSpeedMps: number,
+): number {
+  const pts = getEdgePoints(hop.edge, nodeMap);
+  const oriented = hop.reversed ? [...pts].reverse() : pts;
+  if (oriented.length < 2) return 0;
+  const heading = computeHeadingDeg(oriented[0]!, oriented[1]!);
+  const diff = Math.abs(shortestAngleDiffDeg(startYawDeg, heading));
+  if (diff <= START_REVERSAL_ANGLE_DEG) return 0;
+  return START_REVERSAL_PENALTY_M / Math.max(0.1, maxSpeedMps);
 }
 
 function resolveEdgeSpeedMps(
@@ -604,6 +429,7 @@ function resolveEndpointWithVirtualSplit(
         ? { maxDistanceM: maxSnapDistanceM }
         : {}),
     },
+    working.nodeMap,
   );
 
   if (snap) {
@@ -659,6 +485,11 @@ function resolveEndpointWithVirtualSplit(
       working.edgeOriginId.set(e2.id, originId);
       return virtualId;
     }
+  }
+
+  // 厳格立体分離モードまたは最大スナップ距離指定時は無制限フォールバックを行わない
+  if (snapMode === "3d-strict" || maxSnapDistanceM !== undefined) {
+    return null;
   }
 
   const allowedNodes = new Set<string>();
@@ -782,6 +613,8 @@ function reconstructRoutePlan(
         durationSec: totalDurationSec,
       },
     ],
+    segmentEdgeIds,
+    segmentIsTunnel,
   };
   PLAN_SEGMENT_EDGE_IDS.set(plan, segmentEdgeIds);
   PLAN_SEGMENT_IS_TUNNEL.set(plan, segmentIsTunnel);

@@ -40,7 +40,7 @@ export interface PoseMotionAssessment {
 export interface CameraPoseMotionDetectorOptions {
   /** スライディングウィンドウ保持時間（ミリ秒、既定 `2_500`） */
   readonly windowMs?: number;
-  /** スライディングウィンドウ最大フレーム数（既定 `40`） */
+  /** スライディングウィンドウ最大フレーム数（既定 `96`） */
   readonly maxFrames?: number;
   /** 一時停止・徐行時に車両状態を維持するヒステリシス時間（ミリ秒、既定 `3_000`） */
   readonly vehicleHysteresisMs?: number;

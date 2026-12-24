@@ -92,6 +92,12 @@ const EMA_MAX_DT_SEC = 0.5;
 const INITIAL_CALIBRATION_SAMPLES = 3;
 const INITIAL_CALIBRATION_ALPHA = 0.55;
 const STEADY_CALIBRATION_ALPHA = 0.15;
+const MAX_CLOCK_ROLLBACK_CLAMP_MS = 2_000;
+const MAX_TELEPORT_DT_SEC = 2.0;
+const MAX_TELEPORT_JUMP_M = 25;
+const MAX_TELEPORT_SPEED_MPS = 45;
+const CALIBRATION_BACKWARD_GUARD_DEG = 105;
+const MIN_CALIBRATION_UPDATE_INTERVAL_MS = 500;
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 
@@ -162,6 +168,7 @@ export class PositionTracker {
   #biasCos = 0;
   #biasSin = 0;
   #calibrationCount = 0;
+  #lastCalibrationUpdateMs = Number.NEGATIVE_INFINITY;
   #headingOffsetDeg: number | undefined = undefined;
   #smoothedCogDeg: number | undefined = undefined;
   #snapshot: PositionSnapshot | null = null;
@@ -238,12 +245,45 @@ export class PositionTracker {
 
     const motionHint = normalizeMotionHint(sample.motionHint);
     const prev = this.#snapshot;
-    if (prev && sample.timestampMs < prev.timestampMs) {
-      this.#history = [];
+    let effectiveTimestampMs = sample.timestampMs;
+    if (prev && effectiveTimestampMs < prev.timestampMs) {
+      if (
+        prev.timestampMs - effectiveTimestampMs <=
+        MAX_CLOCK_ROLLBACK_CLAMP_MS
+      ) {
+        effectiveTimestampMs = prev.timestampMs;
+      } else {
+        this.#history = [];
+        this.#smoothedCogDeg = undefined;
+        this.#lastCalibrationUpdateMs = Number.NEGATIVE_INFINITY;
+      }
+    }
+
+    let jumped = false;
+    if (prev && effectiveTimestampMs >= prev.timestampMs) {
+      const jumpDtSec = (effectiveTimestampMs - prev.timestampMs) / 1000;
+      if (jumpDtSec < MAX_TELEPORT_DT_SEC) {
+        const horizDist = Math.hypot(sample.x - prev.x, sample.z - prev.z);
+        const jump3D = Math.hypot(
+          sample.x - prev.x,
+          sample.y - prev.y,
+          sample.z - prev.z,
+        );
+        const instantSpeed = jumpDtSec > 0 ? horizDist / jumpDtSec : 0;
+        if (
+          jump3D > MAX_TELEPORT_JUMP_M ||
+          (jumpDtSec > 0 && instantSpeed > MAX_TELEPORT_SPEED_MPS)
+        ) {
+          // テレポート・リスポーン直後のワープ弦で方位較正や速度推定を汚染しないよう履歴を破棄する
+          jumped = true;
+          this.#history = [];
+          this.#smoothedCogDeg = undefined;
+        }
+      }
     }
 
     this.#history.push({
-      timestampMs: sample.timestampMs,
+      timestampMs: effectiveTimestampMs,
       x: sample.x,
       y: sample.y,
       z: sample.z,
@@ -259,12 +299,11 @@ export class PositionTracker {
       sample.speedMps >= 0
         ? sample.speedMps
         : undefined;
-    let instantSpeedMps: number | undefined;
     let instantCogDeg: number | undefined;
     let effectiveDtSec = EMA_REFERENCE_DT_SEC;
 
-    if (prev) {
-      const dtSec = (sample.timestampMs - prev.timestampMs) / 1000;
+    if (prev && !jumped) {
+      const dtSec = (effectiveTimestampMs - prev.timestampMs) / 1000;
       const dist = Math.hypot(sample.x - prev.x, sample.z - prev.z);
       if (dtSec > 0 && dtSec <= this.#maxDeltaTimeSec) {
         effectiveDtSec = dtSec;
@@ -272,7 +311,6 @@ export class PositionTracker {
 
       if (dtSec >= this.#minDeltaTimeSec && dtSec <= this.#maxDeltaTimeSec) {
         const computedSpeed = dist / dtSec;
-        instantSpeedMps = computedSpeed;
         if (rawSpeed === undefined) {
           rawSpeed = computedSpeed;
         }
@@ -286,7 +324,7 @@ export class PositionTracker {
         );
         for (let i = this.#history.length - 2; i >= 0; i -= 1) {
           const entry = this.#history[i]!;
-          const anchorDtSec = (sample.timestampMs - entry.timestampMs) / 1000;
+          const anchorDtSec = (effectiveTimestampMs - entry.timestampMs) / 1000;
           if (anchorDtSec > maxFallbackDt) {
             break;
           }
@@ -296,7 +334,6 @@ export class PositionTracker {
               sample.z - entry.z,
             );
             const computedSpeed = anchorDist / anchorDtSec;
-            instantSpeedMps = computedSpeed;
             if (rawSpeed === undefined) {
               rawSpeed = computedSpeed;
             }
@@ -321,8 +358,9 @@ export class PositionTracker {
       effectiveDtSec,
     );
 
-    const speedMps =
-      rawSpeed === undefined
+    const speedMps = jumped
+      ? 0
+      : rawSpeed === undefined
         ? (prev?.speedMps ?? 0)
         : prev
           ? prev.speedMps + (rawSpeed - prev.speedMps) * speedAlpha
@@ -333,19 +371,20 @@ export class PositionTracker {
         ? wrap360(sample.yawDeg)
         : undefined;
 
-    const calibrationWindow = this.#evaluateCalibrationWindow(motionHint);
+    const calibrationWindow = jumped
+      ? null
+      : this.#evaluateCalibrationWindow(motionHint);
     const canCalibrate = motionHint !== "foot" && calibrationWindow !== null;
     const courseOverGroundDeg = canCalibrate
       ? calibrationWindow.cogDeg
-      : (instantCogDeg ??
-        (motionHint === "foot" &&
-        instantSpeedMps !== undefined &&
-        instantSpeedMps >= this.#minHeadingSpeedMps
-          ? instantCogDeg
-          : undefined));
+      : instantCogDeg;
 
     if (canCalibrate && rawYawDeg !== undefined) {
-      this.#updateHeadingBias(calibrationWindow.cogDeg, rawYawDeg);
+      this.#updateHeadingBias(
+        calibrationWindow.cogDeg,
+        rawYawDeg,
+        effectiveTimestampMs,
+      );
     }
 
     if (courseOverGroundDeg !== undefined) {
@@ -388,7 +427,7 @@ export class PositionTracker {
         : undefined;
 
     const next: PositionSnapshot = {
-      timestampMs: sample.timestampMs,
+      timestampMs: effectiveTimestampMs,
       x: sample.x,
       y: sample.y,
       z: sample.z,
@@ -444,6 +483,7 @@ export class PositionTracker {
     this.#biasCos = 0;
     this.#biasSin = 0;
     this.#calibrationCount = 0;
+    this.#lastCalibrationUpdateMs = Number.NEGATIVE_INFINITY;
     this.#headingOffsetDeg = undefined;
     this.#smoothedCogDeg = undefined;
     this.#snapshot = null;
@@ -517,7 +557,28 @@ export class PositionTracker {
     return null;
   }
 
-  #updateHeadingBias(cogDeg: number, rawYawDeg: number): void {
+  #updateHeadingBias(
+    cogDeg: number,
+    rawYawDeg: number,
+    timestampMs: number,
+  ): void {
+    // 較正済み時は自撮り・後ろ向き・後退走行での 180° 逆学習を抑止する
+    if (this.#headingOffsetDeg !== undefined) {
+      const estimatedHeadingDeg = wrap360(rawYawDeg + this.#headingOffsetDeg);
+      if (
+        Math.abs(wrapAngle180(cogDeg - estimatedHeadingDeg)) >
+        CALIBRATION_BACKWARD_GUARD_DEG
+      ) {
+        return;
+      }
+    }
+    if (
+      timestampMs - this.#lastCalibrationUpdateMs <
+      MIN_CALIBRATION_UPDATE_INTERVAL_MS
+    ) {
+      return;
+    }
+
     const deltaRad = wrapAngle180(cogDeg - rawYawDeg) * DEG_TO_RAD;
     const alpha =
       this.#calibrationCount < INITIAL_CALIBRATION_SAMPLES
@@ -527,6 +588,7 @@ export class PositionTracker {
     this.#biasCos = (1 - alpha) * this.#biasCos + alpha * Math.cos(deltaRad);
     this.#biasSin = (1 - alpha) * this.#biasSin + alpha * Math.sin(deltaRad);
     this.#calibrationCount += 1;
+    this.#lastCalibrationUpdateMs = timestampMs;
 
     if (Math.hypot(this.#biasCos, this.#biasSin) > 1e-6) {
       this.#headingOffsetDeg = wrap360(

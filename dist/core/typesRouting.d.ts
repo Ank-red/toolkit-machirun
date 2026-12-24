@@ -204,6 +204,10 @@ export interface RoutePlan {
   readonly travelMode?: TravelMode;
   /** 移動手段・路線ごとの区間分割（省略可） */
   readonly legs?: readonly RouteLeg[];
+  /** ポリライン各セグメントが対応する元エッジ ID 列（省略可） */
+  readonly segmentEdgeIds?: readonly string[];
+  /** ポリライン各セグメントがトンネル区間かどうかの列（省略可） */
+  readonly segmentIsTunnel?: readonly boolean[];
 }
 /** 現在地に対する経路進行状況 */
 export interface RouteProgress {
