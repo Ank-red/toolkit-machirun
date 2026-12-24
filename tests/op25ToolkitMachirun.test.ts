@@ -3,6 +3,7 @@ import { CloudTelemetrySender } from "../src/core/cloud.ts";
 import { AutoRerouteMonitor } from "../src/core/navigationMonitor.ts";
 import { CameraPoseMotionDetector } from "../src/core/poseMotionDetector.ts";
 import { PositionTracker } from "../src/core/position.ts";
+import { buildRoadGraphFromGeoJson } from "../src/core/roadGraph.ts";
 import {
   evaluateRouteProgress,
   findRoute,
@@ -450,5 +451,48 @@ describe("第25次 Stage 3: [MCR-4] ミニマップ参照ID変更検知と最新
     firstGate.release?.();
     await new Promise((r) => setTimeout(r, 20));
     expect(sent).toEqual([1, 4]);
+  });
+
+  test("中間頂点近傍での T 字スナップ分割時に後続エッジ先頭へ未スナップ元頂点の折れ返しが残らない", () => {
+    const graph = buildRoadGraphFromGeoJson([
+      {
+        layerId: "roads",
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              id: "main",
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [0, 0, 0],
+                  [50, 0, 0],
+                  [100, 0, 0],
+                ],
+              },
+              properties: {},
+            },
+            {
+              type: "Feature",
+              id: "branch",
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [50.4, 0.6, 0],
+                  [50.4, 40, 0],
+                ],
+              },
+              properties: {},
+            },
+          ],
+        },
+      },
+    ]);
+
+    expect(graph.edges.length).toBe(3);
+    for (const edge of graph.edges) {
+      expect(edge.points?.length).toBe(2);
+    }
   });
 });
