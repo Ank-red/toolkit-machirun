@@ -19,6 +19,7 @@ import type {
   PlainTelemetryBatchV1,
   PositionSample,
   TelemetryPublicKeyConfig,
+  WorldBounds3D,
 } from "./types.ts";
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
@@ -36,6 +37,8 @@ export interface CloudTelemetrySenderOptions {
   readonly publicKeyUrl?: string;
   /** 定期フラッシュ間隔（ミリ秒、既定 `60_000`） */
   readonly flushIntervalMs?: number;
+  /** 公開鍵未取得時に平文 `plain-v1` フォールバックを禁止する Fail-Closed 制御（既定 `true`） */
+  readonly requireEncryption?: boolean;
   /** 内部 `TelemetryCollector` へ渡す設定（`optedIn` / `onFlush` は送信器が管理） */
   readonly collectorOptions?: Omit<
     TelemetryCollectorOptions,
@@ -64,6 +67,7 @@ export class CloudTelemetrySender {
   readonly #endpointUrl: string | undefined;
   readonly #publicKeyUrl: string | undefined;
   readonly #flushIntervalMs: number;
+  readonly #requireEncryption: boolean;
   readonly #collector: TelemetryCollector;
   readonly #fetchPubKeyFn: (
     url: string,
@@ -93,6 +97,7 @@ export class CloudTelemetrySender {
       1_000,
       Math.floor(options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS),
     );
+    this.#requireEncryption = options.requireEncryption !== false;
     this.#collector = new TelemetryCollector({
       ...options.collectorOptions,
       optedIn: false,
@@ -130,6 +135,13 @@ export class CloudTelemetrySender {
     this.#stopTimer();
     this.#collector.setOptedIn(false);
     this.#collector.clear();
+  }
+
+  /**
+   * 記録許可 3D ワールド空間境界を動的に更新する
+   */
+  setValidBounds(bounds: WorldBounds3D | null): void {
+    this.#collector.setValidBounds(bounds);
   }
 
   /**
@@ -195,6 +207,11 @@ export class CloudTelemetrySender {
         !recipientKey
       ) {
         throw new Error("テレメトリ受信側公開鍵の形式が不正です。");
+      }
+      if (!recipientKey && this.#requireEncryption) {
+        throw new Error(
+          "テレメトリ暗号化用の公開鍵を取得できないため、平文送信を行わずバッファに保持しました。",
+        );
       }
 
       for (const batch of batches) {

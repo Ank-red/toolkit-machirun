@@ -11,6 +11,7 @@
 import {
   extractNamedRouteEndpoints,
   resolveFeatureNearestRoadNodeId,
+  resolveFeatureRouteAnchor,
 } from "./cloudEndpoints.ts";
 import { CloudTelemetrySender } from "./cloudTelemetry.ts";
 import {
@@ -30,6 +31,10 @@ import { buildRoadGraphFromGeoJson } from "./routing.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
+import type {
+  ResolvedFeatureRouteAnchor,
+  ResolveEndpointOptions,
+} from "./cloudEndpoints.ts";
 import type { CloudTelemetrySenderOptions } from "./cloudTelemetry.ts";
 import type {
   GeoBounds,
@@ -55,8 +60,13 @@ export {
   CloudTelemetrySender,
   extractNamedRouteEndpoints,
   resolveFeatureNearestRoadNodeId,
+  resolveFeatureRouteAnchor,
 };
-export type { CloudTelemetrySenderOptions };
+export type {
+  CloudTelemetrySenderOptions,
+  ResolvedFeatureRouteAnchor,
+  ResolveEndpointOptions,
+};
 
 const DEFAULT_MAP_CENTER: GeoPoint = Object.freeze({ lon: 0, lat: 0 });
 const DEFAULT_MAP_ZOOM = 14.5;
@@ -472,20 +482,26 @@ function validateRoadGraph(raw: unknown): RoadGraph {
   }
   const edges: RoadEdge[] = [];
   for (const item of raw.edges) {
+    if (!isPlainRecord(item) || typeof item.id !== "string") {
+      throw new Error("道路グラフのエッジ定義が不正です。");
+    }
     if (
-      !isPlainRecord(item) ||
-      typeof item.id !== "string" ||
       typeof item.from !== "string" ||
       typeof item.to !== "string" ||
+      item.from === item.to ||
       typeof item.lengthM !== "number" ||
       !Number.isFinite(item.lengthM) ||
       item.lengthM <= 0 ||
       !nodeIds.has(item.from) ||
       !nodeIds.has(item.to)
     ) {
-      throw new Error("道路グラフのエッジ定義が不正です。");
+      // 単発の縮退・欠損参照エッジは全体破棄せず個別除外する
+      continue;
     }
     edges.push(sanitizeRoadEdge(item));
+  }
+  if (raw.edges.length > 0 && edges.length === 0) {
+    throw new Error("道路グラフに有効なエッジが存在しません。");
   }
   return { schemaVersion: 1, nodes, edges };
 }

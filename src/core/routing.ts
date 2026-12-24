@@ -53,6 +53,7 @@ import type {
   RoadGraph,
   RoadNode,
   RoutePlan,
+  RouteSnapMode,
   TravelMode,
   WorldCoordinateTransform,
   WorldPoint,
@@ -78,6 +79,8 @@ export type {
 
 const DEFAULT_DRIVING_ARTERIAL_SPEED_MPS = 12.5;
 const DEFAULT_DRIVING_STREET_SPEED_MPS = 10.0;
+const DEFAULT_STRICT_ELEVATION_DIFF_M = 3.5;
+const TUNNEL_HINT_MISMATCH_PENALTY_M = 25;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -111,6 +114,10 @@ export interface SnapToRoadOptions {
   readonly headingPenaltyM?: number;
   /** 対象移動手段でフィルタする場合に指定（省略時は全エッジ対象） */
   readonly mode?: TravelMode;
+  /** 端点スナップモード（`"2d-surface"` は地上救済＋トンネル除外、`"3d-strict"` は厳格立体分離） */
+  readonly snapMode?: RouteSnapMode;
+  /** 現在地がトンネル走行中かどうかの継続ヒント（不一致エッジにペナルティ） */
+  readonly isTunnelHint?: boolean;
 }
 
 /** 経路探索のオプション */
@@ -121,6 +128,16 @@ export interface FindRouteOptions {
   readonly averageSpeedMps?: number;
   /** スナップ許容鉛直差（メートル、既定 `2.5`） */
   readonly maxElevationDiffM?: number;
+  /** 出発地のスナップモード（省略時は従来互換） */
+  readonly startSnapMode?: RouteSnapMode;
+  /** 目的地のスナップモード（省略時は従来互換） */
+  readonly goalSnapMode?: RouteSnapMode;
+  /** `"3d-strict"` 時の許容鉛直差（メートル、既定 `3.5`） */
+  readonly strictElevationDiffM?: number;
+  /** 仮想分割スナップ時の最大水平距離（メートル、省略時は無制限） */
+  readonly maxSnapDistanceM?: number;
+  /** 出発地 3D 現在地がトンネル走行中かどうかの継続ヒント */
+  readonly currentInTunnelHint?: boolean;
   /** 移動手段（既定 `"driving"`） */
   readonly mode?: TravelMode;
   /** `mode: "transit"` 時に用いる `bus-route` / `bus-stop` レイヤー群 */
@@ -152,11 +169,27 @@ export function snapPositionToRoadGraph(
   options: SnapToRoadOptions = {},
 ): RoadSnapResult | null {
   const maxDistanceM = options.maxDistanceM ?? Number.POSITIVE_INFINITY;
-  const maxElevationDiffM =
-    options.maxElevationDiffM ?? DEFAULT_GRADE_SEPARATION_M;
   const headingPenaltyM = options.headingPenaltyM ?? 12;
   const nodeMap = new Map<string, RoadNode>();
   for (const node of graph.nodes) nodeMap.set(node.id, node);
+
+  if (options.snapMode === "2d-surface") {
+    return findBestRoadSnap(
+      position,
+      graph,
+      nodeMap,
+      maxDistanceM,
+      Number.POSITIVE_INFINITY,
+      headingPenaltyM,
+      options,
+      true,
+    );
+  }
+
+  const maxElevationDiffM =
+    options.snapMode === "3d-strict"
+      ? (options.maxElevationDiffM ?? DEFAULT_STRICT_ELEVATION_DIFF_M)
+      : (options.maxElevationDiffM ?? DEFAULT_GRADE_SEPARATION_M);
 
   const match = findBestRoadSnap(
     position,
@@ -169,8 +202,9 @@ export function snapPositionToRoadGraph(
   );
   if (match) return match;
 
-  // 2D 由来地点（y = 0 等）で標高差制限未指定の場合は高所地上道路を救済する
+  // 2D 由来地点（y = 0 等）で標高差制限未指定かつ 3d-strict でない場合は高所地上道路を救済する
   if (
+    options.snapMode !== "3d-strict" &&
     options.maxElevationDiffM === undefined &&
     Math.abs(position.y) <= ROUTING_EPSILON
   ) {
@@ -220,7 +254,14 @@ export function findRoute(
     "__virtual_start__",
     effectiveRoadMode,
     options.startYawDeg,
-    options.maxElevationDiffM,
+    options.startSnapMode === "3d-strict"
+      ? (options.strictElevationDiffM ??
+          options.maxElevationDiffM ??
+          DEFAULT_STRICT_ELEVATION_DIFF_M)
+      : options.maxElevationDiffM,
+    options.startSnapMode,
+    options.currentInTunnelHint,
+    options.maxSnapDistanceM,
   );
   const goalNodeId = resolveEndpointWithVirtualSplit(
     goal,
@@ -228,7 +269,14 @@ export function findRoute(
     "__virtual_goal__",
     effectiveRoadMode,
     undefined,
-    options.maxElevationDiffM,
+    options.goalSnapMode === "3d-strict"
+      ? (options.strictElevationDiffM ??
+          options.maxElevationDiffM ??
+          DEFAULT_STRICT_ELEVATION_DIFF_M)
+      : options.maxElevationDiffM,
+    options.goalSnapMode,
+    undefined,
+    options.maxSnapDistanceM,
   );
   if (!startNodeId || !goalNodeId) return null;
 
@@ -410,8 +458,18 @@ function findBestRoadSnap(
               ? 15
               : 0.5
             : 0;
+        const tunnelHintPenalty =
+          !surfaceRescue &&
+          options.isTunnelHint !== undefined &&
+          isTunnel !== options.isTunnelHint
+            ? TUNNEL_HINT_MISMATCH_PENALTY_M
+            : 0;
         const score =
-          proj.distanceM + elevDiff * elevWeight + penalty + tunnelPenalty;
+          proj.distanceM +
+          elevDiff * elevWeight +
+          penalty +
+          tunnelPenalty +
+          tunnelHintPenalty;
         const distFromStart = cumulative + segLen * proj.t;
         const candidate: RoadSnapResult = {
           edgeId: edge.id,
@@ -525,6 +583,9 @@ function resolveEndpointWithVirtualSplit(
   mode: TravelMode,
   yawDeg?: number,
   maxElevationDiffM?: number,
+  snapMode?: RouteSnapMode,
+  isTunnelHint?: boolean,
+  maxSnapDistanceM?: number,
 ): string | null {
   if (typeof target === "string") {
     return working.nodeMap.has(target) ? target : null;
@@ -537,6 +598,11 @@ function resolveEndpointWithVirtualSplit(
       mode,
       ...(yawDeg !== undefined ? { yawDeg } : {}),
       ...(maxElevationDiffM !== undefined ? { maxElevationDiffM } : {}),
+      ...(snapMode ? { snapMode } : {}),
+      ...(isTunnelHint !== undefined ? { isTunnelHint } : {}),
+      ...(maxSnapDistanceM !== undefined
+        ? { maxDistanceM: maxSnapDistanceM }
+        : {}),
     },
   );
 

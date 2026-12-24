@@ -1,32 +1,7 @@
 <script lang="ts">
   import { resolveCategorySpec } from "../core/layers.ts";
-  import type {
-    GeoBounds,
-    MapBackgroundConfig,
-    MapDataSourceOption,
-    MapLayerSource,
-  } from "../core/types.ts";
-
-  interface Props {
-    /** 表示・切替対象のレイヤー一覧 */
-    layers: readonly MapLayerSource[];
-    /** 現在の地図背景設定 */
-    background: MapBackgroundConfig;
-    /** レイヤー検索クエリ（`$bindable`） */
-    searchQuery?: string;
-    /** 任意のデータソース選択肢一覧 */
-    dataSourceOptions?: readonly MapDataSourceOption[];
-    /** 現在選択中のデータソース ID */
-    activeDataSourceId?: string;
-    /** レイヤー表示状態変更時のコールバック */
-    onToggleLayer?: (layerId: string, visible: boolean) => void;
-    /** 背景設定変更時のコールバック */
-    onBackgroundChange?: (next: MapBackgroundConfig) => void;
-    /** データソース切替時のコールバック */
-    onDataSourceChange?: (id: string) => void;
-    /** 背景切替・単一データソース選択等の詳細設定を表示するか（既定 `false`） */
-    showAdvancedControls?: boolean;
-  }
+  import type { MapLayerPanelProps } from "../core/svelteComponentProps.ts";
+  import type { GeoBounds, MapBackgroundConfig } from "../core/types.ts";
 
   let {
     layers,
@@ -38,7 +13,7 @@
     onBackgroundChange = undefined,
     onDataSourceChange = undefined,
     showAdvancedControls = false,
-  }: Props = $props();
+  }: MapLayerPanelProps = $props();
 
   const uid = $props.id();
 

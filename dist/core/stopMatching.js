@@ -167,12 +167,12 @@ function resolveFromLocation(location, transform, maxGeoDeltaDeg) {
   return null;
 }
 function collectCandidates(layers, transform) {
-  const hasPlanarCoords = layers.some((layer) =>
-    isPlanarWorldGeoJson(layer.collection),
-  );
   const busStopCandidates = [];
   const fallbackCandidates = [];
   for (const layer of layers) {
+    const layerTransform = isPlanarWorldGeoJson(layer.collection)
+      ? undefined
+      : transform;
     for (const feature of layer.collection.features) {
       if (feature.geometry.type !== "Point") continue;
       const category = resolveFeatureCategory(
@@ -189,10 +189,7 @@ function collectCandidates(layers, transform) {
         rawName,
         normalizedName,
         roleTag: extractPoleRoleTag(rawName),
-        point: toWorldPoint(
-          feature.geometry.coordinates,
-          hasPlanarCoords ? undefined : transform,
-        ),
+        point: toWorldPoint(feature.geometry.coordinates, layerTransform),
       };
       if (category === "bus-stop") {
         busStopCandidates.push(candidate);

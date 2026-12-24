@@ -375,7 +375,8 @@ function drawMercatorImageStrips(
     const dh = dyBottom - dyTop;
     if (sh <= 0 || dh <= 0) continue;
     if (dyBottom < minVisY || dyTop > maxVisY) continue;
-    ctx.drawImage(image, 0, sy, imgW, sh, rect.x, dyTop, rect.w, dh);
+    const drawH = i < stripCount - 1 ? dh + 0.65 : dh;
+    ctx.drawImage(image, 0, sy, imgW, sh, rect.x, dyTop, rect.w, drawH);
   }
   ctx.restore();
   return true;

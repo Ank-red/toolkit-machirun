@@ -1,8 +1,16 @@
-import { projectGeoToScreen } from "./geo.js";
+import {
+  boundsIntersect,
+  projectGeoToScreen,
+  unprojectScreenToGeo,
+} from "./geo.js";
 export const DEFAULT_HIT_THRESHOLD_PX = 12;
+export const FOOTWAY_MIN_ZOOM = 14.5;
+const hitBoundsCache = new WeakMap();
 export function hitTestMapFeatures(screen, layers, viewport, options = {}) {
   const thresholdPx = options.thresholdPx ?? DEFAULT_HIT_THRESHOLD_PX;
   const includeHidden = options.includeHidden ?? false;
+  const selectedFeature = options.selectedFeature ?? null;
+  const queryBounds = computeHitQueryGeoBounds(screen, thresholdPx, viewport);
   const sortedLayers = [...layers].sort(
     (a, b) => (b.entry.zIndex ?? 0) - (a.entry.zIndex ?? 0),
   );
@@ -17,6 +25,19 @@ export function hitTestMapFeatures(screen, layers, viewport, options = {}) {
     for (let i = features.length - 1; i >= 0; i -= 1) {
       const feature = features[i];
       if (!feature) continue;
+      if (
+        viewport.zoom < FOOTWAY_MIN_ZOOM &&
+        feature.properties.roadClass === "footway" &&
+        !isSameHitFeature(selectedFeature, feature)
+      ) {
+        continue;
+      }
+      if (queryBounds) {
+        const featureBounds = getHitFeatureBounds(feature);
+        if (featureBounds && !boundsIntersect(featureBounds, queryBounds)) {
+          continue;
+        }
+      }
       const hit = hitTestSingleFeature(
         screen,
         layer.entry.id,
@@ -46,6 +67,69 @@ export function hitTestMapFeatures(screen, layers, viewport, options = {}) {
 function clamp(value, min, max) {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, value));
+}
+function isSameHitFeature(a, b) {
+  if (!a) return false;
+  if (a === b) return true;
+  const idA = a.id ?? a.properties.id;
+  const idB = b.id ?? b.properties.id;
+  return idA !== undefined && idB !== undefined && String(idA) === String(idB);
+}
+function getHitFeatureBounds(feature) {
+  if (hitBoundsCache.has(feature)) {
+    return hitBoundsCache.get(feature) ?? null;
+  }
+  let minLon = Number.POSITIVE_INFINITY;
+  let maxLon = Number.NEGATIVE_INFINITY;
+  let minLat = Number.POSITIVE_INFINITY;
+  let maxLat = Number.NEGATIVE_INFINITY;
+  const visit = (pos) => {
+    const lon = pos[0];
+    const lat = pos[1];
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  };
+  const { geometry } = feature;
+  if (geometry.type === "Point") {
+    visit(geometry.coordinates);
+  } else if (geometry.type === "LineString") {
+    for (const p of geometry.coordinates) visit(p);
+  } else {
+    for (const line of geometry.coordinates) {
+      for (const p of line) visit(p);
+    }
+  }
+  const bounds = Number.isFinite(minLon)
+    ? { minLon, minLat, maxLon, maxLat }
+    : null;
+  hitBoundsCache.set(feature, bounds);
+  return bounds;
+}
+function computeHitQueryGeoBounds(screen, thresholdPx, viewport) {
+  if (viewport.widthPx <= 0 || viewport.heightPx <= 0) return null;
+  const pad = Math.max(4, thresholdPx + 4);
+  const corners = [
+    unprojectScreenToGeo({ x: screen.x - pad, y: screen.y - pad }, viewport),
+    unprojectScreenToGeo({ x: screen.x + pad, y: screen.y - pad }, viewport),
+    unprojectScreenToGeo({ x: screen.x + pad, y: screen.y + pad }, viewport),
+    unprojectScreenToGeo({ x: screen.x - pad, y: screen.y + pad }, viewport),
+  ];
+  let minLon = Number.POSITIVE_INFINITY;
+  let maxLon = Number.NEGATIVE_INFINITY;
+  let minLat = Number.POSITIVE_INFINITY;
+  let maxLat = Number.NEGATIVE_INFINITY;
+  for (const c of corners) {
+    if (!Number.isFinite(c.lon) || !Number.isFinite(c.lat)) return null;
+    if (c.lon < minLon) minLon = c.lon;
+    if (c.lon > maxLon) maxLon = c.lon;
+    if (c.lat < minLat) minLat = c.lat;
+    if (c.lat > maxLat) maxLat = c.lat;
+  }
+  if (maxLon - minLon > 180) return null;
+  return { minLon, minLat, maxLon, maxLat };
 }
 function hitTestSingleFeature(screen, layerId, feature, viewport, thresholdPx) {
   const { geometry } = feature;

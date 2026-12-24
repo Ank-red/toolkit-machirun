@@ -80,6 +80,10 @@ export interface TelemetryBatchSample {
   readonly z: number;
   /** 進行方位角（度、0〜360、省略可） */
   readonly yawDeg?: number;
+  /** カメラピッチ角（度、-180〜180、0.1° 丸め、省略可） */
+  readonly pitchDeg?: number;
+  /** カメラロール角（度、-180〜180、0.1° 丸め、省略可） */
+  readonly rollDeg?: number;
   /** 移動速度（メートル/秒、省略可） */
   readonly speedMps?: number;
   /** 移動手段ヒント（車両または徒歩、省略可） */

@@ -26,6 +26,7 @@ import type {
   MapLayerSource,
   RoadGraph,
   RoutePlan,
+  RouteSnapMode,
   TravelMode,
   WorldCoordinateTransform,
   WorldPoint,
@@ -74,6 +75,10 @@ export interface SnapToRoadOptions {
   readonly headingPenaltyM?: number;
   /** 対象移動手段でフィルタする場合に指定（省略時は全エッジ対象） */
   readonly mode?: TravelMode;
+  /** 端点スナップモード（`"2d-surface"` は地上救済＋トンネル除外、`"3d-strict"` は厳格立体分離） */
+  readonly snapMode?: RouteSnapMode;
+  /** 現在地がトンネル走行中かどうかの継続ヒント（不一致エッジにペナルティ） */
+  readonly isTunnelHint?: boolean;
 }
 /** 経路探索のオプション */
 export interface FindRouteOptions {
@@ -83,6 +88,16 @@ export interface FindRouteOptions {
   readonly averageSpeedMps?: number;
   /** スナップ許容鉛直差（メートル、既定 `2.5`） */
   readonly maxElevationDiffM?: number;
+  /** 出発地のスナップモード（省略時は従来互換） */
+  readonly startSnapMode?: RouteSnapMode;
+  /** 目的地のスナップモード（省略時は従来互換） */
+  readonly goalSnapMode?: RouteSnapMode;
+  /** `"3d-strict"` 時の許容鉛直差（メートル、既定 `3.5`） */
+  readonly strictElevationDiffM?: number;
+  /** 仮想分割スナップ時の最大水平距離（メートル、省略時は無制限） */
+  readonly maxSnapDistanceM?: number;
+  /** 出発地 3D 現在地がトンネル走行中かどうかの継続ヒント */
+  readonly currentInTunnelHint?: boolean;
   /** 移動手段（既定 `"driving"`） */
   readonly mode?: TravelMode;
   /** `mode: "transit"` 時に用いる `bus-route` / `bus-stop` レイヤー群 */

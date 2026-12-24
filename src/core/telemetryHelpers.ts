@@ -4,7 +4,7 @@
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
-import type { TelemetryMotionHint } from "./types.ts";
+import type { TelemetryMotionHint, WorldBounds3D } from "./types.ts";
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
@@ -36,8 +36,86 @@ export interface BufferedTelemetrySample {
   readonly y: number;
   readonly z: number;
   readonly yawDeg?: number;
+  readonly pitchDeg?: number;
+  readonly rollDeg?: number;
   readonly speedMps?: number;
   readonly motionHint?: TelemetryMotionHint;
+}
+
+/**
+ * 角度を `-180..180` へ正規化し `0.1°` 単位へ丸める（非有限値は `undefined`）
+ */
+export function normalizeTiltAngleDeg(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  const wrapped = (((value % 360) + 540) % 360) - 180;
+  const rounded = Math.round(wrapped * 10) / 10;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
+ * 座標 `(x, y, z)` が有効な 3D 空間境界ボックス内にあるか検証する
+ */
+export function isWithinWorldBounds3D(
+  x: number,
+  y: number,
+  z: number,
+  bounds: WorldBounds3D,
+): boolean {
+  if (
+    x < bounds.minX ||
+    x > bounds.maxX ||
+    z < bounds.minZ ||
+    z > bounds.maxZ
+  ) {
+    return false;
+  }
+  if (
+    bounds.minY !== undefined &&
+    Number.isFinite(bounds.minY) &&
+    y < bounds.minY
+  ) {
+    return false;
+  }
+  if (
+    bounds.maxY !== undefined &&
+    Number.isFinite(bounds.maxY) &&
+    y > bounds.maxY
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * `WorldBounds3D` の各値が有限かつ `min <= max` か検証する
+ */
+export function normalizeWorldBounds3D(
+  bounds: WorldBounds3D | null | undefined,
+): WorldBounds3D | null {
+  if (!bounds) return null;
+  if (
+    !Number.isFinite(bounds.minX) ||
+    !Number.isFinite(bounds.maxX) ||
+    !Number.isFinite(bounds.minZ) ||
+    !Number.isFinite(bounds.maxZ) ||
+    bounds.minX > bounds.maxX ||
+    bounds.minZ > bounds.maxZ
+  ) {
+    return null;
+  }
+  const hasMinY = bounds.minY !== undefined && Number.isFinite(bounds.minY);
+  const hasMaxY = bounds.maxY !== undefined && Number.isFinite(bounds.maxY);
+  if (hasMinY && hasMaxY && bounds.minY! > bounds.maxY!) {
+    return null;
+  }
+  return {
+    minX: bounds.minX,
+    maxX: bounds.maxX,
+    minZ: bounds.minZ,
+    maxZ: bounds.maxZ,
+    ...(hasMinY ? { minY: bounds.minY! } : {}),
+    ...(hasMaxY ? { maxY: bounds.maxY! } : {}),
+  };
 }
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────

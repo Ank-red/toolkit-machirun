@@ -1,41 +1,12 @@
 <script lang="ts">
   import { resolveCategorySpec } from "../core/layers.ts";
   import { isDarkColor } from "../core/mapCanvasRenderer.ts";
+  import type { MapRoutePanelProps } from "../core/svelteComponentProps.ts";
   import type {
     RouteEndpointOption,
     RouteGuidanceManeuver,
-    RouteGuidanceStep,
-    RoutePlan,
-    RouteProgress,
     TravelMode,
   } from "../core/types.ts";
-
-  interface Props {
-    /** 出発地／目的地候補一覧 */
-    nodes?: readonly RouteEndpointOption[];
-    /** 選択中の出発地 ID（`$bindable`） */
-    startId?: string;
-    /** 選択中の目的地 ID（`$bindable`） */
-    goalId?: string;
-    /** 移動手段モード（`$bindable`、既定 `"driving"`） */
-    travelMode?: TravelMode;
-    /** 現在地選択肢を先頭に表示するか（既定 `false`） */
-    hasCurrentPosition?: boolean;
-    /** 現在地選択肢の ID（既定 `"__current_position__"`） */
-    currentPositionId?: string;
-    /** 探索結果の経路計画（未探索時は `null`） */
-    routePlan: RoutePlan | null;
-    /** 現在地の進行状況（省略可） */
-    progress?: RouteProgress | null;
-    /** 経路探索ボタン押下時のコールバック */
-    onFindRoute?: (startId: string, goalId: string) => void;
-    /** 経路クリア時のコールバック */
-    onClearRoute?: () => void;
-    /** 案内ステップ選択時のコールバック */
-    onSelectStep?: (step: RouteGuidanceStep) => void;
-    /** 移動手段切替時のコールバック */
-    onChangeTravelMode?: (mode: TravelMode) => void;
-  }
 
   let {
     nodes = [],
@@ -50,7 +21,7 @@
     onClearRoute = undefined,
     onSelectStep = undefined,
     onChangeTravelMode = undefined,
-  }: Props = $props();
+  }: MapRoutePanelProps = $props();
 
   const uid = $props.id();
   let endpointQuery = $state("");

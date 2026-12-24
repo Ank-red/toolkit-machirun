@@ -23,75 +23,14 @@
     CanvasImageCacheEntry,
     CanvasThemeColors,
   } from "../core/mapCanvasRenderer.ts";
+  import type { MapCanvasProps } from "../core/svelteComponentProps.ts";
   import type {
     GeoBounds,
     GeoPoint,
     MapBackgroundConfig,
-    MapBasemapEntry,
-    MapFeature,
-    MapFeatureHit,
-    MapLayerSource,
     MapOrientationMode,
-    MapSearchResult,
     MapViewport,
-    PositionSample,
-    PositionSnapshot,
-    RoutePlan,
-    WorldCoordinateTransform,
   } from "../core/types.ts";
-
-  interface Props {
-    /** 表示対象のレイヤー群 */
-    layers: readonly MapLayerSource[];
-    /** 背景描画設定（既定 `{ kind: "none" }`、`basemaps` 指定時は未選択時のみ参照） */
-    background?: MapBackgroundConfig;
-    /** 切替可能な背景レイヤー定義一覧（省略時は `background` を使用） */
-    basemaps?: readonly MapBasemapEntry[];
-    /** 選択中の背景レイヤー ID（`$bindable`） */
-    activeBasemapId?: string;
-    /** 背景レイヤー切替時のコールバック */
-    onBasemapChange?: (id: string) => void;
-    /** 複数背景がある場合に背景切替コントロールを表示するか（既定 `true`） */
-    showBasemapSwitcher?: boolean;
-    /** ワールド座標⇔地理座標変換（経路・現在地描画時に使用） */
-    coordinateTransform?: WorldCoordinateTransform;
-    /** 中心地理座標（`$bindable`） */
-    center?: GeoPoint;
-    /** ズームレベル（`$bindable`） */
-    zoom?: number;
-    /** 時計回り回転角（度、`$bindable`、既定 `0` = North-Up） */
-    bearingDeg?: number;
-    /** 地図回転追従モード（`$bindable`、既定 `"north-up"`） */
-    orientationMode?: MapOrientationMode;
-    /** 現在地追従フラグ（`$bindable`、既定 `false`） */
-    followPosition?: boolean;
-    /** 最小ズームレベル（`maxBounds` 指定時は動的最小ズームと大きい方を採用） */
-    minZoom?: number;
-    /** 最大ズームレベル */
-    maxZoom?: number;
-    /** パンおよび最小ズームを制限する地理境界（省略可） */
-    maxBounds?: GeoBounds;
-    /** `maxBounds` パン制限の境界外側余白比率（既定 `0.15`） */
-    maxBoundsPaddingRatio?: number;
-    /** 選択中の地物（強調ハイライト） */
-    selectedFeature?: MapFeature | null;
-    /** 親レイヤー非表示時でも強調表示する検索結果一覧 */
-    highlightedFeatures?: readonly MapSearchResult[];
-    /** クリック時に建物内部の非表示 POI 逆引きを有効にするか（既定 `false`） */
-    allowHiddenPoiSelect?: boolean;
-    /** 右上コンパス・現在地再追従ボタンを表示するか（既定 `true`） */
-    showNavigationControls?: boolean;
-    /** 描画する探索済み経路計画 */
-    routePlan?: RoutePlan | null;
-    /** 現在地・方位サンプルまたはスナップショット */
-    position?: PositionSample | PositionSnapshot | null;
-    /** 地物選択時のコールバック */
-    onSelectFeature?: (hit: MapFeatureHit | null) => void;
-    /** ビューポート変更時のコールバック */
-    onViewportChange?: (viewport: MapViewport) => void;
-    /** Canvas のアクセシブルラベル */
-    ariaLabel?: string;
-  }
 
   const MAX_TILE_CACHE_ENTRIES = 128;
   const CLICK_MOVE_THRESHOLD_PX = 6;
@@ -131,7 +70,7 @@
     onSelectFeature = undefined,
     onViewportChange = undefined,
     ariaLabel = "インタラクティブ地図",
-  }: Props = $props();
+  }: MapCanvasProps = $props();
 
   let containerEl = $state<HTMLDivElement | undefined>(undefined);
   let canvasEl = $state<HTMLCanvasElement | undefined>(undefined);
@@ -451,7 +390,7 @@
     if (wasSingle && !didDragMove && onSelectFeature) {
       const hit = allowHiddenPoiSelect
         ? findNearestPlaceAtScreenPoint(pt, layers, currentViewport)
-        : hitTestMapFeatures(pt, layers, currentViewport);
+        : hitTestMapFeatures(pt, layers, currentViewport, { selectedFeature });
       onSelectFeature(hit);
     }
     if (activePointers.size === 0) {

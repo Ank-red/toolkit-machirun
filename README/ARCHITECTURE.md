@@ -4,49 +4,57 @@
 
 ## 1. 戦区サマリー & レイヤー別モジュール一覧
 
-- 解析対象モジュール数: **36**
-- 総行数: **14,426** 行
-- 800 行超ファイル数: **2**
+- 解析対象モジュール数: **44**
+- 総行数: **16,033** 行
+- 800 行超ファイル数: **0**
 - doc 未記載の公開要素数: **0**
 
-| レイヤー          | ファイル                                   | 行数 | 要約                                                                                            |
-| :---------------- | :----------------------------------------- | ---: | :---------------------------------------------------------------------------------------------- |
-| `dist-playground` | `dist-playground/assets/index-DCQ3Rygt.js` |    3 | —                                                                                               |
-| `scripts`         | `scripts/buildExports.ts`                  |  620 | node_modules/@ankred/toolkit-machirun 配下が Vite 6/7/8 (Rolldown)・Astro・                     |
-| `src`             | `src/app.d.ts`                             |    3 | —                                                                                               |
-| `src/core`        | `src/core/assetUrl.ts`                     |  177 | 地図アセット・マニフェスト相対 URL の安全検証・解決モジュール（./layers.ts から再エクスポート） |
-| `src/core`        | `src/core/basemaps.ts`                     |  303 | 地図背景レイヤー定義（MapBasemapEntry）の検証・正規化・変換モジュール                           |
-| `src/core`        | `src/core/cloud.ts`                        |  616 | クラウド地図カタログ・バンドル取得モジュール                                                    |
-| `src/core`        | `src/core/cloudEndpoints.ts`               |  229 | クラウド地図向け経路端点候補抽出・最寄り道路ノード解決モジュール                                |
-| `src/core`        | `src/core/cloudTelemetry.ts`               |  374 | オプトイン式クラウドテレメトリ送信アダプタ（./cloud.ts から再エクスポート）                     |
-| `src/core`        | `src/core/geo.ts`                          |  588 | 座標変換・Web Mercator タイル算出・地物当たり判定モジュール                                     |
-| `src/core`        | `src/core/geoHitTest.ts`                   |  251 | 地図地物のスクリーン空間当たり判定モジュール（./geo.ts から再エクスポート）                     |
-| `src/core`        | `src/core/layers.ts`                       |  734 | 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール                                 |
-| `src/core`        | `src/core/mapCanvasBackground.ts`          |  533 | 地図背景（グリッド／画像／XYZ タイル）およびスケールバー描画モジュール                          |
-| `src/core`        | `src/core/mapCanvasBounds.ts`              |  361 | 地図キャンバスの空間カリング用地理境界（AABB）計算・キャッシュモジュール                        |
-| `src/core`        | `src/core/mapCanvasLabels.ts`              |  353 | 地図ラベルキュー・2D AABB 衝突回避モジュール（mapCanvasRenderer.ts 内部用）                     |
-| `src/core`        | `src/core/mapCanvasOverlays.ts`            |  312 | 地図オーバーレイ（マルチモーダル経路・検索ハイライト・現在地マーカー）描画モジュール            |
-| `src/core`        | `src/core/mapCanvasRenderer.ts`            |  805 | HTML5 2D Canvas 地図描画ヘルパー（MapCanvas.svelte 内部用）                                     |
-| `src/core`        | `src/core/mapCanvasRoadCache.ts`           |  302 | 道路レイヤーのセグメント分解・種別ソート結果キャッシュ（mapCanvasRenderer.ts 内部用）           |
-| `src/core`        | `src/core/multiStopRoute.ts`               |  320 | 連続停留所ルートキャッシュ構築・動的マルチストップ合成モジュール                                |
-| `src/core`        | `src/core/position.ts`                     |  421 | 位置追跡・平滑化・進行方向自動方位補正モジュール                                                |
-| `src/core`        | `src/core/roadGraph.ts`                    |  781 | 道路グラフ自動構築モジュール（内部共通・./routing から再エクスポート）                          |
-| `src/core`        | `src/core/routeGuidance.ts`                |  435 | 経路案内ステップ生成・マイクロステップ統合・進行状況評価モジュール                              |
-| `src/core`        | `src/core/routing.ts`                      |  724 | 道路グラフスナップ・マルチモーダル時間最適 A* 経路探索モジュール                                |
-| `src/core`        | `src/core/search.ts`                       |  597 | 地図地物の横断検索・建物ポリゴンからの非表示 POI 逆引きモジュール                               |
-| `src/core`        | `src/core/stopMatching.ts`                 |  553 | 停留所名正規化・複数標柱照合モジュール                                                          |
-| `src/core`        | `src/core/telemetry.ts`                    |  786 | オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール                                   |
-| `src/core`        | `src/core/transitGraphData.ts`             |  478 | 公共交通（transit）データ抽出・路線停留所紐付け・案内生成ヘルパー                               |
-| `src/core`        | `src/core/transitRouting.ts`               |  499 | 公共交通（transit）動的マルチモーダル経路探索モジュール（routing.ts 内部用）                    |
-| `src/core`        | `src/core/types.ts`                        |  813 | 特定ワールド・アプリ固有の名称を持たない汎用地図・経路探索・位置追跡・                          |
-| `src/core`        | `src/core/vrMiniMap.ts`                    |  636 | VR ミニマップ用自動ズームビューポート算出・オフスクリーン描画モジュール                         |
-| `src/core`        | `src/core/vrMiniMapRender.ts`              |  334 | VR ミニマップ用レイヤー絞り込み・オフスクリーン Canvas 描画モジュール                           |
-| `src`             | `src/index.ts`                             |  218 | Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・                           |
-| `src`             | `src/main.ts`                              |    9 | —                                                                                               |
-| `src/routing`     | `src/routing/index.ts`                     |   43 | 道路グラフ自動構築・スナップ・マルチモーダル時間最適 A* 経路探索・                              |
-| `src`             | `src/svelte.ts`                            |  176 | BeerCSS v5 + Svelte 5 ベースの地図・パネル・詳細シートコンポーネントと                          |
-| `src/vr-minimap`  | `src/vr-minimap/index.ts`                  |   28 | VR ミニマップ向け自動ズームビューポート算出・オフスクリーン Canvas PNG 描画 API および          |
-| `root`            | `vite.config.ts`                           |   11 | —                                                                                               |
+| レイヤー         | ファイル                           | 行数 | 要約                                                                                            |
+| :--------------- | :--------------------------------- | ---: | :---------------------------------------------------------------------------------------------- |
+| `scripts`        | `scripts/buildExports.ts`          |  497 | node_modules/@ankred/toolkit-machirun 配下が Vite 6/7/8 (Rolldown)・Astro・                     |
+| `src`            | `src/app.d.ts`                     |    3 | —                                                                                               |
+| `src/core`       | `src/core/assetUrl.ts`             |  177 | 地図アセット・マニフェスト相対 URL の安全検証・解決モジュール（./layers.ts から再エクスポート） |
+| `src/core`       | `src/core/basemaps.ts`             |  307 | 地図背景レイヤー定義（MapBasemapEntry）の検証・正規化・変換モジュール                           |
+| `src/core`       | `src/core/cloud.ts`                |  634 | クラウド地図カタログ・バンドル取得モジュール                                                    |
+| `src/core`       | `src/core/cloudEndpoints.ts`       |  432 | クラウド地図向け経路端点候補抽出・エッジ投影アンカー解決モジュール                              |
+| `src/core`       | `src/core/cloudTelemetry.ts`       |  391 | オプトイン式クラウドテレメトリ送信アダプタ（./cloud.ts から再エクスポート）                     |
+| `src/core`       | `src/core/geo.ts`                  |  588 | 座標変換・Web Mercator タイル算出・地物当たり判定モジュール                                     |
+| `src/core`       | `src/core/geoHitTest.ts`           |  350 | 地図地物のスクリーン空間当たり判定モジュール（./geo.ts から再エクスポート）                     |
+| `src/core`       | `src/core/layers.ts`               |  747 | 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール                                 |
+| `src/core`       | `src/core/mapCanvasBackground.ts`  |  615 | 地図背景（グリッド／画像／XYZ タイル）およびスケールバー描画モジュール                          |
+| `src/core`       | `src/core/mapCanvasBounds.ts`      |  361 | 地図キャンバスの空間カリング用地理境界（AABB）計算・キャッシュモジュール                        |
+| `src/core`       | `src/core/mapCanvasLabels.ts`      |  509 | 地図ラベルキュー・2D AABB 衝突回避モジュール（mapCanvasRenderer.ts 内部用）                     |
+| `src/core`       | `src/core/mapCanvasOverlays.ts`    |  312 | 地図オーバーレイ（マルチモーダル経路・検索ハイライト・現在地マーカー）描画モジュール            |
+| `src/core`       | `src/core/mapCanvasRenderer.ts`    |  740 | HTML5 2D Canvas 地図描画ヘルパー（MapCanvas.svelte 内部用）                                     |
+| `src/core`       | `src/core/mapCanvasRoadCache.ts`   |  302 | 道路レイヤーのセグメント分解・種別ソート結果キャッシュ（mapCanvasRenderer.ts 内部用）           |
+| `src/core`       | `src/core/multiStopRoute.ts`       |  320 | 連続停留所ルートキャッシュ構築・動的マルチストップ合成モジュール                                |
+| `src/core`       | `src/core/poseMotionDetector.ts`   |  445 | 生 6DoF カメラポーズ（/usercamera/Pose）からの車両／徒歩リアルタイム推定器                      |
+| `src/core`       | `src/core/position.ts`             |  526 | 位置追跡・平滑化・進行方向自動方位補正モジュール                                                |
+| `src/core`       | `src/core/roadGraph.ts`            |  607 | 道路グラフ自動構築モジュール（内部共通・./routing から再エクスポート）                          |
+| `src/core`       | `src/core/roadGraphExtract.ts`     |  309 | 道路グラフ入力レイヤーの GeoJSON 解析・座標変換・エッジ追加・2D 線分交差補助モジュール          |
+| `src/core`       | `src/core/roadGraphSpatial.ts`     |   86 | 道路グラフ構築用 2D 均一空間グリッドインデックス（roadGraph.ts 内部用）                         |
+| `src/core`       | `src/core/routeGuidance.ts`        |  437 | 経路案内ステップ生成・マイクロステップ統合・進行状況評価モジュール                              |
+| `src/core`       | `src/core/routing.ts`              |  790 | 道路グラフスナップ・マルチモーダル時間最適 A* 経路探索モジュール                                |
+| `src/core`       | `src/core/search.ts`               |  599 | 地図地物の横断検索・建物ポリゴンからの非表示 POI 逆引きモジュール                               |
+| `src/core`       | `src/core/stopMatching.ts`         |  551 | 停留所名正規化・複数標柱照合モジュール                                                          |
+| `src/core`       | `src/core/svelteComponentProps.ts` |  147 | 公開 Svelte コンポーネント Props の単一正本型定義モジュール                                     |
+| `src/core`       | `src/core/telemetry.ts`            |  727 | オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール                                   |
+| `src/core`       | `src/core/telemetryHelpers.ts`     |  254 | テレメトリ検証・丸め・WebCrypto 変換補助モジュール（telemetry.ts 内部用）                       |
+| `src/core`       | `src/core/telemetryTypes.ts`       |  152 | テレメトリ・位置サンプル共通型定義（types.ts から再エクスポート）                               |
+| `src/core`       | `src/core/transitGraphData.ts`     |  478 | 公共交通（transit）データ抽出・路線停留所紐付け・案内生成ヘルパー                               |
+| `src/core`       | `src/core/transitRouting.ts`       |  499 | 公共交通（transit）動的マルチモーダル経路探索モジュール（routing.ts 内部用）                    |
+| `src/core`       | `src/core/types.ts`                |   78 | ドメイン別モジュール（typesMap.ts / typesRouting.ts / typesPosition.ts /                        |
+| `src/core`       | `src/core/typesMap.ts`             |  449 | 地図レイヤー・背景・ジオメトリ・マニフェスト・検索共通型定義                                    |
+| `src/core`       | `src/core/typesPosition.ts`        |   12 | 位置サンプル・スナップショット型再エクスポートモジュール                                        |
+| `src/core`       | `src/core/typesRouting.ts`         |  263 | 座標系・道路グラフ・経路探索・案内進捗共通型定義                                                |
+| `src/core`       | `src/core/vrMiniMap.ts`            |  636 | VR ミニマップ用自動ズームビューポート算出・オフスクリーン描画モジュール                         |
+| `src/core`       | `src/core/vrMiniMapRender.ts`      |  337 | VR ミニマップ用レイヤー絞り込み・オフスクリーン Canvas 描画モジュール                           |
+| `src`            | `src/index.ts`                     |  232 | Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・                           |
+| `src`            | `src/main.ts`                      |    9 | —                                                                                               |
+| `src/routing`    | `src/routing/index.ts`             |   43 | 道路グラフ自動構築・スナップ・マルチモーダル時間最適 A* 経路探索・                              |
+| `src`            | `src/svelte.ts`                    |   43 | BeerCSS v5 + Svelte 5 ベースの地図・パネル・詳細シートコンポーネントと                          |
+| `src/vr-minimap` | `src/vr-minimap/index.ts`          |   28 | VR ミニマップ向け自動ズームビューポート算出・オフスクリーン Canvas PNG 描画 API および          |
+| `root`           | `vite.config.ts`                   |   11 | —                                                                                               |
 
 ## 2. モジュール依存関係図
 
@@ -54,11 +62,10 @@
 
 ```mermaid
 flowchart LR
-  n_dist_playground["dist-playground (1)"]
   n_root["root (1)"]
   n_scripts["scripts (1)"]
   n_src["src (4)"]
-  n_src_core["src/core (27)"]
+  n_src_core["src/core (36)"]
   n_src_routing["src/routing (1)"]
   n_src_vr_minimap["src/vr-minimap (1)"]
   n_src --> n_src_core
@@ -68,123 +75,135 @@ flowchart LR
 
 ## 3. 公開型・Discriminated Union・Rust 型カタログ
 
-| 種別                  | 型名                                 | ファイル                          | 説明                                                                                                             |
-| :-------------------- | :----------------------------------- | :-------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
-| `interface`           | `BuildExportsOptions`                | `scripts/buildExports.ts`         | buildToolkitMachirunExports のオプション                                                                         |
-| `interface`           | `FetchCloudMapOptions`               | `src/core/cloud.ts`               | fetchCloudMapBundle の取得設定オプション                                                                         |
-| `interface`           | `CloudMapBundle`                     | `src/core/cloud.ts`               | クラウドから一括読込・正規化済みの地図バンドル                                                                   |
-| `interface`           | `CloudTelemetrySenderOptions`        | `src/core/cloudTelemetry.ts`      | CloudTelemetrySender の設定オプション（送信先 URL は外部注入）                                                   |
-| `interface`           | `TileCoord`                          | `src/core/geo.ts`                 | XYZ タイル座標（整数）                                                                                           |
-| `interface`           | `XyzTileQueryConfig`                 | `src/core/geo.ts`                 | 可視 XYZ タイル列算出のオプション                                                                                |
-| `interface`           | `HitTestOptions`                     | `src/core/geoHitTest.ts`          | 地物当たり判定のオプション                                                                                       |
-| `interface`           | `ParseGeoJsonOptions`                | `src/core/layers.ts`              | GeoJSON 安全パースのオプション                                                                                   |
-| `interface`           | `NormalizeManifestOptions`           | `src/core/layers.ts`              | マニフェスト正規化のオプション                                                                                   |
-| `interface`           | `CanvasImageCacheEntry`              | `src/core/mapCanvasBackground.ts` | タイル／背景画像の読込キャッシュエントリ                                                                         |
-| `interface`           | `CanvasThemeColors`                  | `src/core/mapCanvasBackground.ts` | テーマ色トークン                                                                                                 |
-| `interface`           | `OverzoomTileCropRect`               | `src/core/mapCanvasBackground.ts` | Overzoom 切り抜き元矩形（画像ピクセル座標）                                                                      |
-| `interface`           | `CanvasBackgroundDrawParams`         | `src/core/mapCanvasBackground.ts` | 背景描画の入力パラメータ                                                                                         |
-| `type`                | `FacilityLabelTier`                  | `src/core/mapCanvasLabels.ts`     | 施設ラベルのズーム連動表示ティア識別子                                                                           |
-| `interface`           | `FacilityLabelTierSpec`              | `src/core/mapCanvasLabels.ts`     | 施設ラベル表示ティアごとの描画仕様                                                                               |
-| `interface`           | `ScreenAabb`                         | `src/core/mapCanvasLabels.ts`     | 2D 軸並行境界ボックス（スクリーン CSS px）                                                                       |
-| `interface`           | `CanvasLabelCandidate`               | `src/core/mapCanvasLabels.ts`     | 後段描画ラベルの 1 件分の配置候補                                                                                |
-| `interface`           | `MapCanvasRenderParams`              | `src/core/mapCanvasRenderer.ts`   | 1 フレーム描画に必要な入力セット                                                                                 |
-| `type`                | `RoadClassKind`                      | `src/core/mapCanvasRoadCache.ts`  | 道路種別識別子                                                                                                   |
-| `interface`           | `CachedRoadSegment`                  | `src/core/mapCanvasRoadCache.ts`  | レイヤー色・選択状態から独立したキャッシュ済み道路セグメント                                                     |
-| `interface`           | `CachedRoadLayerData`                | `src/core/mapCanvasRoadCache.ts`  | MapFeatureCollection ごとの事前分類・ソート済み道路キャッシュ                                                    |
-| `interface`           | `RoadSegmentDrawItem`                | `src/core/mapCanvasRoadCache.ts`  | 1 フレームの 2 パス描画にそのまま渡す解決済み道路セグメント                                                      |
-| `interface`           | `SequentialStopsRoute`               | `src/core/multiStopRoute.ts`      | 解決済み停留所列に対する静的区間ルートキャッシュ                                                                 |
-| `interface`           | `BuildSequentialStopsRouteOptions`   | `src/core/multiStopRoute.ts`      | buildSequentialStopsRoute のオプション                                                                           |
-| `interface`           | `ComposeActiveMultiStopRouteOptions` | `src/core/multiStopRoute.ts`      | composeActiveMultiStopRoute のオプション                                                                         |
-| `interface`           | `PositionTrackerOptions`             | `src/core/position.ts`            | PositionTracker の設定オプション                                                                                 |
-| `type`                | `PositionListener`                   | `src/core/position.ts`            | 位置更新購読コールバック                                                                                         |
-| `interface`           | `RoadGraphInputLayer`                | `src/core/roadGraph.ts`           | 道路グラフ構築入力レイヤー                                                                                       |
-| `interface`           | `BuildRoadGraphOptions`              | `src/core/roadGraph.ts`           | buildRoadGraphFromGeoJson のオプション                                                                           |
-| `interface`           | `EvaluateRouteProgressOptions`       | `src/core/routeGuidance.ts`       | 進行状況評価のオプション                                                                                         |
-| `interface`           | `GuidanceHop`                        | `src/core/routeGuidance.ts`       | 経路ホップ表現（routing.ts 内部共通）                                                                            |
-| `interface`           | `RoadSnapResult`                     | `src/core/routing.ts`             | グラフスナップ結果                                                                                               |
-| `interface`           | `SnapToRoadOptions`                  | `src/core/routing.ts`             | snapPositionToRoadGraph のオプション                                                                             |
-| `interface`           | `FindRouteOptions`                   | `src/core/routing.ts`             | 経路探索のオプション                                                                                             |
-| `interface`           | `SearchMapFeaturesOptions`           | `src/core/search.ts`              | searchMapFeatures の検索オプション                                                                               |
-| `interface`           | `FindNearestPlaceOptions`            | `src/core/search.ts`              | findNearestPlaceAtScreenPoint の検索オプション                                                                   |
-| `interface`           | `StopLocationInput`                  | `src/core/stopMatching.ts`        | 停留所照合時に渡せる任意座標情報                                                                                 |
-| `interface`           | `StopSequenceInput`                  | `src/core/stopMatching.ts`        | 連続停留所照合の入力エントリ                                                                                     |
-| `type`                | `StopMatchSource`                    | `src/core/stopMatching.ts`        | 停留所座標の解決元種別                                                                                           |
-| `interface`           | `ResolvedStopWorldPoint`             | `src/core/stopMatching.ts`        | 解決済み停留所ワールド座標                                                                                       |
-| `interface`           | `ResolveStopSequenceOptions`         | `src/core/stopMatching.ts`        | resolveStopSequenceWorldPoints のオプション                                                                      |
-| `interface`           | `GeneratedTelemetryKeyPair`          | `src/core/telemetry.ts`           | generateTelemetryKeyPair の返り値                                                                                |
-| `interface`           | `EncryptTelemetryOptions`            | `src/core/telemetry.ts`           | encryptTelemetryBatch のオプション                                                                               |
-| `interface`           | `TelemetryCollectorOptions`          | `src/core/telemetry.ts`           | TelemetryCollector の設定オプション                                                                              |
-| `interface`           | `PendingTelemetryBatch`              | `src/core/telemetry.ts`           | peekPendingBatches() が返す未送信バケットと消費件数の組                                                          |
-| `interface`           | `TransitStop`                        | `src/core/transitGraphData.ts`    | 抽出済み停留所データ                                                                                             |
-| `interface`           | `TransitLine`                        | `src/core/transitGraphData.ts`    | 抽出済み路線データ                                                                                               |
-| `interface`           | `AttachedStop`                       | `src/core/transitGraphData.ts`    | 路線へ紐付けられた停留所                                                                                         |
-| `interface`           | `TransitEdge`                        | `src/core/transitGraphData.ts`    | マルチモーダルグラフ上の有向エッジ                                                                               |
-| `interface`           | `BuiltLegItem`                       | `src/core/transitGraphData.ts`    | 区間と先頭エッジ ID の組                                                                                         |
-| `interface`           | `TransitRouteBuildResult`            | `src/core/transitRouting.ts`      | 動的マルチモーダル経路探索結果（内部受け渡し用）                                                                 |
-| `type`                | `MapLayerCategory`                   | `src/core/types.ts`               | 地図レイヤーの汎用カテゴリ識別子                                                                                 |
-| `type`                | `MapBasemapKind`                     | `src/core/types.ts`               | 地図背景レイヤーの種別                                                                                           |
-| `interface`           | `MapBasemapEntry`                    | `src/core/types.ts`               | 地図マニフェストまたは UI で切替可能な背景レイヤー定義                                                           |
-| `type`                | `TravelMode`                         | `src/core/types.ts`               | 経路探索および表示の移動手段                                                                                     |
-| `type`                | `MapOrientationMode`                 | `src/core/types.ts`               | 地図回転の向き追従モード                                                                                         |
-| `type`                | `GeoPosition`                        | `src/core/types.ts`               | GeoJSON 座標タプル（経度, 緯度[, 標高 m]）                                                                       |
-| `interface`           | `GeoPoint`                           | `src/core/types.ts`               | 地理座標（CRS84 基準、角度単位: 度、標高単位: メートル）                                                         |
-| `interface`           | `WorldPoint`                         | `src/core/types.ts`               | 3D ワールド空間座標（右手/左手系の水平 X-Z、鉛直 Y、単位: メートル）                                             |
-| `interface`           | `GeoBounds`                          | `src/core/types.ts`               | 地理座標系の軸並行境界矩形（度）                                                                                 |
-| `interface`           | `WorldBounds2D`                      | `src/core/types.ts`               | ワールド水平面（X-Z）の軸並行境界矩形（メートル）                                                                |
-| `interface`           | `WorldCoordinateTransform`           | `src/core/types.ts`               | ワールド座標 (x, y, z) と CRS84 地理座標 [lon, lat] の可逆変換パラメータ                                         |
-| `interface`           | `ScreenPoint`                        | `src/core/types.ts`               | スクリーン座標（CSS ピクセル、左上原点）                                                                         |
-| `interface`           | `MapViewport`                        | `src/core/types.ts`               | 地図ビューポート（Web Mercator 投影パラメータ）                                                                  |
-| `interface`           | `PointGeometry`                      | `src/core/types.ts`               | GeoJSON Point ジオメトリ                                                                                         |
-| `interface`           | `LineStringGeometry`                 | `src/core/types.ts`               | GeoJSON LineString ジオメトリ                                                                                    |
-| `interface`           | `MultiLineStringGeometry`            | `src/core/types.ts`               | GeoJSON MultiLineString ジオメトリ                                                                               |
-| `interface`           | `PolygonGeometry`                    | `src/core/types.ts`               | GeoJSON Polygon ジオメトリ                                                                                       |
-| `type`                | `MapGeometry`                        | `src/core/types.ts`               | 対応する GeoJSON ジオメトリの Discriminated Union                                                                |
-| `interface`           | `MapFeatureProperties`               | `src/core/types.ts`               | 地図地物の属性辞書                                                                                               |
-| `interface`           | `MapFeature`                         | `src/core/types.ts`               | 単一の地図地物（GeoJSON Feature）                                                                                |
-| `interface`           | `MapFeatureCollection`               | `src/core/types.ts`               | 地図地物の集合（GeoJSON FeatureCollection）                                                                      |
-| `discriminated-union` | `MapBackgroundConfig`                | `src/core/types.ts`               | 地図背景設定の Discriminated Union                                                                               |
-| `interface`           | `XyzTileRef`                         | `src/core/types.ts`               | 描画中 XYZ タイルの参照情報                                                                                      |
-| `interface`           | `CategoryVisualSpec`                 | `src/core/types.ts`               | カテゴリ別の宣言的描画仕様                                                                                       |
-| `interface`           | `MapLayerManifestEntry`              | `src/core/types.ts`               | レイヤー一覧マニフェストの単一エントリ                                                                           |
-| `interface`           | `MapTileManifestEntry`               | `src/core/types.ts`               | マニフェストのタイル背景定義                                                                                     |
-| `interface`           | `LegacyMapLayerEntry`                | `src/core/types.ts`               | 互換用レガシーレイヤー定義（v1 形式）                                                                            |
-| `interface`           | `MapManifestV1`                      | `src/core/types.ts`               | 地図マニフェスト v1（レガシー形式）                                                                              |
-| `interface`           | `MapManifestV2`                      | `src/core/types.ts`               | 地図マニフェスト v2（標準形式）                                                                                  |
-| `type`                | `MapManifest`                        | `src/core/types.ts`               | 地図マニフェスト（v1 / v2 Union）                                                                                |
-| `interface`           | `MapLayerSource`                     | `src/core/types.ts`               | 読み込み済みレイヤーデータ                                                                                       |
-| `interface`           | `MapFeatureHit`                      | `src/core/types.ts`               | 当たり判定結果                                                                                                   |
-| `type`                | `RoadStructure`                      | `src/core/types.ts`               | 道路区間の構造種別（地上・橋梁・トンネル）                                                                       |
-| `interface`           | `RoadNode`                           | `src/core/types.ts`               | 道路ネットワークのノード（交差点・端点・中間接続点）                                                             |
-| `interface`           | `RoadEdge`                           | `src/core/types.ts`               | 道路ネットワークのエッジ（有向または双方向区間）                                                                 |
-| `interface`           | `RoadGraph`                          | `src/core/types.ts`               | 経路探索用道路グラフ                                                                                             |
-| `type`                | `RouteGuidanceManeuver`              | `src/core/types.ts`               | 経路案内マヌーバ種別                                                                                             |
-| `interface`           | `RouteGuidanceStep`                  | `src/core/types.ts`               | 経路案内ステップ                                                                                                 |
-| `interface`           | `RouteLeg`                           | `src/core/types.ts`               | マルチモーダル経路の単一区間                                                                                     |
-| `interface`           | `RoutePlan`                          | `src/core/types.ts`               | 探索された経路計画                                                                                               |
-| `interface`           | `RouteProgress`                      | `src/core/types.ts`               | 現在地に対する経路進行状況                                                                                       |
-| `type`                | `PositionSampleSource`               | `src/core/types.ts`               | 位置サンプルの入力元種別                                                                                         |
-| `interface`           | `PositionSample`                     | `src/core/types.ts`               | 単一の位置サンプル                                                                                               |
-| `interface`           | `PositionSnapshot`                   | `src/core/types.ts`               | 位置追跡器の最新平滑化スナップショット                                                                           |
-| `interface`           | `MapSearchResult`                    | `src/core/types.ts`               | 全レイヤー横断検索の単一ヒット結果                                                                               |
-| `interface`           | `TelemetryPublicKeyConfig`           | `src/core/types.ts`               | テレメトリ受信側公開鍵設定（P-256 非圧縮 65 バイト Base64URL）                                                   |
-| `interface`           | `TelemetryBatchSample`               | `src/core/types.ts`               | 匿名化・時刻丸め済みテレメトリ単一サンプル                                                                       |
-| `interface`           | `TelemetryBatchPayload`              | `src/core/types.ts`               | 暗号化前のテレメトリ送信バッチ（プレイヤー名・ワールド ID を含まない）                                           |
-| `interface`           | `EncryptedTelemetryEnvelope`         | `src/core/types.ts`               | WebCrypto E2EE 暗号化済みテレメトリ封筒                                                                          |
-| `interface`           | `MapDataSourceOption`                | `src/core/types.ts`               | UI パネル用のデータソース選択肢                                                                                  |
-| `interface`           | `RouteEndpointOption`                | `src/core/types.ts`               | 経路パネル用の出発地／目的地選択肢                                                                               |
-| `interface`           | `MapCatalogWorldEntry`               | `src/core/types.ts`               | クラウド地図カタログ内の単一ワールド定義                                                                         |
-| `interface`           | `MapCatalogV1`                       | `src/core/types.ts`               | クラウド地図カタログ（スキーマ版 1）                                                                             |
-| `interface`           | `PlainTelemetryBatchV1`              | `src/core/types.ts`               | 受信側公開鍵未設定時に用いる平文テレメトリ送信バッチ（スキーマ版 1、ワールド ID 非保持）                         |
-| `interface`           | `CloudTelemetryPublicKeyResponse`    | `src/core/types.ts`               | クラウドテレメトリ公開鍵取得 API のレスポンス（ワールド ID 非保持）                                              |
-| `interface`           | `EntranceCandidateProperties`        | `src/core/types.ts`               | 観測データから推定された建物入口候補地物の属性                                                                   |
-| `interface`           | `MiniMapPositionInput`               | `src/core/vrMiniMap.ts`           | 自動ズームミニマップの現在位置・方位入力                                                                         |
-| `interface`           | `AutoZoomMiniMapViewportOptions`     | `src/core/vrMiniMap.ts`           | computeAutoZoomMiniMapViewport の入力オプション                                                                  |
-| `interface`           | `RenderNavigationMiniMapOptions`     | `src/core/vrMiniMapRender.ts`     | renderNavigationMiniMapDataUrl / renderNavigationMiniMapPngBase64 / renderNavigationMiniMapRgba の入力オプション |
-| `interface`           | `NavigationMiniMapRgbaResult`        | `src/core/vrMiniMapRender.ts`     | renderNavigationMiniMapRgba の描画結果                                                                           |
-| `interface`           | `MapCanvasProps`                     | `src/svelte.ts`                   | MapCanvas コンポーネントが受け取る Props                                                                         |
-| `interface`           | `MapLayerPanelProps`                 | `src/svelte.ts`                   | MapLayerPanel コンポーネントが受け取る Props                                                                     |
-| `interface`           | `MapFeatureSheetProps`               | `src/svelte.ts`                   | MapFeatureSheet コンポーネントが受け取る Props                                                                   |
-| `interface`           | `MapRoutePanelProps`                 | `src/svelte.ts`                   | MapRoutePanel コンポーネントが受け取る Props                                                                     |
+| 種別                  | 型名                                 | ファイル                           | 説明                                                                                                             |
+| :-------------------- | :----------------------------------- | :--------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| `interface`           | `BuildExportsOptions`                | `scripts/buildExports.ts`          | buildToolkitMachirunExports のオプション                                                                         |
+| `interface`           | `FetchCloudMapOptions`               | `src/core/cloud.ts`                | fetchCloudMapBundle の取得設定オプション                                                                         |
+| `interface`           | `CloudMapBundle`                     | `src/core/cloud.ts`                | クラウドから一括読込・正規化済みの地図バンドル                                                                   |
+| `interface`           | `ResolvedFeatureRouteAnchor`         | `src/core/cloudEndpoints.ts`       | 地物から解決された道路上の接続アンカー                                                                           |
+| `interface`           | `ResolveEndpointOptions`             | `src/core/cloudEndpoints.ts`       | resolveFeatureRouteAnchor のオプション                                                                           |
+| `interface`           | `CloudTelemetrySenderOptions`        | `src/core/cloudTelemetry.ts`       | CloudTelemetrySender の設定オプション（送信先 URL は外部注入）                                                   |
+| `interface`           | `TileCoord`                          | `src/core/geo.ts`                  | XYZ タイル座標（整数）                                                                                           |
+| `interface`           | `XyzTileQueryConfig`                 | `src/core/geo.ts`                  | 可視 XYZ タイル列算出のオプション                                                                                |
+| `interface`           | `HitTestOptions`                     | `src/core/geoHitTest.ts`           | 地物当たり判定のオプション                                                                                       |
+| `interface`           | `ParseGeoJsonOptions`                | `src/core/layers.ts`               | GeoJSON 安全パースのオプション                                                                                   |
+| `interface`           | `NormalizeManifestOptions`           | `src/core/layers.ts`               | マニフェスト正規化のオプション                                                                                   |
+| `interface`           | `CanvasImageCacheEntry`              | `src/core/mapCanvasBackground.ts`  | タイル／背景画像の読込キャッシュエントリ                                                                         |
+| `interface`           | `CanvasThemeColors`                  | `src/core/mapCanvasBackground.ts`  | テーマ色トークン                                                                                                 |
+| `interface`           | `OverzoomTileCropRect`               | `src/core/mapCanvasBackground.ts`  | Overzoom 切り抜き元矩形（画像ピクセル座標）                                                                      |
+| `interface`           | `CanvasBackgroundDrawParams`         | `src/core/mapCanvasBackground.ts`  | 背景描画の入力パラメータ                                                                                         |
+| `type`                | `FacilityLabelTier`                  | `src/core/mapCanvasLabels.ts`      | 施設ラベルのズーム連動表示ティア識別子                                                                           |
+| `interface`           | `FacilityLabelTierSpec`              | `src/core/mapCanvasLabels.ts`      | 施設ラベル表示ティアごとの描画仕様                                                                               |
+| `interface`           | `ScreenAabb`                         | `src/core/mapCanvasLabels.ts`      | 2D 軸並行境界ボックス（スクリーン CSS px）                                                                       |
+| `interface`           | `CanvasLabelCandidate`               | `src/core/mapCanvasLabels.ts`      | 後段描画ラベルの 1 件分の配置候補                                                                                |
+| `interface`           | `LineLabelStyle`                     | `src/core/mapCanvasLabels.ts`      | 線ラベル描画時に必要な最小限の色スタイル                                                                         |
+| `interface`           | `MapCanvasRenderParams`              | `src/core/mapCanvasRenderer.ts`    | 1 フレーム描画に必要な入力セット                                                                                 |
+| `type`                | `RoadClassKind`                      | `src/core/mapCanvasRoadCache.ts`   | 道路種別識別子                                                                                                   |
+| `interface`           | `CachedRoadSegment`                  | `src/core/mapCanvasRoadCache.ts`   | レイヤー色・選択状態から独立したキャッシュ済み道路セグメント                                                     |
+| `interface`           | `CachedRoadLayerData`                | `src/core/mapCanvasRoadCache.ts`   | MapFeatureCollection ごとの事前分類・ソート済み道路キャッシュ                                                    |
+| `interface`           | `RoadSegmentDrawItem`                | `src/core/mapCanvasRoadCache.ts`   | 1 フレームの 2 パス描画にそのまま渡す解決済み道路セグメント                                                      |
+| `interface`           | `SequentialStopsRoute`               | `src/core/multiStopRoute.ts`       | 解決済み停留所列に対する静的区間ルートキャッシュ                                                                 |
+| `interface`           | `BuildSequentialStopsRouteOptions`   | `src/core/multiStopRoute.ts`       | buildSequentialStopsRoute のオプション                                                                           |
+| `interface`           | `ComposeActiveMultiStopRouteOptions` | `src/core/multiStopRoute.ts`       | composeActiveMultiStopRoute のオプション                                                                         |
+| `interface`           | `RawCameraPoseInput`                 | `src/core/poseMotionDetector.ts`   | 間引き前の生 6DoF カメラポーズ入力                                                                               |
+| `interface`           | `PoseMotionAssessment`               | `src/core/poseMotionDetector.ts`   | 移動手段推定結果                                                                                                 |
+| `interface`           | `CameraPoseMotionDetectorOptions`    | `src/core/poseMotionDetector.ts`   | CameraPoseMotionDetector の調整オプション                                                                        |
+| `interface`           | `PositionTrackerOptions`             | `src/core/position.ts`             | PositionTracker の設定オプション                                                                                 |
+| `type`                | `PositionListener`                   | `src/core/position.ts`             | 位置更新購読コールバック                                                                                         |
+| `interface`           | `RoadGraphInputLayer`                | `src/core/roadGraph.ts`            | 道路グラフ構築入力レイヤー                                                                                       |
+| `interface`           | `BuildRoadGraphOptions`              | `src/core/roadGraph.ts`            | buildRoadGraphFromGeoJson のオプション                                                                           |
+| `interface`           | `RawPolyline`                        | `src/core/roadGraphExtract.ts`     | 抽出済みポリライン中間表現                                                                                       |
+| `interface`           | `SpatialIndexBox`                    | `src/core/roadGraphSpatial.ts`     | 2D 軸並行境界ボックス付きのグリッド格納エントリ                                                                  |
+| `interface`           | `EvaluateRouteProgressOptions`       | `src/core/routeGuidance.ts`        | 進行状況評価のオプション                                                                                         |
+| `interface`           | `GuidanceHop`                        | `src/core/routeGuidance.ts`        | 経路ホップ表現（routing.ts 内部共通）                                                                            |
+| `interface`           | `RoadSnapResult`                     | `src/core/routing.ts`              | グラフスナップ結果                                                                                               |
+| `interface`           | `SnapToRoadOptions`                  | `src/core/routing.ts`              | snapPositionToRoadGraph のオプション                                                                             |
+| `interface`           | `FindRouteOptions`                   | `src/core/routing.ts`              | 経路探索のオプション                                                                                             |
+| `interface`           | `SearchMapFeaturesOptions`           | `src/core/search.ts`               | searchMapFeatures の検索オプション                                                                               |
+| `interface`           | `FindNearestPlaceOptions`            | `src/core/search.ts`               | findNearestPlaceAtScreenPoint の検索オプション                                                                   |
+| `interface`           | `StopLocationInput`                  | `src/core/stopMatching.ts`         | 停留所照合時に渡せる任意座標情報                                                                                 |
+| `interface`           | `StopSequenceInput`                  | `src/core/stopMatching.ts`         | 連続停留所照合の入力エントリ                                                                                     |
+| `type`                | `StopMatchSource`                    | `src/core/stopMatching.ts`         | 停留所座標の解決元種別                                                                                           |
+| `interface`           | `ResolvedStopWorldPoint`             | `src/core/stopMatching.ts`         | 解決済み停留所ワールド座標                                                                                       |
+| `interface`           | `ResolveStopSequenceOptions`         | `src/core/stopMatching.ts`         | resolveStopSequenceWorldPoints のオプション                                                                      |
+| `interface`           | `MapCanvasProps`                     | `src/core/svelteComponentProps.ts` | MapCanvas コンポーネントが受け取る Props                                                                         |
+| `interface`           | `MapLayerPanelProps`                 | `src/core/svelteComponentProps.ts` | MapLayerPanel コンポーネントが受け取る Props                                                                     |
+| `interface`           | `MapFeatureSheetProps`               | `src/core/svelteComponentProps.ts` | MapFeatureSheet コンポーネントが受け取る Props                                                                   |
+| `interface`           | `MapRoutePanelProps`                 | `src/core/svelteComponentProps.ts` | MapRoutePanel コンポーネントが受け取る Props                                                                     |
+| `interface`           | `GeneratedTelemetryKeyPair`          | `src/core/telemetry.ts`            | generateTelemetryKeyPair の返り値                                                                                |
+| `interface`           | `EncryptTelemetryOptions`            | `src/core/telemetry.ts`            | encryptTelemetryBatch のオプション                                                                               |
+| `interface`           | `TelemetryCollectorOptions`          | `src/core/telemetry.ts`            | TelemetryCollector の設定オプション                                                                              |
+| `interface`           | `PendingTelemetryBatch`              | `src/core/telemetry.ts`            | peekPendingBatches() が返す未送信バケットと消費件数の組                                                          |
+| `interface`           | `BufferedTelemetrySample`            | `src/core/telemetryHelpers.ts`     | 内部バッファに保持する生タイムスタンプ付き位置サンプル                                                           |
+| `type`                | `PositionSampleSource`               | `src/core/telemetryTypes.ts`       | 位置サンプルの入力元種別                                                                                         |
+| `type`                | `TelemetryMotionHint`                | `src/core/telemetryTypes.ts`       | テレメトリサンプルの移動手段ヒント（車両または徒歩）                                                             |
+| `interface`           | `PositionSample`                     | `src/core/telemetryTypes.ts`       | 単一の位置サンプル                                                                                               |
+| `interface`           | `PositionSnapshot`                   | `src/core/telemetryTypes.ts`       | 位置追跡器の最新平滑化スナップショット                                                                           |
+| `interface`           | `TelemetryPublicKeyConfig`           | `src/core/telemetryTypes.ts`       | テレメトリ受信側公開鍵設定（P-256 非圧縮 65 バイト Base64URL）                                                   |
+| `interface`           | `TelemetryBatchSample`               | `src/core/telemetryTypes.ts`       | 匿名化・時刻丸め済みテレメトリ単一サンプル                                                                       |
+| `interface`           | `TelemetryBatchPayload`              | `src/core/telemetryTypes.ts`       | 暗号化前のテレメトリ送信バッチ（プレイヤー名・ワールド ID を含まない）                                           |
+| `interface`           | `EncryptedTelemetryEnvelope`         | `src/core/telemetryTypes.ts`       | WebCrypto E2EE 暗号化済みテレメトリ封筒                                                                          |
+| `interface`           | `PlainTelemetryBatchV1`              | `src/core/telemetryTypes.ts`       | 受信側公開鍵未設定時に用いる平文テレメトリ送信バッチ（スキーマ版 1、ワールド ID 非保持）                         |
+| `interface`           | `CloudTelemetryPublicKeyResponse`    | `src/core/telemetryTypes.ts`       | クラウドテレメトリ公開鍵取得 API のレスポンス（ワールド ID 非保持）                                              |
+| `interface`           | `TransitStop`                        | `src/core/transitGraphData.ts`     | 抽出済み停留所データ                                                                                             |
+| `interface`           | `TransitLine`                        | `src/core/transitGraphData.ts`     | 抽出済み路線データ                                                                                               |
+| `interface`           | `AttachedStop`                       | `src/core/transitGraphData.ts`     | 路線へ紐付けられた停留所                                                                                         |
+| `interface`           | `TransitEdge`                        | `src/core/transitGraphData.ts`     | マルチモーダルグラフ上の有向エッジ                                                                               |
+| `interface`           | `BuiltLegItem`                       | `src/core/transitGraphData.ts`     | 区間と先頭エッジ ID の組                                                                                         |
+| `interface`           | `TransitRouteBuildResult`            | `src/core/transitRouting.ts`       | 動的マルチモーダル経路探索結果（内部受け渡し用）                                                                 |
+| `type`                | `MapLayerCategory`                   | `src/core/typesMap.ts`             | 地図レイヤーの汎用カテゴリ識別子                                                                                 |
+| `type`                | `MapBasemapKind`                     | `src/core/typesMap.ts`             | 地図背景レイヤーの種別                                                                                           |
+| `interface`           | `MapBasemapEntry`                    | `src/core/typesMap.ts`             | 地図マニフェストまたは UI で切替可能な背景レイヤー定義                                                           |
+| `type`                | `MapOrientationMode`                 | `src/core/typesMap.ts`             | 地図回転の向き追従モード                                                                                         |
+| `type`                | `GeoPosition`                        | `src/core/typesMap.ts`             | GeoJSON 座標タプル（経度, 緯度[, 標高 m]）                                                                       |
+| `interface`           | `GeoPoint`                           | `src/core/typesMap.ts`             | 地理座標（CRS84 基準、角度単位: 度、標高単位: メートル）                                                         |
+| `interface`           | `GeoBounds`                          | `src/core/typesMap.ts`             | 地理座標系の軸並行境界矩形（度）                                                                                 |
+| `interface`           | `ScreenPoint`                        | `src/core/typesMap.ts`             | スクリーン座標（CSS ピクセル、左上原点）                                                                         |
+| `interface`           | `MapViewport`                        | `src/core/typesMap.ts`             | 地図ビューポート（Web Mercator 投影パラメータ）                                                                  |
+| `interface`           | `PointGeometry`                      | `src/core/typesMap.ts`             | GeoJSON Point ジオメトリ                                                                                         |
+| `interface`           | `LineStringGeometry`                 | `src/core/typesMap.ts`             | GeoJSON LineString ジオメトリ                                                                                    |
+| `interface`           | `MultiLineStringGeometry`            | `src/core/typesMap.ts`             | GeoJSON MultiLineString ジオメトリ                                                                               |
+| `interface`           | `PolygonGeometry`                    | `src/core/typesMap.ts`             | GeoJSON Polygon ジオメトリ                                                                                       |
+| `type`                | `MapGeometry`                        | `src/core/typesMap.ts`             | 対応する GeoJSON ジオメトリの Discriminated Union                                                                |
+| `interface`           | `MapFeatureProperties`               | `src/core/typesMap.ts`             | 地図地物の属性辞書                                                                                               |
+| `interface`           | `MapFeature`                         | `src/core/typesMap.ts`             | 単一の地図地物（GeoJSON Feature）                                                                                |
+| `interface`           | `MapFeatureCollection`               | `src/core/typesMap.ts`             | 地図地物の集合（GeoJSON FeatureCollection）                                                                      |
+| `discriminated-union` | `MapBackgroundConfig`                | `src/core/typesMap.ts`             | 地図背景設定の Discriminated Union                                                                               |
+| `interface`           | `XyzTileRef`                         | `src/core/typesMap.ts`             | 描画中 XYZ タイルの参照情報                                                                                      |
+| `interface`           | `CategoryVisualSpec`                 | `src/core/typesMap.ts`             | カテゴリ別の宣言的描画仕様                                                                                       |
+| `interface`           | `MapLayerManifestEntry`              | `src/core/typesMap.ts`             | レイヤー一覧マニフェストの単一エントリ                                                                           |
+| `interface`           | `MapTileManifestEntry`               | `src/core/typesMap.ts`             | マニフェストのタイル背景定義                                                                                     |
+| `interface`           | `LegacyMapLayerEntry`                | `src/core/typesMap.ts`             | 互換用レガシーレイヤー定義（v1 形式）                                                                            |
+| `interface`           | `MapManifestV1`                      | `src/core/typesMap.ts`             | 地図マニフェスト v1（レガシー形式）                                                                              |
+| `interface`           | `MapManifestV2`                      | `src/core/typesMap.ts`             | 地図マニフェスト v2（標準形式）                                                                                  |
+| `type`                | `MapManifest`                        | `src/core/typesMap.ts`             | 地図マニフェスト（v1 / v2 Union）                                                                                |
+| `interface`           | `MapLayerSource`                     | `src/core/typesMap.ts`             | 読み込み済みレイヤーデータ                                                                                       |
+| `interface`           | `MapFeatureHit`                      | `src/core/typesMap.ts`             | 当たり判定結果                                                                                                   |
+| `interface`           | `MapSearchResult`                    | `src/core/typesMap.ts`             | 全レイヤー横断検索の単一ヒット結果                                                                               |
+| `interface`           | `MapDataSourceOption`                | `src/core/typesMap.ts`             | UI パネル用のデータソース選択肢                                                                                  |
+| `interface`           | `MapCatalogWorldEntry`               | `src/core/typesMap.ts`             | クラウド地図カタログ内の単一ワールド定義                                                                         |
+| `interface`           | `MapCatalogV1`                       | `src/core/typesMap.ts`             | クラウド地図カタログ（スキーマ版 1）                                                                             |
+| `interface`           | `EntranceCandidateProperties`        | `src/core/typesMap.ts`             | 観測データから推定された建物入口候補地物の属性                                                                   |
+| `type`                | `TravelMode`                         | `src/core/typesRouting.ts`         | 経路探索および表示の移動手段                                                                                     |
+| `type`                | `RoadStructure`                      | `src/core/typesRouting.ts`         | 道路区間の構造種別（地上・橋梁・トンネル）                                                                       |
+| `type`                | `RouteSnapMode`                      | `src/core/typesRouting.ts`         | 端点スナップモード（2D 地物地上優先 vs 3D 実測立体交差厳格分離）                                                 |
+| `interface`           | `WorldPoint`                         | `src/core/typesRouting.ts`         | 3D ワールド空間座標（右手/左手系の水平 X-Z、鉛直 Y、単位: メートル）                                             |
+| `interface`           | `WorldBounds2D`                      | `src/core/typesRouting.ts`         | ワールド水平面（X-Z）の軸並行境界矩形（メートル）                                                                |
+| `interface`           | `WorldBounds3D`                      | `src/core/typesRouting.ts`         | ワールド 3D 空間（水平 X-Z・任意鉛直 Y）の軸並行境界ボックス（メートル）                                         |
+| `interface`           | `WorldCoordinateTransform`           | `src/core/typesRouting.ts`         | ワールド座標 (x, y, z) と CRS84 地理座標 [lon, lat] の可逆変換パラメータ                                         |
+| `interface`           | `RoadNode`                           | `src/core/typesRouting.ts`         | 道路ネットワークのノード（交差点・端点・中間接続点）                                                             |
+| `interface`           | `RoadEdge`                           | `src/core/typesRouting.ts`         | 道路ネットワークのエッジ（有向または双方向区間）                                                                 |
+| `interface`           | `RoadGraph`                          | `src/core/typesRouting.ts`         | 経路探索用道路グラフ                                                                                             |
+| `type`                | `RouteGuidanceManeuver`              | `src/core/typesRouting.ts`         | 経路案内マヌーバ種別                                                                                             |
+| `interface`           | `RouteGuidanceStep`                  | `src/core/typesRouting.ts`         | 経路案内ステップ                                                                                                 |
+| `interface`           | `RouteLeg`                           | `src/core/typesRouting.ts`         | マルチモーダル経路の単一区間                                                                                     |
+| `interface`           | `RoutePlan`                          | `src/core/typesRouting.ts`         | 探索された経路計画                                                                                               |
+| `interface`           | `RouteProgress`                      | `src/core/typesRouting.ts`         | 現在地に対する経路進行状況                                                                                       |
+| `interface`           | `RouteEndpointOption`                | `src/core/typesRouting.ts`         | 経路パネル用の出発地／目的地選択肢                                                                               |
+| `interface`           | `MiniMapPositionInput`               | `src/core/vrMiniMap.ts`            | 自動ズームミニマップの現在位置・方位入力                                                                         |
+| `interface`           | `AutoZoomMiniMapViewportOptions`     | `src/core/vrMiniMap.ts`            | computeAutoZoomMiniMapViewport の入力オプション                                                                  |
+| `interface`           | `RenderNavigationMiniMapOptions`     | `src/core/vrMiniMapRender.ts`      | renderNavigationMiniMapDataUrl / renderNavigationMiniMapPngBase64 / renderNavigationMiniMapRgba の入力オプション |
+| `interface`           | `NavigationMiniMapRgbaResult`        | `src/core/vrMiniMapRender.ts`      | renderNavigationMiniMapRgba の描画結果                                                                           |
 
 ## 4. 公開関数・Tauri コマンド仕様一覧
 
@@ -201,8 +220,9 @@ flowchart LR
 | `function` | `export function isValidBasemapGeoBounds(raw: unknown): raw is GeoBounds`                                                                                                                                      | `src/core/basemaps.ts`            | GeoBounds が有限かつ逆転していないか検証する                                                |
 | `function` | `export function normalizeMapCatalog( raw: unknown, catalogUrl?: string, ): MapCatalogV1`                                                                                                                      | `src/core/cloud.ts`               | クラウド地図カタログ JSON を Fail-Closed で検証・正規化する                                 |
 | `function` | `export async function fetchCloudMapBundle( options: FetchCloudMapOptions =`                                                                                                                                   | `src/core/cloud.ts`               | クラウド地図カタログ／マニフェスト・全レイヤー・道路グラフを一括取得・正規化する            |
-| `function` | `export function extractNamedRouteEndpoints( layers: readonly MapLayerSource[], roadGraph: RoadGraph, transform: WorldCoordinateTransform, maxSnapDistanceM: number = DEFAULT_MAX_SNAP_DISTANCE_M,`            | `src/core/cloudEndpoints.ts`      | 名前付き地物を最寄り道路ノードへ対応付け、ID 一意の経路端点候補一覧を生成する               |
-| `function` | `export function resolveFeatureNearestRoadNodeId( feature: MapFeature, roadGraph: RoadGraph, transform: WorldCoordinateTransform, maxSnapDistanceM: number = DEFAULT_MAX_SNAP_DISTANCE_M,`                     | `src/core/cloudEndpoints.ts`      | 指定地物の代表座標をワールド空間へ変換し、最寄りの道路ノード ID を返す                      |
+| `function` | `export function extractNamedRouteEndpoints( layers: readonly MapLayerSource[], roadGraph: RoadGraph, transform: WorldCoordinateTransform, maxSnapDistanceM: number = DEFAULT_MAX_SNAP_DISTANCE_M,`            | `src/core/cloudEndpoints.ts`      | 名前付き地物を道路エッジ線分へ投影対応付けし、施設固有 ID を持つ経路端点候補一覧を生成する  |
+| `function` | `export function resolveFeatureRouteAnchor( feature: MapFeature, roadGraph: RoadGraph, transform: WorldCoordinateTransform, optionsOrMaxDist:`                                                                 | `src/core/cloudEndpoints.ts`      | 指定地物の代表座標から道路グラフ上の最適接続アンカー（エッジ投影点・参照ノード）を解決する  |
+| `function` | `export function resolveFeatureNearestRoadNodeId( feature: MapFeature, roadGraph: RoadGraph, transform: WorldCoordinateTransform, maxSnapDistanceM: number = DEFAULT_MAX_SNAP_DISTANCE_M,`                     | `src/core/cloudEndpoints.ts`      | 指定地物の代表座標をワールド空間へ変換し、最寄りの道路ノード ID を返す（後方互換ラッパー）  |
 | `function` | `export function worldToGeo( point: WorldPoint, transform: WorldCoordinateTransform, ): GeoPoint`                                                                                                              | `src/core/geo.ts`                 | ワールド座標 (x, y, z) を CRS84 地理座標 { lon, lat, alt } へ変換する                       |
 | `function` | `export function geoToWorld( geo: GeoPoint, transform: WorldCoordinateTransform, ): WorldPoint`                                                                                                                | `src/core/geo.ts`                 | CRS84 地理座標 { lon, lat, alt } をワールド座標 (x, y, z) へ逆変換する                      |
 | `function` | `export function projectGeoToScreen( geo: GeoPoint, viewport: MapViewport, ): ScreenPoint`                                                                                                                     | `src/core/geo.ts`                 | 地理座標を Web Mercator 基準のスクリーン座標へ投影する                                      |
@@ -236,6 +256,7 @@ flowchart LR
 | `function` | `export function resolveFacilityLabelTier( category: MapLayerCategory, properties: MapFeatureProperties, ): FacilityLabelTierSpec`                                                                             | `src/core/mapCanvasLabels.ts`     | 施設カテゴリと属性からズーム連動ラベル表示ティアを解決する                                  |
 | `function` | `export function screenAabbOverlaps(a: ScreenAabb, b: ScreenAabb): boolean`                                                                                                                                    | `src/core/mapCanvasLabels.ts`     | 2 つのスクリーン AABB が重なるか判定する                                                    |
 | `function` | `export function computeLabelAabb( candidate: Pick< CanvasLabelCandidate, "x" \| "y" \| "align" \| "baseline" \| "paddingPx" >,`                                                                               | `src/core/mapCanvasLabels.ts`     | テキストサイズと配置基準からスクリーン AABB を算出する                                      |
+| `function` | `export function enqueueLineLabel( coords: readonly GeoPosition[], vp: MapViewport, name: string \| undefined, category: MapLayerCategory,`                                                                    | `src/core/mapCanvasLabels.ts`     | 折れ線の画面投影弧長 50% 位置へ線ラベル候補を追加する                                       |
 | `function` | `export function drawHighlightedFeaturesOverlay( ctx: CanvasRenderingContext2D, vp: MapViewport, highlighted: readonly MapSearchResult[] \| undefined, theme: CanvasThemeColors,`                              | `src/core/mapCanvasOverlays.ts`   | 検索ハイライトピンを親レイヤー非表示時でも前面へ描画する                                    |
 | `function` | `export function drawRouteOverlay( ctx: CanvasRenderingContext2D, vp: MapViewport, routePlan: RoutePlan \| null, transform: WorldCoordinateTransform \| undefined,`                                            | `src/core/mapCanvasOverlays.ts`   | 経路計画（マルチモーダル区間または単一線）を描画する                                        |
 | `function` | `export function drawCurrentPositionOverlay( ctx: CanvasRenderingContext2D, vp: MapViewport, position: PositionSample \| PositionSnapshot \| null, transform: WorldCoordinateTransform \| undefined,`          | `src/core/mapCanvasOverlays.ts`   | 現在地ドットと回転整合済みの方位矢印を描画する                                              |
@@ -253,6 +274,9 @@ flowchart LR
 | `function` | `export function nodeToPoint(node:`                                                                                                                                                                            | `src/core/roadGraph.ts`           | ノードを WorldPoint へ変換する                                                              |
 | `function` | `export function getEdgePoints( edge: RoadEdge, nodeMap: Map<string, RoadNode>, ): readonly WorldPoint[]`                                                                                                      | `src/core/roadGraph.ts`           | エッジの 3D 座標列を解決する                                                                |
 | `function` | `export function projectPointToSegment2D( p:`                                                                                                                                                                  | `src/core/roadGraph.ts`           | 2D 水平面上の点から線分への最近接投影点を算出する                                           |
+| `function` | `export function extractPolylines( inputs: readonly RoadGraphInputLayer[], options: BuildRoadGraphOptions, defaultOneWay: boolean, ): RawPolyline[]`                                                           | `src/core/roadGraphExtract.ts`    | 入力レイヤー群から道路・歩道ポリラインを抽出する（鉄道レイヤーは除外）                      |
+| `function` | `export function pushEdgeIfValid( edges: RoadEdge[], fromId: string, toId: string, points: readonly WorldPoint[],`                                                                                             | `src/core/roadGraphExtract.ts`    | 有効長を持つ道路エッジを配列へ追記する                                                      |
+| `function` | `export function intersectSegments2D( a1: WorldPoint, a2: WorldPoint, b1: WorldPoint, b2: WorldPoint,`                                                                                                         | `src/core/roadGraphExtract.ts`    | 2D 水平面（X-Z）上の 2 線分交点を算出する                                                   |
 | `function` | `export function evaluateRouteProgress( position: WorldPoint, plan: RoutePlan, options: EvaluateRouteProgressOptions =`                                                                                        | `src/core/routeGuidance.ts`       | 現在位置から経路計画上の進捗（残り距離・次案内距離・スナップ先 edgeId・逸脱判定）を評価する |
 | `function` | `export function computeHeadingDeg(from: WorldPoint, to: WorldPoint): number`                                                                                                                                  | `src/core/routeGuidance.ts`       | 2 点間の水平方位角（度、0〜360、北 +Z = 0°・東 +X = 90°）を計算する                         |
 | `function` | `export function classifyTurnManeuver( turnAngleDeg: number, ): RouteGuidanceManeuver`                                                                                                                         | `src/core/routeGuidance.ts`       | 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する                       |
@@ -268,6 +292,19 @@ flowchart LR
 | `function` | `export async function generateTelemetryKeyPair( keyId: string, ): Promise<GeneratedTelemetryKeyPair>`                                                                                                         | `src/core/telemetry.ts`           | テレメトリ受信用の ECDH P-256 鍵ペアを WebCrypto で生成する                                 |
 | `function` | `export async function encryptTelemetryBatch( payload: TelemetryBatchPayload, recipientKey: TelemetryPublicKeyConfig, options: EncryptTelemetryOptions =`                                                      | `src/core/telemetry.ts`           | テレメトリバッチを Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM で暗号化する            |
 | `function` | `export async function decryptTelemetryBatch( envelope: EncryptedTelemetryEnvelope, privateKey: CryptoKey, expectedKeyId?: string, ): Promise<TelemetryBatchPayload>`                                          | `src/core/telemetry.ts`           | 暗号化済みテレメトリ封筒を ECDH 秘密鍵で復号する                                            |
+| `function` | `export function normalizeTiltAngleDeg(value: unknown): number \| undefined`                                                                                                                                   | `src/core/telemetryHelpers.ts`    | 角度を -180..180 へ正規化し 0.1° 単位へ丸める（非有限値は undefined）                       |
+| `function` | `export function isWithinWorldBounds3D( x: number, y: number, z: number, bounds: WorldBounds3D,`                                                                                                               | `src/core/telemetryHelpers.ts`    | 座標 (x, y, z) が有効な 3D 空間境界ボックス内にあるか検証する                               |
+| `function` | `export function normalizeWorldBounds3D( bounds: WorldBounds3D \| null \| undefined, ): WorldBounds3D \| null`                                                                                                 | `src/core/telemetryHelpers.ts`    | WorldBounds3D の各値が有限かつ min <= max か検証する                                        |
+| `function` | `export function normalizeMotionHint( value: unknown, ): TelemetryMotionHint \| undefined`                                                                                                                     | `src/core/telemetryHelpers.ts`    | 移動手段ヒントが有効な "vehicle" / "foot" のときのみ返す                                    |
+| `function` | `export function isContinuousSample( prev: BufferedTelemetrySample, next: BufferedTelemetrySample, ): boolean`                                                                                                 | `src/core/telemetryHelpers.ts`    | 2 つのサンプルが連続走行区間に属するか判定する                                              |
+| `function` | `export function getSubtleCrypto(): SubtleCrypto`                                                                                                                                                              | `src/core/telemetryHelpers.ts`    | WebCrypto の SubtleCrypto インスタンスを取得する                                            |
+| `function` | `export function assertNonEmptyKeyId(keyId: string): void`                                                                                                                                                     | `src/core/telemetryHelpers.ts`    | テレメトリ鍵 ID が空でないことを検証する                                                    |
+| `function` | `export function assertUncompressedP256PublicKey(bytes: Uint8Array): void`                                                                                                                                     | `src/core/telemetryHelpers.ts`    | P-256 公開鍵が 65 バイト非圧縮形式（先頭 0x04）か検証する                                   |
+| `function` | `export async function deriveAesGcmKey( cryptoApi: SubtleCrypto, sharedBits: ArrayBuffer, salt: Uint8Array, ): Promise<CryptoKey>`                                                                             | `src/core/telemetryHelpers.ts`    | ECDH 共有秘密から HKDF-SHA256 で AES-256-GCM 鍵を導出する                                   |
+| `function` | `export function createRandomSessionId(): string`                                                                                                                                                              | `src/core/telemetryHelpers.ts`    | 揮発性のランダムセッション ID（16 バイト Base64URL）を生成する                              |
+| `function` | `export function toArrayBuffer(bytes: Uint8Array): ArrayBuffer`                                                                                                                                                | `src/core/telemetryHelpers.ts`    | Uint8Array の内容を独立した ArrayBuffer へコピーする                                        |
+| `function` | `export function bytesToBase64Url(bytes: Uint8Array): string`                                                                                                                                                  | `src/core/telemetryHelpers.ts`    | バイト列をパディングなし Base64URL 文字列へ変換する                                         |
+| `function` | `export function base64UrlToBytes(input: string): Uint8Array`                                                                                                                                                  | `src/core/telemetryHelpers.ts`    | Base64URL 文字列をバイト列へデコードする                                                    |
 | `function` | `export function extractTransitStops( layers: readonly MapLayerSource[], transform?: WorldCoordinateTransform, ): TransitStop[]`                                                                               | `src/core/transitGraphData.ts`    | レイヤー群から停留所（bus-stop 点）を抽出する                                               |
 | `function` | `export function extractTransitLines( layers: readonly MapLayerSource[], transform?: WorldCoordinateTransform, ): TransitLine[]`                                                                               | `src/core/transitGraphData.ts`    | レイヤー群から路線（bus-route 線分）を抽出する                                              |
 | `function` | `export function attachStopsToLine( line: TransitLine, stops: readonly TransitStop[], ): AttachedStop[]`                                                                                                       | `src/core/transitGraphData.ts`    | 路線へ停留所を紐付け、累積距離順で重複除去して返す                                          |
@@ -276,7 +313,7 @@ flowchart LR
 | `function` | `export function buildTransitSteps( builtLegs: readonly BuiltLegItem[], ): RouteGuidanceStep[]`                                                                                                                | `src/core/transitGraphData.ts`    | 集約済み区間列から日本語の乗降・乗換案内ステップ列を生成する                                |
 | `function` | `export function findTransitRoute( graph: RoadGraph, startNodeId: string, goalNodeId: string, transitLayers: readonly MapLayerSource[],`                                                                       | `src/core/transitRouting.ts`      | 道路グラフ＋バス路線／停留所レイヤーから時間最適マルチモーダル経路を探索する                |
 | `function` | `export function computeAutoZoomMiniMapViewport( options: AutoZoomMiniMapViewportOptions, ): MapViewport`                                                                                                      | `src/core/vrMiniMap.ts`           | 進行方向上（Heading-Up）の前方バイアス中心と交差点接近対応の自動ズームを持つ                |
-| `function` | `export function filterMiniMapLayers( layers: readonly MapLayerSource[], ): MapLayerSource[]`                                                                                                                  | `src/core/vrMiniMapRender.ts`     | VR ミニマップ描画向けにレイヤーを建物・道路のみへ絞り込む                                   |
+| `function` | `export function filterMiniMapLayers( layers: readonly MapLayerSource[], ): MapLayerSource[]`                                                                                                                  | `src/core/vrMiniMapRender.ts`     | VR ミニマップ描画向けにレイヤーを建物・広場・道路・鉄道のみへ絞り込む                       |
 | `function` | `export function renderNavigationMiniMapDataUrl( options: RenderNavigationMiniMapOptions, ): string \| null`                                                                                                   | `src/core/vrMiniMapRender.ts`     | オフスクリーン Canvas へ VR 向け高コントラストミニマップを描画し PNG DataURL を返す         |
 | `function` | `export function renderNavigationMiniMapPngBase64( options: RenderNavigationMiniMapOptions, ): string \| null`                                                                                                 | `src/core/vrMiniMapRender.ts`     | オフスクリーン Canvas へ VR 向け高コントラストミニマップを描画し                            |
 | `function` | `export function renderNavigationMiniMapRgba( options: RenderNavigationMiniMapOptions, ): NavigationMiniMapRgbaResult \| null`                                                                                 | `src/core/vrMiniMapRender.ts`     | オフスクリーン Canvas へ VR 向け高コントラストミニマップを描画し                            |
@@ -287,8 +324,7 @@ flowchart LR
 
 ### 800 行超ファイル警告
 
-- `src/core/types.ts`: **813** 行
-- `src/core/mapCanvasRenderer.ts`: **805** 行
+- なし（全モジュールが 800 行以下です）
 
 ### doc 未記載の公開要素
 

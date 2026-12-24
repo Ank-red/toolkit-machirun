@@ -331,13 +331,14 @@ function collectCandidates(
   busStopCandidates: StopCandidateFeature[];
   fallbackCandidates: StopCandidateFeature[];
 } {
-  const hasPlanarCoords = layers.some((layer) =>
-    isPlanarWorldGeoJson(layer.collection),
-  );
   const busStopCandidates: StopCandidateFeature[] = [];
   const fallbackCandidates: StopCandidateFeature[] = [];
 
   for (const layer of layers) {
+    // レイヤー単位で平面ワールド座標か CRS84 かを判定する
+    const layerTransform = isPlanarWorldGeoJson(layer.collection)
+      ? undefined
+      : transform;
     for (const feature of layer.collection.features) {
       if (feature.geometry.type !== "Point") continue;
       const category = resolveFeatureCategory(
@@ -356,10 +357,7 @@ function collectCandidates(
         rawName,
         normalizedName,
         roleTag: extractPoleRoleTag(rawName),
-        point: toWorldPoint(
-          feature.geometry.coordinates,
-          hasPlanarCoords ? undefined : transform,
-        ),
+        point: toWorldPoint(feature.geometry.coordinates, layerTransform),
       };
 
       if (category === "bus-stop") {

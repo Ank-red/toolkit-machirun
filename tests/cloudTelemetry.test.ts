@@ -45,6 +45,7 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
     const sender = new CloudTelemetrySender({
       endpointUrl: ENDPOINT_URL,
       publicKeyUrl: PUBKEY_URL,
+      requireEncryption: false,
       onError: (err) => errors.push(err),
     });
     sender.setEnabled(true);
@@ -94,6 +95,7 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
     const sender = new CloudTelemetrySender({
       endpointUrl: ENDPOINT_URL,
       publicKeyUrl: PUBKEY_URL,
+      requireEncryption: false,
       fetchPubKeyFn: async () => ({ enabled: true, recipientKey: null }),
       postBatchFn: async (_url, bodyJson) => {
         attempt += 1;
@@ -168,6 +170,7 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
     const sender = new CloudTelemetrySender({
       endpointUrl: ENDPOINT_URL,
       publicKeyUrl: PUBKEY_URL,
+      requireEncryption: false,
       onError: (err) => errors.push(err),
     });
     sender.setEnabled(true);

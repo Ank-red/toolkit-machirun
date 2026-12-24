@@ -105,6 +105,7 @@ export function evaluateRouteProgress(position, plan, options = {}) {
     nextStepIndex = i;
     if (stepOffsets[i] > bestAlong + 0.5) break;
   }
+  const bestSegTunnel = segTunnels?.[bestSegIndex];
   return {
     snappedPoint: bestPoint,
     edgeId: resolveSnappedSegmentEdgeId(
@@ -123,6 +124,7 @@ export function evaluateRouteProgress(position, plan, options = {}) {
     deviationM: bestDist2D,
     isOffRoute,
     isArrived,
+    ...(bestSegTunnel !== undefined ? { isTunnel: bestSegTunnel } : {}),
   };
 }
 export function computeHeadingDeg(from, to) {

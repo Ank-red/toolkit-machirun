@@ -1,5 +1,5 @@
 export const DEFAULT_POSE_MOTION_WINDOW_MS = 2500;
-export const DEFAULT_POSE_MOTION_MAX_FRAMES = 40;
+export const DEFAULT_POSE_MOTION_MAX_FRAMES = 96;
 export const DEFAULT_VEHICLE_HYSTERESIS_MS = 3000;
 const MIN_DT_SEC = 0.01;
 const MAX_DT_SEC = 1.5;
@@ -102,9 +102,11 @@ export class CameraPoseMotionDetector {
   #evaluateWindow(nowMs) {
     const speeds = [];
     const accelerations = [];
+    const signedAccels = [];
     const curveRadii = [];
     const strafeFlags = [];
     const rollValues = [];
+    const pitchValues = [];
     const pitchDiffValues = [];
     const verticalResidualValues = [];
     let prevHeadingRad = null;
@@ -131,10 +133,15 @@ export class CameraPoseMotionDetector {
       if (b.rzDeg !== undefined) {
         rollValues.push(b.rzDeg);
       }
+      if (b.rxDeg !== undefined) {
+        pitchValues.push(b.rxDeg);
+      }
       if (prevSpeed !== null && prevDtSec !== null) {
         const dtAvg = 0.5 * (prevDtSec + dtSec);
         if (dtAvg >= MIN_DT_SEC) {
-          accelerations.push(Math.abs(speed - prevSpeed) / dtAvg);
+          const signedA = (speed - prevSpeed) / dtAvg;
+          signedAccels.push(signedA);
+          accelerations.push(Math.abs(signedA));
         }
       }
       prevSpeed = speed;
@@ -219,6 +226,18 @@ export class CameraPoseMotionDetector {
     const hasSuspensionVibration =
       medianBounceM >= VERTICAL_BOUNCE_MIN_M &&
       medianBounceM <= VERTICAL_BOUNCE_MAX_M;
+    const isAutoLevelLocked =
+      rollValues.length >= 3 &&
+      rollValues.every((v) => Math.abs(v) < 0.05) &&
+      (pitchValues.length === 0 ||
+        pitchValues.every((v) => Math.abs(v) < 0.05));
+    const speedDelta =
+      speeds.length >= 4 ? speeds[speeds.length - 1] - speeds[0] : 0;
+    const hasSmoothForwardAccel =
+      signedAccels.length >= 3 &&
+      speedDelta >= 0.3 &&
+      maxAccel <= 6 &&
+      computeStdDev(signedAccels) <= 2.5;
     let vehicleScore = 0;
     if (
       speedP50 >= LOW_VEHICLE_SPEED_MIN_MPS &&
@@ -237,9 +256,23 @@ export class CameraPoseMotionDetector {
       if (hasDynamicRoll) {
         vehicleScore += 0.25;
       }
+      if (hasSuspensionVibration && !hasReversal && strafeRatio < 0.2) {
+        vehicleScore += 0.25;
+      }
       if (minCurveRadius >= MIN_VEHICLE_CURVE_RADIUS_M && maxAccel <= 10) {
         vehicleScore += 0.1;
       }
+      if (
+        isAutoLevelLocked &&
+        hasSuspensionVibration &&
+        (hasSmoothForwardAccel || speedP50 >= 1.5) &&
+        !hasReversal &&
+        strafeRatio < 0.2 &&
+        minCurveRadius >= MIN_VEHICLE_CURVE_RADIUS_M
+      ) {
+        vehicleScore += 0.12;
+      }
+      vehicleScore = Math.min(0.95, vehicleScore);
     }
     if (vehicleScore >= VEHICLE_SCORE_THRESHOLD) {
       this.#lastVehicleTimestampMs = nowMs;

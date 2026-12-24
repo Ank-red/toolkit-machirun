@@ -15,7 +15,10 @@ const miniMapCanvasCache = new Map();
 export function filterMiniMapLayers(layers) {
   return layers.filter(
     (layer) =>
-      layer.entry.category === "building" || layer.entry.category === "road",
+      layer.entry.category === "building" ||
+      layer.entry.category === "plaza" ||
+      layer.entry.category === "road" ||
+      layer.entry.category === "railway",
   );
 }
 export function renderNavigationMiniMapDataUrl(options) {

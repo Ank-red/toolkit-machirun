@@ -1,6 +1,7 @@
 import {
   extractNamedRouteEndpoints,
   resolveFeatureNearestRoadNodeId,
+  resolveFeatureRouteAnchor,
 } from "./cloudEndpoints.js";
 import { CloudTelemetrySender } from "./cloudTelemetry.js";
 import {
@@ -22,6 +23,7 @@ export {
   CloudTelemetrySender,
   extractNamedRouteEndpoints,
   resolveFeatureNearestRoadNodeId,
+  resolveFeatureRouteAnchor,
 };
 const DEFAULT_MAP_CENTER = Object.freeze({ lon: 0, lat: 0 });
 const DEFAULT_MAP_ZOOM = 14.5;
@@ -334,20 +336,25 @@ function validateRoadGraph(raw) {
   }
   const edges = [];
   for (const item of raw.edges) {
+    if (!isPlainRecord(item) || typeof item.id !== "string") {
+      throw new Error("道路グラフのエッジ定義が不正です。");
+    }
     if (
-      !isPlainRecord(item) ||
-      typeof item.id !== "string" ||
       typeof item.from !== "string" ||
       typeof item.to !== "string" ||
+      item.from === item.to ||
       typeof item.lengthM !== "number" ||
       !Number.isFinite(item.lengthM) ||
       item.lengthM <= 0 ||
       !nodeIds.has(item.from) ||
       !nodeIds.has(item.to)
     ) {
-      throw new Error("道路グラフのエッジ定義が不正です。");
+      continue;
     }
     edges.push(sanitizeRoadEdge(item));
+  }
+  if (raw.edges.length > 0 && edges.length === 0) {
+    throw new Error("道路グラフに有効なエッジが存在しません。");
   }
   return { schemaVersion: 1, nodes, edges };
 }

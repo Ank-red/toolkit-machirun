@@ -1,5 +1,12 @@
 # 更新履歴
 
+## [1.1.1-pre.3] - 2026-12-24
+
+### 🐛 修正
+
+- 長い道路沿いの施設案内や立体交差の経路判定と地図描画の表示精度を改善 ([`9e8c55a`](https://github.com/Ank-red/toolkit-machirun/commit/9e8c55a))
+- 徒歩移動時の方位ずれや公開鍵未取得時の平文送信を防ぐよう位置追跡と通信保護を強化 ([`d79f42e`](https://github.com/Ank-red/toolkit-machirun/commit/d79f42e))
+
 ## [1.1.1-pre.2] - 2026-12-24
 
 ### ✨ 追加
