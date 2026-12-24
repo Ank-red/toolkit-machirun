@@ -48,6 +48,8 @@ export declare const DEFAULT_MIN_CALIBRATION_STRAIGHTNESS = 0.88;
 export declare const DEFAULT_MAX_POSITION_HISTORY = 128;
 /** 自動方位較正の評価に用いる最大時間窓（秒） */
 export declare const DEFAULT_MAX_CALIBRATION_WINDOW_SEC = 4;
+/** 速度計算を許容する最小経過時間（秒、既定 0.02 = 50Hz 相当まで対応） */
+export declare const DEFAULT_MIN_DELTA_TIME_SEC = 0.02;
 /** `PositionTracker` の設定オプション */
 export interface PositionTrackerOptions {
   /** 速度 EMA の平滑化係数（0 < alpha <= 1、既定 `0.35`） */
@@ -56,7 +58,7 @@ export interface PositionTrackerOptions {
   readonly headingSmoothingAlpha?: number;
   /** 移動ベクトルから方位角を推定する最小速度（m/s、既定 `0.25`） */
   readonly minHeadingSpeedMps?: number;
-  /** 速度計算を許容する最小経過時間（秒、既定 `0.05`） */
+  /** 速度計算を許容する最小経過時間（秒、既定 `0.02`） */
   readonly minDeltaTimeSec?: number;
   /** 速度計算を許容する最大経過時間（秒、既定 `10`） */
   readonly maxDeltaTimeSec?: number;

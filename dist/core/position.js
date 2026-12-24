@@ -24,6 +24,8 @@ export const DEFAULT_MAX_POSITION_HISTORY = 128;
 export const DEFAULT_MAX_CALIBRATION_WINDOW_SEC = 4;
 const VEHICLE_HINT_MIN_CALIBRATION_SPEED_MPS = 2.5;
 const VEHICLE_HINT_MIN_CALIBRATION_CHORD_M = 4;
+export const DEFAULT_MIN_DELTA_TIME_SEC = 0.02;
+const FALLBACK_VELOCITY_MAX_DT_SEC = 0.5;
 const EMA_REFERENCE_DT_SEC = 0.1;
 const EMA_MAX_DT_SEC = 0.5;
 const INITIAL_CALIBRATION_SAMPLES = 3;
@@ -66,7 +68,10 @@ export class PositionTracker {
       0,
       options.minHeadingSpeedMps ?? DEFAULT_MIN_HEADING_SPEED_MPS,
     );
-    this.#minDeltaTimeSec = Math.max(0.001, options.minDeltaTimeSec ?? 0.05);
+    this.#minDeltaTimeSec = Math.max(
+      0.001,
+      options.minDeltaTimeSec ?? DEFAULT_MIN_DELTA_TIME_SEC,
+    );
     this.#maxDeltaTimeSec = Math.max(
       this.#minDeltaTimeSec,
       options.maxDeltaTimeSec ?? 10,
@@ -151,6 +156,36 @@ export class PositionTracker {
         }
         if (computedSpeed >= this.#minHeadingSpeedMps && dist > 0.0001) {
           instantCogDeg = this.#computeCourseOverGroundDeg(prev, sample);
+        }
+      } else if (dtSec > 0 && dtSec < this.#minDeltaTimeSec) {
+        const maxFallbackDt = Math.min(
+          FALLBACK_VELOCITY_MAX_DT_SEC,
+          this.#maxDeltaTimeSec,
+        );
+        for (let i = this.#history.length - 2; i >= 0; i -= 1) {
+          const entry = this.#history[i];
+          const anchorDtSec = (sample.timestampMs - entry.timestampMs) / 1000;
+          if (anchorDtSec > maxFallbackDt) {
+            break;
+          }
+          if (anchorDtSec >= this.#minDeltaTimeSec) {
+            const anchorDist = Math.hypot(
+              sample.x - entry.x,
+              sample.z - entry.z,
+            );
+            const computedSpeed = anchorDist / anchorDtSec;
+            instantSpeedMps = computedSpeed;
+            if (rawSpeed === undefined) {
+              rawSpeed = computedSpeed;
+            }
+            if (
+              computedSpeed >= this.#minHeadingSpeedMps &&
+              anchorDist > 0.0001
+            ) {
+              instantCogDeg = this.#computeCourseOverGroundDeg(entry, sample);
+            }
+            break;
+          }
         }
       }
     }
