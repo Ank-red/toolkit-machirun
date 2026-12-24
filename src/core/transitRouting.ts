@@ -8,6 +8,7 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
+import { MinHeap } from "./minHeap.ts";
 import {
   computePolylineLength3D,
   distance3D,
@@ -357,32 +358,33 @@ function runTransitAStar(
     hasBoarded: false,
   };
   const startKey = stateKey(startState);
-  const openSet = new Set<string>([startKey]);
+  const openHeap = new MinHeap<string>();
   const stateByKey = new Map<string, SearchState>([[startKey, startState]]);
   const cameFrom = new Map<string, SearchTransition>();
   const gScore = new Map<string, number>([[startKey, 0]]);
-  const fScore = new Map<string, number>([
-    [startKey, distance3D(startPt, goalPt) / TRANSIT_LINE_SPEED_MPS],
-  ]);
+  const startF = distance3D(startPt, goalPt) / TRANSIT_LINE_SPEED_MPS;
+  openHeap.push(startKey, startF);
 
   let bestGoalKey: string | null = null;
   let bestGoalCost = Number.POSITIVE_INFINITY;
 
-  while (openSet.size > 0) {
-    let currentKey: string | null = null;
-    let bestF = Number.POSITIVE_INFINITY;
-    for (const candidate of openSet) {
-      const f = fScore.get(candidate) ?? Number.POSITIVE_INFINITY;
-      if (f < bestF) {
-        bestF = f;
-        currentKey = candidate;
-      }
-    }
-    if (!currentKey || bestF >= bestGoalCost) break;
+  while (openHeap.size > 0) {
+    const popped = openHeap.pop()!;
+    const currentKey = popped.value;
+    const bestF = popped.priority;
+    if (bestF >= bestGoalCost) break;
 
-    openSet.delete(currentKey);
     const currentState = stateByKey.get(currentKey)!;
     const currentG = gScore.get(currentKey) ?? Number.POSITIVE_INFINITY;
+    if (
+      bestF >
+      currentG +
+        distance3D(allNodes.get(currentState.nodeId)!, goalPt) /
+          TRANSIT_LINE_SPEED_MPS +
+        1e-6
+    ) {
+      continue;
+    }
 
     if (currentState.nodeId === goalNodeId) {
       if (currentG < bestGoalCost) {
@@ -419,8 +421,7 @@ function runTransitAStar(
         gScore.set(nextKey, tentativeG);
         const toPt = allNodes.get(edge.to);
         const h = toPt ? distance3D(toPt, goalPt) / TRANSIT_LINE_SPEED_MPS : 0;
-        fScore.set(nextKey, tentativeG + h);
-        openSet.add(nextKey);
+        openHeap.push(nextKey, tentativeG + h);
       }
     }
   }
@@ -488,6 +489,8 @@ function reconstructTransitPlan(
       estimatedDurationSec: totalDurationSec,
       travelMode: usedTransit ? "transit" : "walking",
       legs,
+      segmentEdgeIds,
+      segmentIsTunnel: segmentEdgeIds.map(() => false),
     },
     segmentEdgeIds,
   };

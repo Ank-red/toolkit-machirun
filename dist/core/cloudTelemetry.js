@@ -7,16 +7,20 @@ export class CloudTelemetrySender {
   #endpointUrl;
   #publicKeyUrl;
   #flushIntervalMs;
+  #autoFlush;
   #requireEncryption;
   #collector;
   #fetchPubKeyFn;
   #postBatchFn;
   #hasCustomFetchPubKey;
   #hasCustomPostBatch;
+  #onBufferChange;
   #onError;
   #enabled = false;
   #disposed = false;
-  #flushing = false;
+  #generation = 0;
+  #activeFlushPromise = null;
+  #activeAbort = null;
   #timer = null;
   constructor(options = {}) {
     this.#endpointUrl =
@@ -33,6 +37,7 @@ export class CloudTelemetrySender {
       1000,
       Math.floor(options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS),
     );
+    this.#autoFlush = options.autoFlush !== false;
     this.#requireEncryption = options.requireEncryption !== false;
     this.#collector = new TelemetryCollector({
       ...options.collectorOptions,
@@ -42,6 +47,7 @@ export class CloudTelemetrySender {
     this.#hasCustomPostBatch = options.postBatchFn !== undefined;
     this.#fetchPubKeyFn = options.fetchPubKeyFn ?? defaultFetchPublicKey;
     this.#postBatchFn = options.postBatchFn ?? defaultPostBatch;
+    this.#onBufferChange = options.onBufferChange;
     this.#onError = options.onError;
   }
   get enabled() {
@@ -56,13 +62,20 @@ export class CloudTelemetrySender {
       if (this.#enabled) return;
       this.#enabled = true;
       this.#collector.setOptedIn(true);
-      this.#startTimer();
+      if (this.#autoFlush) {
+        this.#startTimer();
+      }
       return;
     }
+    this.#generation += 1;
     this.#enabled = false;
+    this.#activeAbort?.abort();
+    this.#activeAbort = null;
+    this.#activeFlushPromise = null;
     this.#stopTimer();
     this.#collector.setOptedIn(false);
     this.#collector.clear();
+    this.#emitBufferChange();
   }
   setValidBounds(bounds) {
     this.#collector.setValidBounds(bounds);
@@ -71,84 +84,165 @@ export class CloudTelemetrySender {
     if (!this.#enabled || this.#disposed) {
       return false;
     }
-    return this.#collector.recordSample(sample);
+    const recorded = this.#collector.recordSample(sample);
+    if (recorded) {
+      this.#emitBufferChange();
+    }
+    return recorded;
   }
-  async flush() {
-    if (
-      !this.#enabled ||
-      this.#disposed ||
-      this.#flushing ||
-      this.#collector.bufferedCount === 0
-    ) {
-      return false;
+  async flushWithStatus(options = {}) {
+    if (this.#disposed) {
+      return { status: "disposed", sentBatches: 0, rejectedBatches: 0 };
+    }
+    if (!this.#enabled) {
+      return { status: "disabled", sentBatches: 0, rejectedBatches: 0 };
+    }
+    if (this.#activeFlushPromise !== null) {
+      return { status: "busy", sentBatches: 0, rejectedBatches: 0 };
+    }
+    if (this.#collector.bufferedCount === 0) {
+      return { status: "empty", sentBatches: 0, rejectedBatches: 0 };
     }
     const safeEndpoint = this.#resolveTargetUrl(
       this.#endpointUrl,
       this.#hasCustomPostBatch,
       "テレメトリ送信先 endpointUrl",
     );
-    if (safeEndpoint === null) return false;
+    if (safeEndpoint === null) {
+      return { status: "invalid-config", sentBatches: 0, rejectedBatches: 0 };
+    }
     const safePubKeyUrl = this.#resolveTargetUrl(
       this.#publicKeyUrl,
       this.#hasCustomFetchPubKey,
       "公開鍵取得先 publicKeyUrl",
     );
-    if (safePubKeyUrl === null) return false;
-    this.#flushing = true;
-    try {
-      const batches = this.#collector.peekPendingBatches();
-      if (batches.length === 0) return false;
-      const keyResponse = await this.#fetchPubKeyFn(safePubKeyUrl);
-      if (!this.#enabled || this.#disposed) return false;
-      if (!keyResponse) {
-        throw new Error("テレメトリ公開鍵レスポンスを取得できませんでした。");
-      }
-      if (keyResponse.enabled === false) return false;
-      const recipientKey = extractValidRecipientKey(keyResponse.recipientKey);
-      if (
-        keyResponse.recipientKey !== null &&
-        keyResponse.recipientKey !== undefined &&
-        !recipientKey
-      ) {
-        throw new Error("テレメトリ受信側公開鍵の形式が不正です。");
-      }
-      if (!recipientKey && this.#requireEncryption) {
-        throw new Error(
-          "テレメトリ暗号化用の公開鍵を取得できないため、平文送信を行わずバッファに保持しました。",
-        );
-      }
-      for (const batch of batches) {
-        if (!this.#enabled || this.#disposed) return false;
-        const bodyJson = recipientKey
-          ? JSON.stringify(
-              await encryptTelemetryBatch(batch.payload, recipientKey, {
-                bucketDurationMs: batch.payload.bucketDurationMs,
-              }),
-            )
-          : JSON.stringify({
-              schemaVersion: 1,
-              mode: "plain-v1",
-              payload: batch.payload,
-            });
-        if (!this.#enabled || this.#disposed) return false;
-        await this.#postBatchFn(safeEndpoint, bodyJson);
-        if (!this.#enabled || this.#disposed) return false;
-        this.#collector.commitBatch(batch.consumedCount);
-      }
-      return true;
-    } catch (err) {
-      this.#onError?.(err);
-      return false;
-    } finally {
-      this.#flushing = false;
+    if (safePubKeyUrl === null) {
+      return { status: "invalid-config", sentBatches: 0, rejectedBatches: 0 };
     }
+    const gen = this.#generation;
+    const abortController = new AbortController();
+    this.#activeAbort = abortController;
+    const isStale = () =>
+      this.#disposed || !this.#enabled || gen !== this.#generation;
+    const task = (async () => {
+      let sentBatches = 0;
+      let rejectedBatches = 0;
+      try {
+        const batches = this.#collector.peekPendingBatches();
+        if (batches.length === 0) {
+          return { status: "empty", sentBatches: 0, rejectedBatches: 0 };
+        }
+        const keyResponse = await this.#fetchPubKeyFn(
+          safePubKeyUrl,
+          abortController.signal,
+        );
+        if (isStale()) {
+          return { status: "disabled", sentBatches, rejectedBatches };
+        }
+        if (!keyResponse) {
+          throw new Error("テレメトリ公開鍵レスポンスを取得できませんでした。");
+        }
+        if (keyResponse.enabled === false) {
+          return {
+            status: "server-disabled",
+            sentBatches,
+            rejectedBatches,
+          };
+        }
+        const recipientKey = extractValidRecipientKey(keyResponse.recipientKey);
+        if (
+          keyResponse.recipientKey !== null &&
+          keyResponse.recipientKey !== undefined &&
+          !recipientKey
+        ) {
+          throw new Error("テレメトリ受信側公開鍵の形式が不正です。");
+        }
+        if (!recipientKey && this.#requireEncryption) {
+          throw new Error(
+            "テレメトリ暗号化用の公開鍵を取得できないため、平文送信を行わずバッファに保持しました。",
+          );
+        }
+        for (const batch of batches) {
+          if (isStale()) {
+            return { status: "disabled", sentBatches, rejectedBatches };
+          }
+          const bodyJson = recipientKey
+            ? JSON.stringify(
+                await encryptTelemetryBatch(batch.payload, recipientKey, {
+                  bucketDurationMs: batch.payload.bucketDurationMs,
+                }),
+              )
+            : JSON.stringify({
+                schemaVersion: 1,
+                mode: "plain-v1",
+                payload: batch.payload,
+              });
+          if (isStale()) {
+            return { status: "disabled", sentBatches, rejectedBatches };
+          }
+          try {
+            await this.#postBatchFn(safeEndpoint, bodyJson, {
+              signal: abortController.signal,
+              ...(options.keepalive ? { keepalive: true } : {}),
+            });
+          } catch (postErr) {
+            if (isStale()) {
+              return { status: "disabled", sentBatches, rejectedBatches };
+            }
+            if (isPermanentClientRejection(postErr)) {
+              this.#collector.commitBatch(batch.consumedCount, batch.lastSeq);
+              this.#emitBufferChange();
+              rejectedBatches += 1;
+              this.#onError?.(postErr);
+              continue;
+            }
+            throw postErr;
+          }
+          if (isStale()) {
+            return { status: "disabled", sentBatches, rejectedBatches };
+          }
+          this.#collector.commitBatch(batch.consumedCount, batch.lastSeq);
+          this.#emitBufferChange();
+          sentBatches += 1;
+        }
+        if (sentBatches === 0 && rejectedBatches > 0) {
+          return { status: "rejected", sentBatches, rejectedBatches };
+        }
+        return { status: "sent", sentBatches, rejectedBatches };
+      } catch (err) {
+        if (isStale()) {
+          return { status: "disabled", sentBatches, rejectedBatches };
+        }
+        this.#onError?.(err);
+        return { status: "error", sentBatches, rejectedBatches, error: err };
+      } finally {
+        if (this.#activeAbort === abortController) {
+          this.#activeAbort = null;
+          this.#activeFlushPromise = null;
+        }
+      }
+    })();
+    this.#activeFlushPromise = task;
+    return task;
+  }
+  async flush() {
+    const result = await this.flushWithStatus();
+    return result.status === "sent";
   }
   dispose() {
+    this.#generation += 1;
     this.#enabled = false;
     this.#disposed = true;
+    this.#activeAbort?.abort();
+    this.#activeAbort = null;
+    this.#activeFlushPromise = null;
     this.#stopTimer();
     this.#collector.setOptedIn(false);
     this.#collector.clear();
+    this.#emitBufferChange();
+  }
+  #emitBufferChange() {
+    this.#onBufferChange?.(this.#collector.bufferedCount);
   }
   #resolveTargetUrl(rawUrl, allowEmptyForCustomFn, label) {
     if (rawUrl === undefined) {
@@ -202,8 +296,42 @@ function extractValidRecipientKey(raw) {
   }
   return raw;
 }
-function createRequestTimeout(timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
+
+class TelemetryHttpError extends Error {
+  status;
+  constructor(message, status) {
+    super(message);
+    this.name = "TelemetryHttpError";
+    this.status = status;
+  }
+}
+function isPermanentClientRejection(err) {
+  if (
+    !err ||
+    typeof err !== "object" ||
+    !("status" in err) ||
+    typeof err.status !== "number"
+  ) {
+    return false;
+  }
+  const status = err.status;
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+function createRequestTimeout(
+  parentSignal,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+) {
   const controller = new AbortController();
+  const onParentAbort = () => {
+    controller.abort(parentSignal?.reason);
+  };
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      controller.abort(parentSignal.reason);
+    } else {
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
   const timer = setTimeout(() => {
     controller.abort(
       new Error(`テレメトリ通信がタイムアウトしました (${timeoutMs}ms)`),
@@ -211,52 +339,52 @@ function createRequestTimeout(timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS) {
   }, timeoutMs);
   return {
     signal: controller.signal,
-    dispose: () => clearTimeout(timer),
+    dispose: () => {
+      clearTimeout(timer);
+      parentSignal?.removeEventListener("abort", onParentAbort);
+    },
   };
 }
-async function defaultFetchPublicKey(url) {
-  const timeout = createRequestTimeout();
+async function defaultFetchPublicKey(url, parentSignal) {
+  const timeout = createRequestTimeout(parentSignal);
   try {
     const response = await globalThis.fetch(url, { signal: timeout.signal });
     if (!response.ok) {
-      throw new Error(
+      throw new TelemetryHttpError(
         `テレメトリ公開鍵の取得に失敗しました (${response.status})`,
+        response.status,
       );
     }
     const data = await response.json();
     if (!isPlainRecord(data) || typeof data.enabled !== "boolean") {
       throw new Error("テレメトリ公開鍵レスポンスの形式が不正です。");
     }
-    let key = null;
-    if (data.recipientKey !== null && data.recipientKey !== undefined) {
-      key = isPlainRecord(data.recipientKey)
-        ? extractValidRecipientKey(data.recipientKey)
-        : null;
-      if (!key) {
-        throw new Error(
-          "テレメトリ公開鍵レスポンスの recipientKey が不正です。",
-        );
-      }
-    }
     return {
       enabled: data.enabled,
-      recipientKey: key,
+      recipientKey:
+        data.recipientKey === null || data.recipientKey === undefined
+          ? null
+          : data.recipientKey,
     };
   } finally {
     timeout.dispose();
   }
 }
-async function defaultPostBatch(url, bodyJson) {
-  const timeout = createRequestTimeout();
+async function defaultPostBatch(url, bodyJson, options) {
+  const timeout = createRequestTimeout(options?.signal);
   try {
     const response = await globalThis.fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: bodyJson,
       signal: timeout.signal,
+      ...(options?.keepalive ? { keepalive: true } : {}),
     });
     if (!response.ok) {
-      throw new Error(`テレメトリ送信に失敗しました (${response.status})`);
+      throw new TelemetryHttpError(
+        `テレメトリ送信に失敗しました (${response.status})`,
+        response.status,
+      );
     }
   } finally {
     timeout.dispose();

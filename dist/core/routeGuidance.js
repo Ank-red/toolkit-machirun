@@ -10,7 +10,9 @@ export const DEFAULT_ARRIVAL_THRESHOLD_M = 8;
 export const PLAN_SEGMENT_EDGE_IDS = new WeakMap();
 export const PLAN_SEGMENT_IS_TUNNEL = new WeakMap();
 const MICRO_STEP_THRESHOLD_M = 8;
-const TUNNEL_MISMATCH_PENALTY_M = 100;
+const CONTINUITY_BACK_MARGIN_M = 25;
+const CONTINUITY_AHEAD_MARGIN_M = 120;
+const CONTINUITY_JUMP_PENALTY_M = 35;
 const RAD_TO_DEG = 180 / Math.PI;
 export const MANEUVER_LABELS = {
   depart: "出発します",
@@ -60,7 +62,12 @@ export function evaluateRouteProgress(position, plan, options = {}) {
       isArrived: dist <= arrivalThresholdM,
     };
   }
-  const segTunnels = PLAN_SEGMENT_IS_TUNNEL.get(plan);
+  const segTunnels = plan.segmentIsTunnel ?? PLAN_SEGMENT_IS_TUNNEL.get(plan);
+  const prevAlongM =
+    options.previousProgress &&
+    Number.isFinite(options.previousProgress.distanceAlongRouteM)
+      ? options.previousProgress.distanceAlongRouteM
+      : null;
   let bestScore = Number.POSITIVE_INFINITY;
   let bestDist2D = Number.POSITIVE_INFINITY;
   let bestPoint = plan.points[0];
@@ -71,6 +78,8 @@ export function evaluateRouteProgress(position, plan, options = {}) {
     const a = plan.points[i];
     const b = plan.points[i + 1];
     const segLen = distance3D(a, b);
+    const segStart = cumulative;
+    const segEnd = cumulative + segLen;
     const proj = projectPointToSegment2D(position, a, b);
     const interpY = a.y + (b.y - a.y) * proj.t;
     const elevDiff = Math.abs(position.y - interpY);
@@ -78,22 +87,21 @@ export function evaluateRouteProgress(position, plan, options = {}) {
       elevDiff > DEFAULT_GRADE_SEPARATION_M
         ? elevDiff * 4 + 10
         : elevDiff * 1.5;
-    const segTunnel = segTunnels?.[i];
-    const tunnelPenalty =
-      options.isTunnel !== undefined &&
-      segTunnel !== undefined &&
-      segTunnel !== options.isTunnel
-        ? TUNNEL_MISMATCH_PENALTY_M
+    const continuityPenalty =
+      prevAlongM !== null &&
+      (segEnd < prevAlongM - CONTINUITY_BACK_MARGIN_M ||
+        segStart > prevAlongM + CONTINUITY_AHEAD_MARGIN_M)
+        ? CONTINUITY_JUMP_PENALTY_M
         : 0;
-    const score = proj.distanceM + elevPenalty + tunnelPenalty;
+    const score = proj.distanceM + elevPenalty + continuityPenalty;
     if (score < bestScore) {
       bestScore = score;
       bestDist2D = proj.distanceM;
       bestPoint = { x: proj.x, y: interpY, z: proj.z };
-      bestAlong = cumulative + segLen * proj.t;
+      bestAlong = segStart + segLen * proj.t;
       bestSegIndex = i;
     }
-    cumulative += segLen;
+    cumulative = segEnd;
   }
   const totalLen = Math.max(plan.totalDistanceM, cumulative);
   const remaining = Math.max(0, totalLen - bestAlong);
@@ -177,17 +185,25 @@ export function buildGuidanceStepsFromHops(hops, nodeMap, mode) {
     const prevTunnel = isEdgeTunnel(prev.edge);
     const currTunnel = isEdgeTunnel(curr.edge);
     const enteringTunnel = !prevTunnel && currTunnel;
+    const sameTunnel = prevTunnel === currTunnel;
     const sameRoad = Boolean(
-      prevName &&
-      currName &&
-      prevName === currName &&
-      prevTunnel === currTunnel,
+      prevName && currName && prevName === currName && sameTunnel,
     );
+    const bothUnnamedStraight =
+      !prevName &&
+      !currName &&
+      sameTunnel &&
+      maneuver === "straight" &&
+      (last.maneuver === "straight" || last.maneuver === "depart");
     const isMicroMerge =
       sameRoad &&
       last.distanceM < MICRO_STEP_THRESHOLD_M &&
       Math.abs(turnAngle) < 60;
-    if ((maneuver === "straight" && sameRoad) || isMicroMerge) {
+    if (
+      (maneuver === "straight" && sameRoad) ||
+      bothUnnamedStraight ||
+      isMicroMerge
+    ) {
       steps[steps.length - 1] = {
         ...last,
         distanceM: last.distanceM + curr.edge.lengthM,
@@ -229,7 +245,7 @@ export function shortestAngleDiffDeg(fromDeg, toDeg) {
   return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
 }
 function resolveSnappedSegmentEdgeId(plan, segIndex, bestAlong, stepOffsets) {
-  const mapped = PLAN_SEGMENT_EDGE_IDS.get(plan);
+  const mapped = plan.segmentEdgeIds ?? PLAN_SEGMENT_EDGE_IDS.get(plan);
   if (mapped && mapped.length > 0) {
     return mapped[Math.min(segIndex, mapped.length - 1)] ?? null;
   }

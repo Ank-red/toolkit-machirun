@@ -76,7 +76,7 @@ describe("CameraPoseMotionDetector", () => {
     expect(last.vehicleScore).toBeGreaterThanOrEqual(0.8);
   });
 
-  it("rx=0/rz=0 のスムージング環境でも非ホロノミック拘束と慣性で vehicle と判定する", () => {
+  it("rx=0/rz=0 で平坦定速の通常走行 (3.8 m/s) は誤って vehicle にならず foot と判定する", () => {
     const detector = new CameraPoseMotionDetector();
     let last = detector.pushPose({
       timestampMs: 0,
@@ -98,8 +98,8 @@ describe("CameraPoseMotionDetector", () => {
         rzDeg: 0,
       });
     }
-    expect(last.motionHint).toBe("vehicle");
-    expect(last.vehicleScore).toBeGreaterThanOrEqual(0.6);
+    expect(last.motionHint).toBe("foot");
+    expect(last.vehicleScore).toBeLessThan(0.6);
   });
 
   it("信号待ちの一時減速・停止中はヒステリシスで vehicle を維持し、降車段差で解除する", () => {

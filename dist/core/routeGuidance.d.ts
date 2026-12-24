@@ -37,7 +37,9 @@ export interface EvaluateRouteProgressOptions {
   readonly arrivalThresholdM?: number;
   /** 現在の進行ステップ下限（逆戻り防止用、既定 `0`） */
   readonly minStepIndex?: number;
-  /** 現在地がトンネル内かどうかの任意ヒント（指定時は別階層セグメントへ強いペナルティ） */
+  /** 前回の進行状況（指定時は前後の連続区間を優先し、周回・往復路の進捗飛びを抑止する） */
+  readonly previousProgress?: RouteProgress | null;
+  /** 後方互換用フィールド（トンネル自己ロック廃止のため現在は無視しマッチ区間属性を返す） */
   readonly isTunnel?: boolean;
 }
 /** 経路ホップ表現（`routing.ts` 内部共通） */

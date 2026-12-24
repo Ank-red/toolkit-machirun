@@ -35,7 +35,12 @@ import type {
   ResolvedFeatureRouteAnchor,
   ResolveEndpointOptions,
 } from "./cloudEndpoints.ts";
-import type { CloudTelemetrySenderOptions } from "./cloudTelemetry.ts";
+import type {
+  CloudTelemetrySenderOptions,
+  TelemetryFlushResult,
+  TelemetryFlushStatus,
+  TelemetryPostOptions,
+} from "./cloudTelemetry.ts";
 import type {
   GeoBounds,
   GeoPoint,
@@ -66,6 +71,9 @@ export type {
   CloudTelemetrySenderOptions,
   ResolvedFeatureRouteAnchor,
   ResolveEndpointOptions,
+  TelemetryFlushResult,
+  TelemetryFlushStatus,
+  TelemetryPostOptions,
 };
 
 const DEFAULT_MAP_CENTER: GeoPoint = Object.freeze({ lon: 0, lat: 0 });

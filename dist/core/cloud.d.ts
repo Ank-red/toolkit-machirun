@@ -15,7 +15,12 @@ import type {
   ResolvedFeatureRouteAnchor,
   ResolveEndpointOptions,
 } from "./cloudEndpoints.js";
-import type { CloudTelemetrySenderOptions } from "./cloudTelemetry.js";
+import type {
+  CloudTelemetrySenderOptions,
+  TelemetryFlushResult,
+  TelemetryFlushStatus,
+  TelemetryPostOptions,
+} from "./cloudTelemetry.js";
 import type {
   GeoPoint,
   MapCatalogV1,
@@ -36,6 +41,9 @@ export type {
   CloudTelemetrySenderOptions,
   ResolvedFeatureRouteAnchor,
   ResolveEndpointOptions,
+  TelemetryFlushResult,
+  TelemetryFlushStatus,
+  TelemetryPostOptions,
 };
 /** `fetchCloudMapBundle` の取得設定オプション */
 export interface FetchCloudMapOptions {

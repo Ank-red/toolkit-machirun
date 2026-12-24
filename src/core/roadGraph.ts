@@ -549,12 +549,16 @@ function buildEdgesFromPolylines(
 
     for (let s = 0; s < poly.points.length - 1; s += 1) {
       const b = poly.points[s + 1]!;
+      let splitReachedSegmentEnd = false;
       while (
         splitCursor < splits.length &&
         splits[splitCursor]!.segIndex === s
       ) {
         const split = splits[splitCursor]!;
         splitCursor += 1;
+        if (split.t >= 1 - ROUTING_EPSILON) {
+          splitReachedSegmentEnd = true;
+        }
         if (split.nodeId === currentFromId) continue;
         const targetNode = nodeMap.get(split.nodeId)!;
         const targetPt = nodeToPoint(targetNode);
@@ -577,8 +581,9 @@ function buildEdgesFromPolylines(
       }
       if (s < poly.points.length - 2) {
         if (
+          !splitReachedSegmentEnd &&
           distance3D(currentPoints[currentPoints.length - 1]!, b) >
-          ROUTING_EPSILON
+            ROUTING_EPSILON
         ) {
           currentPoints.push(b);
         }
