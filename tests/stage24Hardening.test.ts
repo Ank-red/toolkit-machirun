@@ -142,6 +142,73 @@ describe("第24次 Stage 1: [A-1]/[A-3] 30Hz 運動学・AutoLevel・徒歩較�
     }
     expect(latest.headingCalibrated).toBe(true);
     expect(latest.headingOffsetDeg).toBeCloseTo(180, 1);
+    expect(latest.speedMps).toBeCloseTo(3.0, 1);
+
+    // 30Hz (33ms)・10.0 m/s 車両直進 90 フレームで速度・CoG・較正がすべて成立する
+    const fastVehTracker = new PositionTracker();
+    let fastLatest = fastVehTracker.pushSample({
+      timestampMs: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      yawDeg: 90,
+      motionHint: "vehicle",
+      source: "osc",
+    });
+    for (let i = 1; i <= 90; i += 1) {
+      fastLatest = fastVehTracker.pushSample({
+        timestampMs: i * 33,
+        x: i * 0.33, // 10.0 m/s 東移動
+        y: 0,
+        z: 0,
+        yawDeg: 90,
+        motionHint: "vehicle",
+        source: "osc",
+      });
+    }
+    expect(fastLatest.speedMps).toBeCloseTo(10.0, 1);
+    expect(fastLatest.courseOverGroundDeg).toBeCloseTo(90, 1);
+    expect(fastLatest.headingCalibrated).toBe(true);
+
+    // 30Hz (33ms)・徒歩 1.4 m/s でも速度が 0 に凍結せず追従する
+    const walkSpeedTracker = new PositionTracker();
+    let walkLatest = walkSpeedTracker.pushSample({
+      timestampMs: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      motionHint: "foot",
+      source: "osc",
+    });
+    for (let i = 1; i <= 45; i += 1) {
+      walkLatest = walkSpeedTracker.pushSample({
+        timestampMs: i * 33,
+        x: 0,
+        y: 0,
+        z: i * 0.0462, // 1.4 m/s 北移動
+        motionHint: "foot",
+        source: "osc",
+      });
+    }
+    expect(walkLatest.speedMps).toBeCloseTo(1.4, 1);
+
+    // 単発 5ms (< 20ms) ペアのみではスパイク棄却により速度 0 を維持する
+    const spikeTracker = new PositionTracker();
+    spikeTracker.pushSample({
+      timestampMs: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+    const spikeNext = spikeTracker.pushSample({
+      timestampMs: 5,
+      x: 0,
+      y: 0,
+      z: 10,
+      source: "osc",
+    });
+    expect(spikeNext.speedMps).toBe(0);
 
     // motionHint 未指定での 3.5 m/s 横移動 (10m) では誤較正されない
     const sprintStrafeTracker = new PositionTracker();

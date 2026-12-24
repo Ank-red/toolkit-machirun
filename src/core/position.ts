@@ -77,6 +77,12 @@ const VEHICLE_HINT_MIN_CALIBRATION_SPEED_MPS = 2.5;
 /** 車両ヒント確定時に較正を許可する最小直線弦長（メートル） */
 const VEHICLE_HINT_MIN_CALIBRATION_CHORD_M = 4.0;
 
+/** 速度計算を許容する最小経過時間（秒、既定 0.02 = 50Hz 相当まで対応） */
+export const DEFAULT_MIN_DELTA_TIME_SEC = 0.02;
+
+/** マイクロバースト時に履歴弦フォールバックで参照する最大経過時間（秒） */
+const FALLBACK_VELOCITY_MAX_DT_SEC = 0.5;
+
 /** 時間正規化 EMA の基準サンプリング間隔（秒 = 10Hz） */
 const EMA_REFERENCE_DT_SEC = 0.1;
 
@@ -99,7 +105,7 @@ export interface PositionTrackerOptions {
   readonly headingSmoothingAlpha?: number;
   /** 移動ベクトルから方位角を推定する最小速度（m/s、既定 `0.25`） */
   readonly minHeadingSpeedMps?: number;
-  /** 速度計算を許容する最小経過時間（秒、既定 `0.05`） */
+  /** 速度計算を許容する最小経過時間（秒、既定 `0.02`） */
   readonly minDeltaTimeSec?: number;
   /** 速度計算を許容する最大経過時間（秒、既定 `10`） */
   readonly maxDeltaTimeSec?: number;
@@ -171,7 +177,10 @@ export class PositionTracker {
       0,
       options.minHeadingSpeedMps ?? DEFAULT_MIN_HEADING_SPEED_MPS,
     );
-    this.#minDeltaTimeSec = Math.max(0.001, options.minDeltaTimeSec ?? 0.05);
+    this.#minDeltaTimeSec = Math.max(
+      0.001,
+      options.minDeltaTimeSec ?? DEFAULT_MIN_DELTA_TIME_SEC,
+    );
     this.#maxDeltaTimeSec = Math.max(
       this.#minDeltaTimeSec,
       options.maxDeltaTimeSec ?? 10,
@@ -269,6 +278,36 @@ export class PositionTracker {
         }
         if (computedSpeed >= this.#minHeadingSpeedMps && dist > 1e-4) {
           instantCogDeg = this.#computeCourseOverGroundDeg(prev, sample);
+        }
+      } else if (dtSec > 0 && dtSec < this.#minDeltaTimeSec) {
+        const maxFallbackDt = Math.min(
+          FALLBACK_VELOCITY_MAX_DT_SEC,
+          this.#maxDeltaTimeSec,
+        );
+        for (let i = this.#history.length - 2; i >= 0; i -= 1) {
+          const entry = this.#history[i]!;
+          const anchorDtSec = (sample.timestampMs - entry.timestampMs) / 1000;
+          if (anchorDtSec > maxFallbackDt) {
+            break;
+          }
+          if (anchorDtSec >= this.#minDeltaTimeSec) {
+            const anchorDist = Math.hypot(
+              sample.x - entry.x,
+              sample.z - entry.z,
+            );
+            const computedSpeed = anchorDist / anchorDtSec;
+            instantSpeedMps = computedSpeed;
+            if (rawSpeed === undefined) {
+              rawSpeed = computedSpeed;
+            }
+            if (
+              computedSpeed >= this.#minHeadingSpeedMps &&
+              anchorDist > 1e-4
+            ) {
+              instantCogDeg = this.#computeCourseOverGroundDeg(entry, sample);
+            }
+            break;
+          }
         }
       }
     }
