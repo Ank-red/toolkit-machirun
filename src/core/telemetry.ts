@@ -18,8 +18,11 @@ import {
   deriveAesGcmKey,
   getSubtleCrypto,
   isContinuousSample,
+  isWithinWorldBounds3D,
   IV_BYTES,
   normalizeMotionHint,
+  normalizeTiltAngleDeg,
+  normalizeWorldBounds3D,
   SALT_BYTES,
   TELEMETRY_HKDF_INFO,
   toArrayBuffer,
@@ -34,6 +37,7 @@ import type {
   TelemetryBatchPayload,
   TelemetryBatchSample,
   TelemetryPublicKeyConfig,
+  WorldBounds3D,
 } from "./types.ts";
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
@@ -92,6 +96,10 @@ export interface TelemetryCollectorOptions {
   readonly coordPrecisionDecimals?: number;
   /** メモリバッファ上限件数（既定 `2_000`） */
   readonly maxBufferSize?: number;
+  /** 記録を許可する 3D ワールド空間境界（省略時は制限なし、`worldId` は保持しない） */
+  readonly validBounds?: WorldBounds3D | null;
+  /** `true` のとき `validBounds` 未設定中は記録を Fail-Closed で抑止する（既定 `false`） */
+  readonly requireValidBounds?: boolean;
   /** 暗号化済み封筒の送信コールバック（任意） */
   readonly onFlush?: (
     envelope: EncryptedTelemetryEnvelope,
@@ -316,8 +324,10 @@ export class TelemetryCollector {
   readonly #sampleTimeStepMs: number;
   readonly #coordFactor: number;
   readonly #maxBufferSize: number;
+  readonly #requireValidBounds: boolean;
   readonly #onFlush: TelemetryCollectorOptions["onFlush"];
 
+  #validBounds: WorldBounds3D | null;
   #sessionId: string | null = null;
   #nextSeq = 1;
   #lastRecorded: BufferedTelemetrySample | null = null;
@@ -349,6 +359,8 @@ export class TelemetryCollector {
       1,
       Math.floor(options.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE),
     );
+    this.#validBounds = normalizeWorldBounds3D(options.validBounds);
+    this.#requireValidBounds = options.requireValidBounds === true;
     this.#onFlush = options.onFlush;
   }
 
@@ -380,10 +392,19 @@ export class TelemetryCollector {
   }
 
   /**
-   * 位置サンプルを記録する。未同意時は完全 No-Op として `false` を返す
+   * 記録許可 3D 空間境界を動的に更新する（境界変更時は連続アンカーを切断する）
+   */
+  setValidBounds(bounds: WorldBounds3D | null): void {
+    this.#validBounds = normalizeWorldBounds3D(bounds);
+    this.#lastRecorded = null;
+    this.#lastCommittedSample = null;
+  }
+
+  /**
+   * 位置サンプルを記録する。未同意・境界外時は記録せず `false` を返す
    *
    * @param sample 記録候補の位置サンプル
-   * @returns バッファへ採用された場合 `true`、未同意または間引き時 `false`
+   * @returns バッファへ採用された場合 `true`、未同意・境界外・間引き時 `false`
    */
   recordSample(sample: PositionSample): boolean {
     if (!this.#optedIn) {
@@ -395,6 +416,20 @@ export class TelemetryCollector {
       !Number.isFinite(sample.y) ||
       !Number.isFinite(sample.z)
     ) {
+      return false;
+    }
+    if (this.#requireValidBounds && !this.#validBounds) {
+      this.#lastRecorded = null;
+      this.#lastCommittedSample = null;
+      return false;
+    }
+    if (
+      this.#validBounds &&
+      !isWithinWorldBounds3D(sample.x, sample.y, sample.z, this.#validBounds)
+    ) {
+      // 範囲外滞在の前後を同一連続線分として繋がないようアンカーを切断
+      this.#lastRecorded = null;
+      this.#lastCommittedSample = null;
       return false;
     }
 
@@ -421,6 +456,8 @@ export class TelemetryCollector {
         : sample.timestampMs;
 
     const motionHint = normalizeMotionHint(sample.motionHint);
+    const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
+    const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
     const entry: BufferedTelemetrySample = {
       seq: this.#nextSeq++,
       timestampMs,
@@ -430,6 +467,8 @@ export class TelemetryCollector {
       ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
         ? { yawDeg: sample.yawDeg }
         : {}),
+      ...(pitchDeg !== undefined ? { pitchDeg } : {}),
+      ...(rollDeg !== undefined ? { rollDeg } : {}),
       ...(sample.speedMps !== undefined &&
       Number.isFinite(sample.speedMps) &&
       sample.speedMps >= 0
@@ -660,6 +699,8 @@ export class TelemetryCollector {
     offsetMs: number,
   ): TelemetryBatchSample {
     const motionHint = normalizeMotionHint(sample.motionHint);
+    const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
+    const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
     return {
       offsetMs,
       x: this.#roundCoord(sample.x),
@@ -668,6 +709,8 @@ export class TelemetryCollector {
       ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
         ? { yawDeg: Math.round(((sample.yawDeg % 360) + 360) % 360) % 360 }
         : {}),
+      ...(pitchDeg !== undefined ? { pitchDeg } : {}),
+      ...(rollDeg !== undefined ? { rollDeg } : {}),
       ...(sample.speedMps !== undefined &&
       Number.isFinite(sample.speedMps) &&
       sample.speedMps >= 0
