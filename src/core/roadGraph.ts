@@ -7,18 +7,21 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
-import { geoToWorld, isPlanarWorldGeoJson } from "./geo.ts";
+import {
+  extractPolylines,
+  intersectSegments2D,
+  pushEdgeIfValid,
+} from "./roadGraphExtract.ts";
+import { SpatialBoxGrid } from "./roadGraphSpatial.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
+import type { RawPolyline } from "./roadGraphExtract.ts";
 import type {
-  GeoPosition,
   MapFeatureCollection,
   RoadEdge,
   RoadGraph,
   RoadNode,
-  RoadStructure,
-  TravelMode,
   WorldCoordinateTransform,
   WorldPoint,
 } from "./types.ts";
@@ -69,24 +72,6 @@ interface MutableNode {
   layerId: string;
 }
 
-interface RawPolyline {
-  layerId: string;
-  points: WorldPoint[];
-  oneWay: boolean;
-  widthM?: number;
-  name?: string;
-  roadClass?: "arterial" | "street" | "footway" | "transit";
-  allowedModes?: readonly TravelMode[];
-  speedLimitKmh?: number;
-  supportCount?: number;
-  routeId?: string;
-  routeColor?: string;
-  structure?: RoadStructure;
-  isTunnel: boolean;
-  isTunnelOutput?: boolean;
-  junction?: "roundabout";
-}
-
 interface SplitCandidate {
   t: number;
   segIndex: number;
@@ -120,6 +105,7 @@ export function buildRoadGraphFromGeoJson(
   const defaultOneWay = options.defaultOneWay ?? false;
 
   const polylines = extractPolylines(inputs, options, defaultOneWay);
+  const nodeGrid = new SpatialBoxGrid(Math.max(16, snapToleranceM * 8));
   const nodes: MutableNode[] = [];
   const getOrCreateNode = (
     p: WorldPoint,
@@ -128,7 +114,14 @@ export function buildRoadGraphFromGeoJson(
   ): MutableNode => {
     let best: MutableNode | null = null;
     let bestDist = snapToleranceM;
-    for (const node of nodes) {
+    const candidateIds = nodeGrid.query(
+      p.x - snapToleranceM,
+      p.x + snapToleranceM,
+      p.z - snapToleranceM,
+      p.z + snapToleranceM,
+    );
+    for (const idx of candidateIds) {
+      const node = nodes[idx]!;
       if (allowedNodeIds && !allowedNodeIds.has(node.id)) continue;
       if (Math.abs(node.y - p.y) > gradeSeparationM) continue;
       const d = Math.hypot(node.x - p.x, node.z - p.z);
@@ -138,14 +131,16 @@ export function buildRoadGraphFromGeoJson(
       }
     }
     if (best) return best;
+    const createdIdx = nodes.length;
     const created: MutableNode = {
-      id: `n${nodes.length}`,
+      id: `n${createdIdx}`,
       x: p.x,
       y: p.y,
       z: p.z,
       layerId,
     };
     nodes.push(created);
+    nodeGrid.insert(createdIdx, p.x, p.x, p.z, p.z);
     allowedNodeIds?.add(created.id);
     return created;
   };
@@ -184,9 +179,41 @@ export function buildRoadGraphFromGeoJson(
     return { start, end };
   });
 
+  const segEntries: Array<{
+    polyIdx: number;
+    segIdx: number;
+    a: WorldPoint;
+    b: WorldPoint;
+    isTunnel: boolean;
+  }> = [];
+  const segGrid = new SpatialBoxGrid(Math.max(32, snapToleranceM * 16));
+  for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
+    const poly = polylines[pIdx]!;
+    for (let s = 0; s < poly.points.length - 1; s += 1) {
+      const a = poly.points[s]!;
+      const b = poly.points[s + 1]!;
+      const entryId = segEntries.length;
+      segEntries.push({
+        polyIdx: pIdx,
+        segIdx: s,
+        a,
+        b,
+        isTunnel: poly.isTunnel,
+      });
+      segGrid.insert(
+        entryId,
+        Math.min(a.x, b.x),
+        Math.max(a.x, b.x),
+        Math.min(a.z, b.z),
+        Math.max(a.z, b.z),
+      );
+    }
+  }
+
   collectTJunctionSplits(
     polylines,
     nodes,
+    nodeGrid,
     tunnelNodeIds,
     nonTunnelNodeIds,
     snapToleranceM,
@@ -195,6 +222,8 @@ export function buildRoadGraphFromGeoJson(
   );
   collectCrossingSplits(
     polylines,
+    segEntries,
+    segGrid,
     tunnelNodeIds,
     nonTunnelNodeIds,
     gradeSeparationM,
@@ -203,6 +232,8 @@ export function buildRoadGraphFromGeoJson(
   );
   collectIntermediateVertexSnaps(
     polylines,
+    segEntries,
+    segGrid,
     endpointNodeIds,
     tunnelNodeIds,
     nonTunnelNodeIds,
@@ -298,9 +329,18 @@ export function projectPointToSegment2D(
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
 
+interface IndexedSegment {
+  readonly polyIdx: number;
+  readonly segIdx: number;
+  readonly a: WorldPoint;
+  readonly b: WorldPoint;
+  readonly isTunnel: boolean;
+}
+
 function collectTJunctionSplits(
   polylines: readonly RawPolyline[],
   nodes: readonly MutableNode[],
+  nodeGrid: SpatialBoxGrid,
   tunnelNodeIds: ReadonlySet<string>,
   nonTunnelNodeIds: ReadonlySet<string>,
   snapToleranceM: number,
@@ -318,8 +358,14 @@ function collectTJunctionSplits(
     for (let s = 0; s < poly.points.length - 1; s += 1) {
       const a = poly.points[s]!;
       const b = poly.points[s + 1]!;
-      for (const node of nodes) {
-        // トンネルと非トンネル間の途中 T 字スナップを防止（共有坑口端点のみ許可）
+      const candIds = nodeGrid.query(
+        Math.min(a.x, b.x) - snapToleranceM,
+        Math.max(a.x, b.x) + snapToleranceM,
+        Math.min(a.z, b.z) - snapToleranceM,
+        Math.max(a.z, b.z) + snapToleranceM,
+      );
+      for (const nIdx of candIds) {
+        const node = nodes[nIdx]!;
         if (!allowedNodeIds.has(node.id)) continue;
         const proj = projectPointToSegment2D(node, a, b);
         const normalized = normalizePolylineSplit(
@@ -342,6 +388,8 @@ function collectTJunctionSplits(
 
 function collectCrossingSplits(
   polylines: readonly RawPolyline[],
+  segEntries: readonly IndexedSegment[],
+  segGrid: SpatialBoxGrid,
   tunnelNodeIds: Set<string>,
   nonTunnelNodeIds: Set<string>,
   gradeSeparationM: number,
@@ -357,49 +405,54 @@ function collectCrossingSplits(
     nodeId: string,
   ) => void,
 ): void {
-  for (let i = 0; i < polylines.length; i += 1) {
-    const polyA = polylines[i]!;
+  for (let ea = 0; ea < segEntries.length; ea += 1) {
+    const segA = segEntries[ea]!;
+    const polyA = polylines[segA.polyIdx]!;
     const allowedNodeIds = polyA.isTunnel ? tunnelNodeIds : nonTunnelNodeIds;
-    for (let j = i + 1; j < polylines.length; j += 1) {
-      const polyB = polylines[j]!;
-      // トンネルと非トンネルの途中交差分割を防止（共有坑口端点は事前統合済み）
-      if (polyA.isTunnel !== polyB.isTunnel) continue;
-      for (let sa = 0; sa < polyA.points.length - 1; sa += 1) {
-        const a1 = polyA.points[sa]!;
-        const a2 = polyA.points[sa + 1]!;
-        for (let sb = 0; sb < polyB.points.length - 1; sb += 1) {
-          const b1 = polyB.points[sb]!;
-          const b2 = polyB.points[sb + 1]!;
-          const hit = intersectSegments2D(a1, a2, b1, b2);
-          if (!hit) continue;
-          const yA = a1.y + (a2.y - a1.y) * hit.ta;
-          const yB = b1.y + (b2.y - b1.y) * hit.tb;
-          if (Math.abs(yA - yB) > gradeSeparationM) {
-            // 立体交差は結合しない
-            continue;
-          }
-          const normA = normalizePolylineSplit(sa, hit.ta, polyA.points.length);
-          const normB = normalizePolylineSplit(sb, hit.tb, polyB.points.length);
-          if (!normA && !normB) continue;
-          const node = getOrCreateScopedNode(
-            { x: hit.x, y: (yA + yB) * 0.5, z: hit.z },
-            polyA.layerId,
-            allowedNodeIds,
-          );
-          if (normA) {
-            addSplit(i, normA.segIndex, normA.t, node.id);
-          }
-          if (normB) {
-            addSplit(j, normB.segIndex, normB.t, node.id);
-          }
-        }
+    const candIds = segGrid.query(
+      Math.min(segA.a.x, segA.b.x) - ROUTING_EPSILON,
+      Math.max(segA.a.x, segA.b.x) + ROUTING_EPSILON,
+      Math.min(segA.a.z, segA.b.z) - ROUTING_EPSILON,
+      Math.max(segA.a.z, segA.b.z) + ROUTING_EPSILON,
+    );
+    for (const eb of candIds) {
+      if (eb <= ea) continue;
+      const segB = segEntries[eb]!;
+      if (segB.polyIdx === segA.polyIdx || segA.isTunnel !== segB.isTunnel) {
+        continue;
       }
+      const hit = intersectSegments2D(segA.a, segA.b, segB.a, segB.b);
+      if (!hit) continue;
+      const yA = segA.a.y + (segA.b.y - segA.a.y) * hit.ta;
+      const yB = segB.a.y + (segB.b.y - segB.a.y) * hit.tb;
+      if (Math.abs(yA - yB) > gradeSeparationM) continue;
+      const polyB = polylines[segB.polyIdx]!;
+      const normA = normalizePolylineSplit(
+        segA.segIdx,
+        hit.ta,
+        polyA.points.length,
+      );
+      const normB = normalizePolylineSplit(
+        segB.segIdx,
+        hit.tb,
+        polyB.points.length,
+      );
+      if (!normA && !normB) continue;
+      const node = getOrCreateScopedNode(
+        { x: hit.x, y: (yA + yB) * 0.5, z: hit.z },
+        polyA.layerId,
+        allowedNodeIds,
+      );
+      if (normA) addSplit(segA.polyIdx, normA.segIndex, normA.t, node.id);
+      if (normB) addSplit(segB.polyIdx, normB.segIndex, normB.t, node.id);
     }
   }
 }
 
 function collectIntermediateVertexSnaps(
   polylines: readonly RawPolyline[],
+  segEntries: readonly IndexedSegment[],
+  segGrid: SpatialBoxGrid,
   endpointNodeIds: readonly { start: string; end: string }[],
   tunnelNodeIds: Set<string>,
   nonTunnelNodeIds: Set<string>,
@@ -421,33 +474,38 @@ function collectIntermediateVertexSnaps(
     const polyA = polylines[i]!;
     if (polyA.points.length < 3) continue;
     const allowedNodeIds = polyA.isTunnel ? tunnelNodeIds : nonTunnelNodeIds;
-    for (let j = 0; j < polylines.length; j += 1) {
-      if (i === j) continue;
-      const polyB = polylines[j]!;
-      // 同一トンネル属性同士のみ中間頂点近接スナップを補完する
-      if (polyA.isTunnel !== polyB.isTunnel) continue;
-      for (let va = 1; va < polyA.points.length - 1; va += 1) {
-        const pt = polyA.points[va]!;
-        for (let sb = 0; sb < polyB.points.length - 1; sb += 1) {
-          const b1 = polyB.points[sb]!;
-          const b2 = polyB.points[sb + 1]!;
-          const proj = projectPointToSegment2D(pt, b1, b2);
-          if (proj.distanceM > snapToleranceM) continue;
-          const interpY = b1.y + (b2.y - b1.y) * proj.t;
-          if (Math.abs(pt.y - interpY) > gradeSeparationM) continue;
-          const normB = normalizePolylineSplit(sb, proj.t, polyB.points.length);
-          if (!normB) {
-            const endNodeId =
-              sb === 0 && proj.t <= ROUTING_EPSILON
-                ? endpointNodeIds[j]!.start
-                : endpointNodeIds[j]!.end;
-            addSplit(i, va - 1, 1, endNodeId);
-            continue;
-          }
-          const node = getOrCreateScopedNode(pt, polyA.layerId, allowedNodeIds);
-          addSplit(i, va - 1, 1, node.id);
-          addSplit(j, normB.segIndex, normB.t, node.id);
+    for (let va = 1; va < polyA.points.length - 1; va += 1) {
+      const pt = polyA.points[va]!;
+      const candIds = segGrid.query(
+        pt.x - snapToleranceM,
+        pt.x + snapToleranceM,
+        pt.z - snapToleranceM,
+        pt.z + snapToleranceM,
+      );
+      for (const eb of candIds) {
+        const segB = segEntries[eb]!;
+        if (segB.polyIdx === i || polyA.isTunnel !== segB.isTunnel) continue;
+        const proj = projectPointToSegment2D(pt, segB.a, segB.b);
+        if (proj.distanceM > snapToleranceM) continue;
+        const interpY = segB.a.y + (segB.b.y - segB.a.y) * proj.t;
+        if (Math.abs(pt.y - interpY) > gradeSeparationM) continue;
+        const polyB = polylines[segB.polyIdx]!;
+        const normB = normalizePolylineSplit(
+          segB.segIdx,
+          proj.t,
+          polyB.points.length,
+        );
+        if (!normB) {
+          const endNodeId =
+            segB.segIdx === 0 && proj.t <= ROUTING_EPSILON
+              ? endpointNodeIds[segB.polyIdx]!.start
+              : endpointNodeIds[segB.polyIdx]!.end;
+          addSplit(i, va - 1, 1, endNodeId);
+          continue;
         }
+        const node = getOrCreateScopedNode(pt, polyA.layerId, allowedNodeIds);
+        addSplit(i, va - 1, 1, node.id);
+        addSplit(segB.polyIdx, normB.segIndex, normB.t, node.id);
       }
     }
   }
@@ -512,6 +570,7 @@ function buildEdgesFromPolylines(
           targetNode.id,
           currentPoints,
           poly,
+          computePolylineLength3D,
         );
         currentFromId = targetNode.id;
         currentPoints = [targetPt];
@@ -532,254 +591,16 @@ function buildEdgesFromPolylines(
         ) {
           currentPoints.push(endPt);
         }
-        pushEdgeIfValid(edges, currentFromId, endNode.id, currentPoints, poly);
+        pushEdgeIfValid(
+          edges,
+          currentFromId,
+          endNode.id,
+          currentPoints,
+          poly,
+          computePolylineLength3D,
+        );
       }
     }
   }
   return edges;
-}
-
-function extractPolylines(
-  inputs: readonly RoadGraphInputLayer[],
-  options: BuildRoadGraphOptions,
-  defaultOneWay: boolean,
-): RawPolyline[] {
-  const hasPlanarCoords =
-    options.coordinateTransform !== undefined &&
-    inputs.some((input) => isPlanarWorldGeoJson(input.collection));
-  const activeTransform = hasPlanarCoords
-    ? undefined
-    : options.coordinateTransform;
-
-  const result: RawPolyline[] = [];
-  for (const input of inputs) {
-    for (const feature of input.collection.features) {
-      const { geometry, properties } = feature;
-      if (
-        properties.category === "railway" ||
-        properties.featureKind === "railway"
-      ) {
-        continue;
-      }
-      const oneWay =
-        typeof properties.oneWay === "boolean"
-          ? properties.oneWay
-          : defaultOneWay;
-      const widthM =
-        typeof properties.widthM === "number" &&
-        Number.isFinite(properties.widthM)
-          ? properties.widthM
-          : undefined;
-      const name =
-        typeof properties.name === "string" && properties.name.length > 0
-          ? properties.name
-          : undefined;
-      const roadClass = parseRoadClass(properties.roadClass);
-      const allowedModes = parseAllowedModes(properties.allowedModes);
-      const speedLimitKmh =
-        typeof properties.speedLimitKmh === "number" &&
-        Number.isFinite(properties.speedLimitKmh) &&
-        properties.speedLimitKmh > 0
-          ? properties.speedLimitKmh
-          : undefined;
-      const supportCount =
-        typeof properties.supportCount === "number" &&
-        Number.isFinite(properties.supportCount) &&
-        properties.supportCount >= 0
-          ? properties.supportCount
-          : undefined;
-      const routeId =
-        typeof properties.routeId === "string" && properties.routeId.length > 0
-          ? properties.routeId
-          : typeof properties.RouteId === "string" &&
-              properties.RouteId.length > 0
-            ? properties.RouteId
-            : undefined;
-      const routeColor =
-        typeof properties.routeColor === "string" &&
-        properties.routeColor.length > 0
-          ? properties.routeColor
-          : typeof properties.color === "string" && properties.color.length > 0
-            ? properties.color
-            : undefined;
-      const structureInfo = parseRoadStructure(
-        properties.structure,
-        properties.isTunnel,
-      );
-      const junction =
-        properties.junction === "roundabout" ? "roundabout" : undefined;
-      const lineLists =
-        geometry.type === "LineString"
-          ? [geometry.coordinates]
-          : geometry.type === "MultiLineString"
-            ? geometry.coordinates
-            : [];
-      for (const line of lineLists) {
-        const pts = convertPositionsToWorld(line, activeTransform);
-        if (pts.length >= 2) {
-          result.push({
-            layerId: input.layerId,
-            points: pts,
-            oneWay,
-            isTunnel: structureInfo.isTunnel,
-            ...(structureInfo.structure
-              ? { structure: structureInfo.structure }
-              : {}),
-            ...(structureInfo.isTunnelOutput !== undefined
-              ? { isTunnelOutput: structureInfo.isTunnelOutput }
-              : {}),
-            ...(junction ? { junction } : {}),
-            ...(widthM !== undefined ? { widthM } : {}),
-            ...(name ? { name } : {}),
-            ...(roadClass ? { roadClass } : {}),
-            ...(allowedModes ? { allowedModes } : {}),
-            ...(speedLimitKmh !== undefined ? { speedLimitKmh } : {}),
-            ...(supportCount !== undefined ? { supportCount } : {}),
-            ...(routeId ? { routeId } : {}),
-            ...(routeColor ? { routeColor } : {}),
-          });
-        }
-      }
-    }
-  }
-  return result;
-}
-
-function convertPositionsToWorld(
-  positions: readonly GeoPosition[],
-  transform?: WorldCoordinateTransform,
-): WorldPoint[] {
-  if (!transform) {
-    return positions.map((pos) => ({ x: pos[0], z: pos[1], y: pos[2] ?? 0 }));
-  }
-  return positions.map((pos) =>
-    geoToWorld({ lon: pos[0], lat: pos[1], alt: pos[2] ?? 0 }, transform),
-  );
-}
-
-function pushEdgeIfValid(
-  edges: RoadEdge[],
-  fromId: string,
-  toId: string,
-  points: readonly WorldPoint[],
-  poly: RawPolyline,
-): void {
-  if (fromId === toId || points.length < 2) return;
-  const lengthM = computePolylineLength3D(points);
-  if (lengthM <= ROUTING_EPSILON) return;
-  edges.push({
-    id: `e${edges.length}`,
-    from: fromId,
-    to: toId,
-    oneWay: poly.oneWay,
-    lengthM,
-    layerId: poly.layerId,
-    points: [...points],
-    ...(poly.widthM !== undefined ? { widthM: poly.widthM } : {}),
-    ...(poly.name ? { name: poly.name } : {}),
-    ...(poly.roadClass ? { roadClass: poly.roadClass } : {}),
-    ...(poly.allowedModes ? { allowedModes: [...poly.allowedModes] } : {}),
-    ...(poly.speedLimitKmh !== undefined
-      ? { speedLimitKmh: poly.speedLimitKmh }
-      : {}),
-    ...(poly.supportCount !== undefined
-      ? { supportCount: poly.supportCount }
-      : {}),
-    ...(poly.routeId ? { routeId: poly.routeId } : {}),
-    ...(poly.routeColor ? { routeColor: poly.routeColor } : {}),
-    ...(poly.structure ? { structure: poly.structure } : {}),
-    ...(poly.isTunnelOutput !== undefined
-      ? { isTunnel: poly.isTunnelOutput }
-      : {}),
-    ...(poly.junction ? { junction: poly.junction } : {}),
-  });
-}
-
-function parseRoadStructure(
-  rawStructure: unknown,
-  rawIsTunnel: unknown,
-): { structure?: RoadStructure; isTunnel: boolean; isTunnelOutput?: boolean } {
-  const parsed: RoadStructure | undefined =
-    rawStructure === "surface" ||
-    rawStructure === "bridge" ||
-    rawStructure === "tunnel"
-      ? rawStructure
-      : undefined;
-  if (parsed === "tunnel") {
-    return { structure: "tunnel", isTunnel: true, isTunnelOutput: true };
-  }
-  if (rawIsTunnel === true) {
-    return {
-      structure: parsed ?? "tunnel",
-      isTunnel: true,
-      isTunnelOutput: true,
-    };
-  }
-  if (rawIsTunnel === false) {
-    return {
-      ...(parsed ? { structure: parsed } : {}),
-      isTunnel: false,
-      isTunnelOutput: false,
-    };
-  }
-  return { ...(parsed ? { structure: parsed } : {}), isTunnel: false };
-}
-
-function parseRoadClass(
-  raw: unknown,
-): "arterial" | "street" | "footway" | "transit" | undefined {
-  return raw === "arterial" ||
-    raw === "street" ||
-    raw === "footway" ||
-    raw === "transit"
-    ? raw
-    : undefined;
-}
-
-function parseAllowedModes(raw: unknown): readonly TravelMode[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const modes: TravelMode[] = [];
-  for (const item of raw) {
-    if (
-      (item === "driving" || item === "transit" || item === "walking") &&
-      !modes.includes(item)
-    ) {
-      modes.push(item);
-    }
-  }
-  return modes.length > 0 ? modes : undefined;
-}
-
-function intersectSegments2D(
-  a1: WorldPoint,
-  a2: WorldPoint,
-  b1: WorldPoint,
-  b2: WorldPoint,
-): { x: number; z: number; ta: number; tb: number } | null {
-  const dax = a2.x - a1.x;
-  const daz = a2.z - a1.z;
-  const dbx = b2.x - b1.x;
-  const dbz = b2.z - b1.z;
-  const denom = dax * dbz - daz * dbx;
-  if (Math.abs(denom) <= ROUTING_EPSILON) return null;
-  const rx = b1.x - a1.x;
-  const rz = b1.z - a1.z;
-  const ta = (rx * dbz - rz * dbx) / denom;
-  const tb = (rx * daz - rz * dax) / denom;
-  if (
-    ta < -ROUTING_EPSILON ||
-    ta > 1 + ROUTING_EPSILON ||
-    tb < -ROUTING_EPSILON ||
-    tb > 1 + ROUTING_EPSILON
-  ) {
-    return null;
-  }
-  const clampedTa = Math.min(1, Math.max(0, ta));
-  const clampedTb = Math.min(1, Math.max(0, tb));
-  return {
-    x: a1.x + clampedTa * dax,
-    z: a1.z + clampedTa * daz,
-    ta: clampedTa,
-    tb: clampedTb,
-  };
 }

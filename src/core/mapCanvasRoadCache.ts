@@ -8,6 +8,7 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
+import { FOOTWAY_MIN_ZOOM } from "./geoHitTest.ts";
 import { getFeatureGeoBounds, intersectsGeoBounds } from "./mapCanvasBounds.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
@@ -24,8 +25,7 @@ import type {
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
-/** 歩道描画の最小ズームレベル */
-export const FOOTWAY_MIN_ZOOM = 14.5;
+export { FOOTWAY_MIN_ZOOM };
 
 const roadLayerCache = new WeakMap<MapFeatureCollection, CachedRoadLayerData>();
 
