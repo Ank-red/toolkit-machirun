@@ -231,7 +231,7 @@ describe("bounds/constraints: 動的最小ズーム・領域クランプ・視�
 
   test("MapCanvas.svelte が north-up 時に yawDeg を読まず、layers 更新で視点をリセットしない", () => {
     const source = readFileSync(
-      path.join(ROOT_DIR, "src", "components", "MapCanvas.svelte"),
+      path.join(ROOT_DIR, "dist", "components", "MapCanvas.svelte"),
       "utf8",
     );
     expect(source).toContain("bearingDeg = 0;");

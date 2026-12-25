@@ -6,7 +6,7 @@ import {
 } from "./poseMotionDetector.js";
 import { worldToGeo } from "./geo.js";
 import { computeHeadingDeg } from "./routing.js";
-import { normalizeMotionHint } from "./telemetryHelpers.js";
+import { normalizeMotionHint } from "./telemetryCrypto.js";
 
 export {
   CameraPoseMotionDetector,

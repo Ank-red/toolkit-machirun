@@ -26,11 +26,11 @@ import {
   SALT_BYTES,
   TELEMETRY_HKDF_INFO,
   toArrayBuffer,
-} from "./telemetryHelpers.ts";
+} from "./telemetryCrypto.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
-import type { BufferedTelemetrySample } from "./telemetryHelpers.ts";
+import type { BufferedTelemetrySample } from "./telemetryCrypto.ts";
 import type {
   EncryptedTelemetryEnvelope,
   PositionSample,

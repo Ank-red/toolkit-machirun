@@ -16,7 +16,7 @@ import {
 } from "./poseMotionDetector.ts";
 import { worldToGeo } from "./geo.ts";
 import { computeHeadingDeg } from "./routing.ts";
-import { normalizeMotionHint } from "./telemetryHelpers.ts";
+import { normalizeMotionHint } from "./telemetryCrypto.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 

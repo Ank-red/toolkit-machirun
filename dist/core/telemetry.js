@@ -15,7 +15,7 @@ import {
   SALT_BYTES,
   TELEMETRY_HKDF_INFO,
   toArrayBuffer,
-} from "./telemetryHelpers.js";
+} from "./telemetryCrypto.js";
 
 export { TELEMETRY_HKDF_INFO };
 export const TELEMETRY_ALGORITHM = "ECDH-P256-HKDF-SHA256-AES-256-GCM";

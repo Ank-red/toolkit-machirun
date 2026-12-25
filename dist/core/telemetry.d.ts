@@ -6,7 +6,7 @@
  * - **最小収集**: プレイヤー名・ワールド ID を保持せず、揮発ランダムセッション ID と丸め時刻のみ保持。
  * - **WebCrypto 標準のみ**: Ephemeral ECDH P-256 → HKDF-SHA256 → AES-256-GCM で封筒化する。
  */
-import { TELEMETRY_HKDF_INFO } from "./telemetryHelpers.js";
+import { TELEMETRY_HKDF_INFO } from "./telemetryCrypto.js";
 import type {
   EncryptedTelemetryEnvelope,
   PositionSample,
