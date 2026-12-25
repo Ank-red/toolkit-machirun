@@ -6,7 +6,6 @@
 import type {
   CategoryVisualSpec,
   GeoPosition,
-  MapFeature,
   MapFeatureHit,
   MapLayerCategory,
   MapLayerSource,
@@ -73,13 +72,4 @@ export declare function findNearestPlaceAtScreenPointWithResolver(
   resolveCategory: CategoryResolver,
   options?: FindNearestPlaceOptions,
 ): MapFeatureHit | null;
-/**
- * 地物の代表中心地理座標を抽出する
- *
- * @param feature 対象地物
- * @returns `[lon, lat]` または `[lon, lat, alt]`（抽出不能時は `null`）
- */
-export declare function extractFeatureCenter(
-  feature: MapFeature,
-): GeoPosition | null;
 export {};

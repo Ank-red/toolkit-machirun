@@ -8,16 +8,6 @@
 
 const DEFAULT_CELL_SIZE_M = 32;
 
-// ─── ④ 型・インターフェース定義 ─────────────────────────────
-
-/** 2D 軸並行境界ボックス付きのグリッド格納エントリ */
-export interface SpatialIndexBox {
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
-}
-
 // ─── ⑤ 公開クラス ───────────────────────────────────────────
 
 /**

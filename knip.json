@@ -1,0 +1,22 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/index.ts",
+    "src/svelte.ts",
+    "src/routing/index.ts",
+    "src/vr-minimap/index.ts",
+    "src/core/types.ts",
+    "src/core/geo.ts",
+    "src/core/layers.ts",
+    "src/core/cloud.ts",
+    "src/core/position.ts",
+    "src/core/telemetry.ts",
+    "scripts/*.ts",
+    "tests/**/*.test.ts"
+  ],
+  "project": ["src/**/*.{ts,svelte}", "scripts/**/*.ts", "tests/**/*.ts"],
+  "ignoreExportsUsedInFile": {
+    "interface": true,
+    "type": true
+  }
+}

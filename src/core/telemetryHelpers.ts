@@ -12,7 +12,7 @@ import type { TelemetryMotionHint, WorldBounds3D } from "./types.ts";
 export const TELEMETRY_HKDF_INFO = "ankred-machirun-telemetry-v1";
 
 /** P-256 非圧縮公開鍵のバイト長（0x04 + X 32B + Y 32B） */
-export const P256_RAW_PUBLIC_KEY_BYTES = 65;
+const P256_RAW_PUBLIC_KEY_BYTES = 65;
 
 /** HKDF ソルトのバイト長 */
 export const SALT_BYTES = 16;

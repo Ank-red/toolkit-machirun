@@ -95,7 +95,7 @@ export const MIN_LINE_LABEL_LENGTH_PX = 52;
 export const ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX = 220;
 
 /** 線地物カテゴリ別の最小ラベル表示ズームレベル */
-export const LABEL_MIN_ZOOM_BY_CATEGORY: Record<MapLayerCategory, number> = {
+const LABEL_MIN_ZOOM_BY_CATEGORY: Record<MapLayerCategory, number> = {
   "bus-stop": 15,
   landmark: 10.5,
   railway: 10.5,
@@ -231,7 +231,7 @@ export function screenAabbOverlaps(a: ScreenAabb, b: ScreenAabb): boolean {
  * @param heightPx 推定テキスト高（px）
  * @returns 余白込みのスクリーン AABB
  */
-export function computeLabelAabb(
+function computeLabelAabb(
   candidate: Pick<
     CanvasLabelCandidate,
     "x" | "y" | "align" | "baseline" | "paddingPx"

@@ -196,7 +196,7 @@ export function findNearestPlaceAtScreenPointWithResolver(
   }
   return bestNearby;
 }
-export function extractFeatureCenter(feature) {
+function extractFeatureCenter(feature) {
   const { geometry } = feature;
   switch (geometry.type) {
     case "Point":

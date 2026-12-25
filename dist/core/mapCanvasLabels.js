@@ -39,7 +39,7 @@ const DEFAULT_PADDING_PX = 3;
 const LABEL_PRE_CULL_MARGIN_PX = 140;
 export const MIN_LINE_LABEL_LENGTH_PX = 52;
 export const ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX = 220;
-export const LABEL_MIN_ZOOM_BY_CATEGORY = {
+const LABEL_MIN_ZOOM_BY_CATEGORY = {
   "bus-stop": 15,
   landmark: 10.5,
   railway: 10.5,
@@ -81,7 +81,7 @@ export function screenAabbOverlaps(a, b) {
     a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY
   );
 }
-export function computeLabelAabb(candidate, widthPx, heightPx) {
+function computeLabelAabb(candidate, widthPx, heightPx) {
   const pad = candidate.paddingPx ?? DEFAULT_PADDING_PX;
   let minX = candidate.x;
   if (candidate.align === "center") {

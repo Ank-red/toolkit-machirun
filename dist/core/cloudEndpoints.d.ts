@@ -11,8 +11,6 @@ import type {
   WorldCoordinateTransform,
   WorldPoint,
 } from "./types.js";
-/** スポット→道路エッジ／ノードのスナップ既定許容距離（メートル） */
-export declare const DEFAULT_MAX_SNAP_DISTANCE_M = 200;
 /** 地物から解決された道路上の接続アンカー */
 export interface ResolvedFeatureRouteAnchor {
   /** エッジ投影済み（またはノード参照）の 3D 接続座標 */

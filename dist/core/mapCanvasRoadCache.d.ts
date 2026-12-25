@@ -5,7 +5,6 @@
  * 道路種別昇順ソート結果を `WeakMap` へ保持し、毎フレームの配列再生成・全件ソートを廃止する。
  * レイヤー色・選択状態・ビューポート可視判定は描画時に動的に解決する。
  */
-import { FOOTWAY_MIN_ZOOM } from "./geoHitTest.js";
 import type {
   GeoBounds,
   GeoPosition,
@@ -15,7 +14,6 @@ import type {
   MapViewport,
   RoadStructure,
 } from "./types.js";
-export { FOOTWAY_MIN_ZOOM };
 /** 道路種別識別子 */
 export type RoadClassKind = "arterial" | "street" | "footway" | "transit";
 /** レイヤー色・選択状態から独立したキャッシュ済み道路セグメント */
