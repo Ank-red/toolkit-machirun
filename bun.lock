@@ -5,11 +5,11 @@
     "": {
       "name": "@ankred/toolkit-machirun",
       "devDependencies": {
-        "@ankred/toolkit-dev": "github:Ank-red/toolkit-dev#prime",
+        "@ankred/toolkit-dev": "^1.4.1",
         "@sveltejs/vite-plugin-svelte": "^7.4.0",
         "@tsconfig/svelte": "^5.0.9",
         "@types/bun": "^1.5.0",
-        "beercss": "^5.0.3",
+        "beercss": "^5.0.4",
         "knip": "^6.58.0",
         "svelte": "^5.63.0",
         "svelte-check": "^4.8.2",
@@ -27,7 +27,7 @@
     },
   },
   "packages": {
-    "@ankred/toolkit-dev": ["@ankred/toolkit-dev@github:Ank-red/toolkit-dev#923a799", { "bin": { "toolkit-dev": "cli.ts", "ank-dev": "cli.ts", "ank-release": "src/release.ts", "ank-context": "src/context.ts", "ank-release-notes": "src/releaseNotes.ts", "ank-changelog": "src/changelog.ts", "ank-ci-release": "src/ciRelease.ts", "ank-architecture": "src/architecture.ts" } }, "Ank-red-toolkit-dev-923a799", "sha512-nqpI60xKUx9QEg/tnCOGDmCANwQhNKaHmSe7uaEih29JOngDyl0ZEI0y6U5/25jW+MFl6QqpeOmAwYtCpSEzOA=="],
+    "@ankred/toolkit-dev": ["@ankred/toolkit-dev@1.4.1", "", { "bin": { "ank-dev": "cli.ts", "ank-verify": "src/verify.ts", "ank-context": "src/context.ts", "ank-release": "src/release.ts", "toolkit-dev": "cli.ts", "ank-changelog": "src/changelog.ts", "ank-ci-release": "src/ciRelease.ts", "ank-architecture": "src/architecture.ts", "ank-release-notes": "src/releaseNotes.ts" } }, "sha512-NZnWtR6AM1bHIY76k8FGE28Ecm3PbDM5Fhfcdq+tBWVB/nfNvn4YxMOprN+yKddtBCWXiGwkoA47hGNXzqJsKw=="],
 
     "@emnapi/core": ["@emnapi/core@2.0.0-beta.3", "", { "dependencies": { "@emnapi/wasi-threads": "2.2.0", "tslib": "^2.4.0" } }, "sha512-KA+gOBtbifRATmUa/Gpf5C2B2EJ0r4brHUT3XSgACeHREcuiObXH56xd+B3fFsEFbUT04VBEe6MuZiCtMp0tQg=="],
 
@@ -185,7 +185,7 @@
 
     "axobject-query": ["axobject-query@4.1.0", "", {}, "sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ=="],
 
-    "beercss": ["beercss@5.0.3", "", { "dependencies": { "material-dynamic-colors": "^1.1.4" } }, "sha512-d451Q/em0v+QJdymVPs9RP7tKwJbZiyv8TfvSeNT4ikbz65DJZu/rCwQllA5BHdQyn3g0yMW+QPQSQa2JYAz2A=="],
+    "beercss": ["beercss@5.0.4", "", { "dependencies": { "material-dynamic-colors": "^1.2.0" } }, "sha512-Fjh+l4f3HlqukGlE4WmEHQRcsDjLE9G/uhWobwxXm/8J/mTOT9N1SiYXgnmZDErMniiqhtxA3qP5ob5zEI1zjg=="],
 
     "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
