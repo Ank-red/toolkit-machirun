@@ -9,7 +9,8 @@ export class SpatialBoxGrid {
         ? cellSizeM
         : DEFAULT_CELL_SIZE_M;
   }
-  insert(id, minX, maxX, minZ, maxZ) {
+  insert(id, bounds) {
+    const { minX, maxX, minZ, maxZ } = bounds;
     const x0 = Math.floor(minX / this.#cellSize);
     const x1 = Math.floor(maxX / this.#cellSize);
     const z0 = Math.floor(minZ / this.#cellSize);

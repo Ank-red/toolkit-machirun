@@ -140,7 +140,7 @@ export function buildRoadGraphFromGeoJson(
       layerId,
     };
     nodes.push(created);
-    nodeGrid.insert(createdIdx, p.x, p.x, p.z, p.z);
+    nodeGrid.insert(createdIdx, { minX: p.x, maxX: p.x, minZ: p.z, maxZ: p.z });
     allowedNodeIds?.add(created.id);
     return created;
   };
@@ -179,59 +179,15 @@ export function buildRoadGraphFromGeoJson(
     return { start, end };
   });
 
-  const segEntries: Array<{
-    polyIdx: number;
-    segIdx: number;
-    a: WorldPoint;
-    b: WorldPoint;
-    isTunnel: boolean;
-  }> = [];
-  const segGrid = new SpatialBoxGrid(Math.max(32, snapToleranceM * 16));
-  for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
-    const poly = polylines[pIdx]!;
-    for (let s = 0; s < poly.points.length - 1; s += 1) {
-      const a = poly.points[s]!;
-      const b = poly.points[s + 1]!;
-      const entryId = segEntries.length;
-      segEntries.push({
-        polyIdx: pIdx,
-        segIdx: s,
-        a,
-        b,
-        isTunnel: poly.isTunnel,
-      });
-      segGrid.insert(
-        entryId,
-        Math.min(a.x, b.x),
-        Math.max(a.x, b.x),
-        Math.min(a.z, b.z),
-        Math.max(a.z, b.z),
-      );
-    }
-  }
+  const { segEntries, segGrid } = buildIndexedSegments(
+    polylines,
+    snapToleranceM,
+  );
 
-  collectTJunctionSplits(
+  const splitCtx: RoadSplitContext = {
     polylines,
     nodes,
     nodeGrid,
-    tunnelNodeIds,
-    nonTunnelNodeIds,
-    snapToleranceM,
-    gradeSeparationM,
-    addSplit,
-  );
-  collectCrossingSplits(
-    polylines,
-    segEntries,
-    segGrid,
-    tunnelNodeIds,
-    nonTunnelNodeIds,
-    gradeSeparationM,
-    getOrCreateNode,
-    addSplit,
-  );
-  collectIntermediateVertexSnaps(
-    polylines,
     segEntries,
     segGrid,
     endpointNodeIds,
@@ -239,9 +195,12 @@ export function buildRoadGraphFromGeoJson(
     nonTunnelNodeIds,
     snapToleranceM,
     gradeSeparationM,
-    getOrCreateNode,
+    getOrCreateScopedNode: getOrCreateNode,
     addSplit,
-  );
+  };
+  collectTJunctionSplits(splitCtx);
+  collectCrossingSplits(splitCtx);
+  collectIntermediateVertexSnaps(splitCtx);
 
   const nodeMap = new Map<string, MutableNode>();
   for (const n of nodes) nodeMap.set(n.id, n);
@@ -337,21 +296,71 @@ interface IndexedSegment {
   readonly isTunnel: boolean;
 }
 
-function collectTJunctionSplits(
+function buildIndexedSegments(
   polylines: readonly RawPolyline[],
-  nodes: readonly MutableNode[],
-  nodeGrid: SpatialBoxGrid,
-  tunnelNodeIds: ReadonlySet<string>,
-  nonTunnelNodeIds: ReadonlySet<string>,
   snapToleranceM: number,
-  gradeSeparationM: number,
-  addSplit: (
+): { segEntries: IndexedSegment[]; segGrid: SpatialBoxGrid } {
+  const segEntries: IndexedSegment[] = [];
+  const segGrid = new SpatialBoxGrid(Math.max(32, snapToleranceM * 16));
+  for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
+    const poly = polylines[pIdx]!;
+    for (let s = 0; s < poly.points.length - 1; s += 1) {
+      const a = poly.points[s]!;
+      const b = poly.points[s + 1]!;
+      const entryId = segEntries.length;
+      segEntries.push({
+        polyIdx: pIdx,
+        segIdx: s,
+        a,
+        b,
+        isTunnel: poly.isTunnel,
+      });
+      segGrid.insert(entryId, {
+        minX: Math.min(a.x, b.x),
+        maxX: Math.max(a.x, b.x),
+        minZ: Math.min(a.z, b.z),
+        maxZ: Math.max(a.z, b.z),
+      });
+    }
+  }
+  return { segEntries, segGrid };
+}
+
+interface RoadSplitContext {
+  readonly polylines: readonly RawPolyline[];
+  readonly nodes: readonly MutableNode[];
+  readonly nodeGrid: SpatialBoxGrid;
+  readonly segEntries: readonly IndexedSegment[];
+  readonly segGrid: SpatialBoxGrid;
+  readonly endpointNodeIds: readonly { start: string; end: string }[];
+  readonly tunnelNodeIds: Set<string>;
+  readonly nonTunnelNodeIds: Set<string>;
+  readonly snapToleranceM: number;
+  readonly gradeSeparationM: number;
+  readonly getOrCreateScopedNode: (
+    p: WorldPoint,
+    layerId: string,
+    allowedNodeIds: Set<string>,
+  ) => MutableNode;
+  readonly addSplit: (
     polyIdx: number,
     segIdx: number,
     t: number,
     nodeId: string,
-  ) => void,
-): void {
+  ) => void;
+}
+
+function collectTJunctionSplits(ctx: RoadSplitContext): void {
+  const {
+    polylines,
+    nodes,
+    nodeGrid,
+    tunnelNodeIds,
+    nonTunnelNodeIds,
+    snapToleranceM,
+    gradeSeparationM,
+    addSplit,
+  } = ctx;
   for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
     const poly = polylines[pIdx]!;
     const allowedNodeIds = poly.isTunnel ? tunnelNodeIds : nonTunnelNodeIds;
@@ -386,25 +395,17 @@ function collectTJunctionSplits(
   }
 }
 
-function collectCrossingSplits(
-  polylines: readonly RawPolyline[],
-  segEntries: readonly IndexedSegment[],
-  segGrid: SpatialBoxGrid,
-  tunnelNodeIds: Set<string>,
-  nonTunnelNodeIds: Set<string>,
-  gradeSeparationM: number,
-  getOrCreateScopedNode: (
-    p: WorldPoint,
-    layerId: string,
-    allowedNodeIds: Set<string>,
-  ) => MutableNode,
-  addSplit: (
-    polyIdx: number,
-    segIdx: number,
-    t: number,
-    nodeId: string,
-  ) => void,
-): void {
+function collectCrossingSplits(ctx: RoadSplitContext): void {
+  const {
+    polylines,
+    segEntries,
+    segGrid,
+    tunnelNodeIds,
+    nonTunnelNodeIds,
+    gradeSeparationM,
+    getOrCreateScopedNode,
+    addSplit,
+  } = ctx;
   for (let ea = 0; ea < segEntries.length; ea += 1) {
     const segA = segEntries[ea]!;
     const polyA = polylines[segA.polyIdx]!;
@@ -449,27 +450,19 @@ function collectCrossingSplits(
   }
 }
 
-function collectIntermediateVertexSnaps(
-  polylines: readonly RawPolyline[],
-  segEntries: readonly IndexedSegment[],
-  segGrid: SpatialBoxGrid,
-  endpointNodeIds: readonly { start: string; end: string }[],
-  tunnelNodeIds: Set<string>,
-  nonTunnelNodeIds: Set<string>,
-  snapToleranceM: number,
-  gradeSeparationM: number,
-  getOrCreateScopedNode: (
-    p: WorldPoint,
-    layerId: string,
-    allowedNodeIds: Set<string>,
-  ) => MutableNode,
-  addSplit: (
-    polyIdx: number,
-    segIdx: number,
-    t: number,
-    nodeId: string,
-  ) => void,
-): void {
+function collectIntermediateVertexSnaps(ctx: RoadSplitContext): void {
+  const {
+    polylines,
+    segEntries,
+    segGrid,
+    endpointNodeIds,
+    tunnelNodeIds,
+    nonTunnelNodeIds,
+    snapToleranceM,
+    gradeSeparationM,
+    getOrCreateScopedNode,
+    addSplit,
+  } = ctx;
   for (let i = 0; i < polylines.length; i += 1) {
     const polyA = polylines[i]!;
     if (polyA.points.length < 3) continue;
@@ -568,14 +561,14 @@ function buildEdgesFromPolylines(
         ) {
           currentPoints.push(targetPt);
         }
-        pushEdgeIfValid(
+        pushEdgeIfValid({
           edges,
-          currentFromId,
-          targetNode.id,
-          currentPoints,
+          fromId: currentFromId,
+          toId: targetNode.id,
+          points: currentPoints,
           poly,
-          computePolylineLength3D,
-        );
+          computeLength: computePolylineLength3D,
+        });
         currentFromId = targetNode.id;
         currentPoints = [targetPt];
       }
@@ -596,14 +589,14 @@ function buildEdgesFromPolylines(
         ) {
           currentPoints.push(endPt);
         }
-        pushEdgeIfValid(
+        pushEdgeIfValid({
           edges,
-          currentFromId,
-          endNode.id,
-          currentPoints,
+          fromId: currentFromId,
+          toId: endNode.id,
+          points: currentPoints,
           poly,
-          computePolylineLength3D,
-        );
+          computeLength: computePolylineLength3D,
+        });
       }
     }
   }

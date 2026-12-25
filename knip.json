@@ -15,6 +15,7 @@
     "tests/**/*.test.ts"
   ],
   "project": ["src/**/*.{ts,svelte}", "scripts/**/*.ts", "tests/**/*.ts"],
+  "ignoreDependencies": ["svelte-check"],
   "ignoreExportsUsedInFile": {
     "interface": true,
     "type": true

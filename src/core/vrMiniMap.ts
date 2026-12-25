@@ -191,33 +191,33 @@ export function computeAutoZoomMiniMapViewport(
     z: position.z,
   };
   const posGeo = worldToGeo(posWorld, coordinateTransform);
-  const bearingDeg = resolveBearingDeg(
+  const bearingDeg = resolveBearingDeg({
     headingUp,
     position,
     posWorld,
-    coordinateTransform,
-    options.routePlan ?? null,
-    options.routeProgress ?? null,
-  );
+    transform: coordinateTransform,
+    routePlan: options.routePlan ?? null,
+    routeProgress: options.routeProgress ?? null,
+  });
 
-  const upcoming = findUpcomingIntersection(
+  const upcoming = findUpcomingIntersection({
     posWorld,
     posGeo,
     bearingDeg,
-    coordinateTransform,
-    options.routePlan ?? null,
-    options.routeProgress ?? null,
-    options.roadGraph ?? null,
-  );
+    transform: coordinateTransform,
+    routePlan: options.routePlan ?? null,
+    routeProgress: options.routeProgress ?? null,
+    roadGraph: options.roadGraph ?? null,
+  });
 
-  const targetAheadM = computeTargetAheadM(
+  const targetAheadM = computeTargetAheadM({
     upcoming,
     posGeo,
     bearingDeg,
     widthPx,
     heightPx,
-    coordinateTransform,
-  );
+    transform: coordinateTransform,
+  });
 
   const rawZoom = clamp(
     aheadDistanceToZoom(targetAheadM, heightPx, posGeo.lat, tileSize),
@@ -267,14 +267,18 @@ function getRoadGraphDegreeMap(roadGraph: RoadGraph): Map<string, number> {
   return degree;
 }
 
-function resolveBearingDeg(
-  headingUp: boolean,
-  position: MiniMapPositionInput,
-  posWorld: WorldPoint,
-  transform: WorldCoordinateTransform,
-  routePlan: RoutePlan | null,
-  routeProgress: RouteProgress | null,
-): number {
+interface ResolveBearingParams {
+  readonly headingUp: boolean;
+  readonly position: MiniMapPositionInput;
+  readonly posWorld: WorldPoint;
+  readonly transform: WorldCoordinateTransform;
+  readonly routePlan: RoutePlan | null;
+  readonly routeProgress: RouteProgress | null;
+}
+
+function resolveBearingDeg(params: ResolveBearingParams): number {
+  const { headingUp, position, posWorld, transform, routePlan, routeProgress } =
+    params;
   if (!headingUp) return 0;
   if (position.yawDeg !== undefined && Number.isFinite(position.yawDeg)) {
     return wrap360(position.yawDeg);
@@ -318,15 +322,28 @@ function computeRouteTangentBearingDeg(
   );
 }
 
+interface UpcomingIntersectionParams {
+  readonly posWorld: WorldPoint;
+  readonly posGeo: GeoPoint;
+  readonly bearingDeg: number;
+  readonly transform: WorldCoordinateTransform;
+  readonly routePlan: RoutePlan | null;
+  readonly routeProgress: RouteProgress | null;
+  readonly roadGraph: RoadGraph | null;
+}
+
 function findUpcomingIntersection(
-  posWorld: WorldPoint,
-  posGeo: GeoPoint,
-  bearingDeg: number,
-  transform: WorldCoordinateTransform,
-  routePlan: RoutePlan | null,
-  routeProgress: RouteProgress | null,
-  roadGraph: RoadGraph | null,
+  params: UpcomingIntersectionParams,
 ): UpcomingIntersectionTarget | null {
+  const {
+    posWorld,
+    posGeo,
+    bearingDeg,
+    transform,
+    routePlan,
+    routeProgress,
+    roadGraph,
+  } = params;
   if (routePlan && routePlan.steps.length > 0) {
     const startIdx = Math.max(0, routeProgress?.nextStepIndex ?? 0);
     const stepOffsets = computeStepDistanceOffsets(routePlan);
@@ -351,13 +368,13 @@ function findUpcomingIntersection(
   }
 
   if (roadGraph && roadGraph.nodes.length > 0 && roadGraph.edges.length > 0) {
-    return findUpcomingRoadGraphIntersection(
+    return findUpcomingRoadGraphIntersection({
       posWorld,
       posGeo,
       bearingDeg,
       transform,
       roadGraph,
-    );
+    });
   }
 
   return null;
@@ -441,13 +458,18 @@ function findPointAtRouteOffset(
   return null;
 }
 
+interface UpcomingRoadGraphIntersectionParams {
+  readonly posWorld: WorldPoint;
+  readonly posGeo: GeoPoint;
+  readonly bearingDeg: number;
+  readonly transform: WorldCoordinateTransform;
+  readonly roadGraph: RoadGraph;
+}
+
 function findUpcomingRoadGraphIntersection(
-  posWorld: WorldPoint,
-  posGeo: GeoPoint,
-  bearingDeg: number,
-  transform: WorldCoordinateTransform,
-  roadGraph: RoadGraph,
+  params: UpcomingRoadGraphIntersectionParams,
 ): UpcomingIntersectionTarget | null {
+  const { posWorld, posGeo, bearingDeg, transform, roadGraph } = params;
   const degree = getRoadGraphDegreeMap(roadGraph);
 
   const rad = bearingDeg * DEG_TO_RAD;
@@ -498,14 +520,17 @@ function findUpcomingRoadGraphIntersection(
   return { point: nodePoint, lookaheadPoint, distanceM: bestDist };
 }
 
-function computeTargetAheadM(
-  upcoming: UpcomingIntersectionTarget | null,
-  posGeo: GeoPoint,
-  bearingDeg: number,
-  widthPx: number,
-  heightPx: number,
-  transform: WorldCoordinateTransform,
-): number {
+interface TargetAheadParams {
+  readonly upcoming: UpcomingIntersectionTarget | null;
+  readonly posGeo: GeoPoint;
+  readonly bearingDeg: number;
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly transform: WorldCoordinateTransform;
+}
+
+function computeTargetAheadM(params: TargetAheadParams): number {
+  const { upcoming, posGeo, bearingDeg, widthPx, heightPx, transform } = params;
   if (!upcoming || upcoming.distanceM > INTERSECTION_TRANSITION_START_M) {
     return DEFAULT_CRUISING_AHEAD_M;
   }
@@ -517,28 +542,33 @@ function computeTargetAheadM(
     1,
   );
   const baseAheadM = clamp(upcoming.distanceM + 35, 75, 245);
-  const requiredAheadM = computeFramingRequiredAheadM(
-    [upcoming.point, upcoming.lookaheadPoint],
+  const requiredAheadM = computeFramingRequiredAheadM({
+    targets: [upcoming.point, upcoming.lookaheadPoint],
     posGeo,
     bearingDeg,
     widthPx,
     heightPx,
     transform,
-  );
+  });
   const framingAheadM = Math.max(baseAheadM, requiredAheadM);
   return (
     DEFAULT_CRUISING_AHEAD_M + (framingAheadM - DEFAULT_CRUISING_AHEAD_M) * t
   );
 }
 
+interface FramingRequiredAheadParams {
+  readonly targets: readonly WorldPoint[];
+  readonly posGeo: GeoPoint;
+  readonly bearingDeg: number;
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly transform: WorldCoordinateTransform;
+}
+
 function computeFramingRequiredAheadM(
-  targets: readonly WorldPoint[],
-  posGeo: GeoPoint,
-  bearingDeg: number,
-  widthPx: number,
-  heightPx: number,
-  transform: WorldCoordinateTransform,
+  params: FramingRequiredAheadParams,
 ): number {
+  const { targets, posGeo, bearingDeg, widthPx, heightPx, transform } = params;
   const rad = bearingDeg * DEG_TO_RAD;
   const sinB = Math.sin(rad);
   const cosB = Math.cos(rad);

@@ -11,13 +11,11 @@ export {
   computeGeoBoundsFromFeatures,
   computeVisibleXyzTiles,
   convertWorldGeoJsonToCrs84,
-  DEFAULT_HIT_THRESHOLD_PX,
   DEFAULT_MAX_XYZ_TILES,
   DEFAULT_TILE_SIZE,
   DEFAULT_WORLD_COORDINATE_TRANSFORM,
   expandTileUrlTemplate,
   geoToWorld,
-  hitTestMapFeatures,
   isPlanarWorldGeoJson,
   lonLatToWebMercatorTile,
   MAX_MERCATOR_LAT,
@@ -26,6 +24,10 @@ export {
   webMercatorTileToGeoBounds,
   worldToGeo,
 } from "./core/geo.js";
+export {
+  DEFAULT_HIT_THRESHOLD_PX,
+  hitTestMapFeatures,
+} from "./core/geoHitTest.js";
 export {
   basemapToBackgroundConfig,
   DEFAULT_MAX_FEATURES,

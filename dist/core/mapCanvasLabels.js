@@ -217,15 +217,8 @@ export class CanvasLabelQueue {
     return drawn;
   }
 }
-export function enqueueLineLabel(
-  coords,
-  vp,
-  name,
-  category,
-  isSelected,
-  theme,
-  labelQueue,
-) {
+export function enqueueLineLabel(params) {
+  const { coords, vp, name, category, isSelected, theme, labelQueue } = params;
   const text = name?.trim();
   if (!text || coords.length < 2) return;
   if (!isSelected && vp.zoom < LABEL_MIN_ZOOM_BY_CATEGORY[category]) return;

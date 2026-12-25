@@ -81,11 +81,12 @@ export function intersectsGeoBounds(a, b) {
 export function computeEffectiveMinZoom(
   explicitMinZoom,
   maxBounds,
-  widthPx,
-  heightPx,
-  tileSize = DEFAULT_TILE_SIZE,
-  maxZoom = 20,
+  viewport,
+  options = {},
 ) {
+  const { widthPx, heightPx } = viewport;
+  const tileSize = options.tileSize ?? DEFAULT_TILE_SIZE;
+  const maxZoom = options.maxZoom ?? 20;
   const safeMin = Number.isFinite(explicitMinZoom) ? explicitMinZoom : 0;
   const safeMax = Number.isFinite(maxZoom) ? Math.max(safeMin, maxZoom) : 20;
   if (

@@ -4,13 +4,13 @@ import {
   computeGeoBoundsFromFeatures,
   computeVisibleXyzTiles,
   geoToWorld,
-  hitTestMapFeatures,
   lonLatToWebMercatorTile,
   projectGeoToScreen,
   unprojectScreenToGeo,
   webMercatorTileToGeoBounds,
   worldToGeo,
 } from "../src/core/geo.ts";
+import { hitTestMapFeatures } from "../src/core/geoHitTest.ts";
 import type {
   MapFeatureCollection,
   MapLayerSource,

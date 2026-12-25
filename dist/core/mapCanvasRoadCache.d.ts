@@ -96,15 +96,19 @@ export declare function getCachedRoadLayerData(
  * @param selectedLayerId 選択中地物の所属レイヤー ID
  * @returns 可視道路セグメントの描画項目配列
  */
+/** `resolveVisibleRoadSegments` の入力パラメータ */
+export interface ResolveVisibleRoadSegmentsParams {
+  readonly cachedSegments: readonly CachedRoadSegment[];
+  readonly vp: MapViewport;
+  readonly viewportBounds: GeoBounds;
+  readonly layerId: string;
+  readonly layerColor: string;
+  readonly defaultWidth: number;
+  readonly selectedFeature: MapFeature | null;
+  readonly selectedLayerId: string | null;
+}
 export declare function resolveVisibleRoadSegments(
-  cachedSegments: readonly CachedRoadSegment[],
-  vp: MapViewport,
-  viewportBounds: GeoBounds,
-  layerId: string,
-  layerColor: string,
-  defaultWidth: number,
-  selectedFeature: MapFeature | null,
-  selectedLayerId: string | null,
+  params: ResolveVisibleRoadSegmentsParams,
 ): RoadSegmentDrawItem[];
 /**
  * 選択中地物と候補地物が同一地物（異レイヤー連番 ID 衝突を考慮）か判定する

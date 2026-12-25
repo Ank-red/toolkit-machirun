@@ -80,16 +80,17 @@ export function getCachedRoadLayerData(collection) {
   roadLayerCache.set(collection, data);
   return data;
 }
-export function resolveVisibleRoadSegments(
-  cachedSegments,
-  vp,
-  viewportBounds,
-  layerId,
-  layerColor,
-  defaultWidth,
-  selectedFeature,
-  selectedLayerId,
-) {
+export function resolveVisibleRoadSegments(params) {
+  const {
+    cachedSegments,
+    vp,
+    viewportBounds,
+    layerId,
+    layerColor,
+    defaultWidth,
+    selectedFeature,
+    selectedLayerId,
+  } = params;
   const visible = [];
   for (const seg of cachedSegments) {
     const featureBounds = getFeatureGeoBounds(seg.feature);

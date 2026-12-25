@@ -7,10 +7,10 @@
  */
 
 import path from "node:path";
-import {
-  buildSvelteLibraryExports,
-  type BuildSvelteExportsOptions,
-  type SvelteComponentExportSpec,
+import { buildSvelteLibraryExports } from "@ankred/toolkit-dev/svelteExports";
+import type {
+  BuildSvelteExportsOptions,
+  SvelteComponentExportSpec,
 } from "@ankred/toolkit-dev/svelteExports";
 import { compile, compileModule } from "svelte/compiler";
 

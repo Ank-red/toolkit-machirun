@@ -38,13 +38,13 @@ export function hitTestMapFeatures(screen, layers, viewport, options = {}) {
           continue;
         }
       }
-      const hit = hitTestSingleFeature(
+      const hit = hitTestSingleFeature({
         screen,
-        layer.entry.id,
+        layerId: layer.entry.id,
         feature,
         viewport,
         thresholdPx,
-      );
+      });
       if (!hit) continue;
       if (hit.geometryType === "Point") {
         if (!bestPoint || hit.distancePx < bestPoint.distancePx) {
@@ -131,7 +131,8 @@ function computeHitQueryGeoBounds(screen, thresholdPx, viewport) {
   if (maxLon - minLon > 180) return null;
   return { minLon, minLat, maxLon, maxLat };
 }
-function hitTestSingleFeature(screen, layerId, feature, viewport, thresholdPx) {
+function hitTestSingleFeature(params) {
+  const { screen, layerId, feature, viewport, thresholdPx } = params;
   const { geometry } = feature;
   switch (geometry.type) {
     case "Point": {

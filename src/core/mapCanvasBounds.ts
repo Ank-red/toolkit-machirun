@@ -177,14 +177,22 @@ export function intersectsGeoBounds(a: GeoBounds, b: GeoBounds): boolean {
  * @param maxZoom 最大ズーム上限（既定 `20`）
  * @returns 実効最小ズームレベル
  */
+export interface EffectiveMinZoomOptions {
+  /** タイルサイズ（px、既定 `256`） */
+  readonly tileSize?: number;
+  /** 最大ズーム上限（既定 `20`） */
+  readonly maxZoom?: number;
+}
+
 export function computeEffectiveMinZoom(
   explicitMinZoom: number,
   maxBounds: GeoBounds | undefined,
-  widthPx: number,
-  heightPx: number,
-  tileSize: number = DEFAULT_TILE_SIZE,
-  maxZoom: number = 20,
+  viewport: { readonly widthPx: number; readonly heightPx: number },
+  options: EffectiveMinZoomOptions = {},
 ): number {
+  const { widthPx, heightPx } = viewport;
+  const tileSize = options.tileSize ?? DEFAULT_TILE_SIZE;
+  const maxZoom = options.maxZoom ?? 20;
   const safeMin = Number.isFinite(explicitMinZoom) ? explicitMinZoom : 0;
   const safeMax = Number.isFinite(maxZoom) ? Math.max(safeMin, maxZoom) : 20;
   if (

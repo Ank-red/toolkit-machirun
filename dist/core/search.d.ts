@@ -33,7 +33,7 @@ export interface FindNearestPlaceOptions {
 }
 /** カテゴリ解決コールバック型（循環 import 回避用内部型） */
 type CategoryResolver = (
-  category: MapLayerCategory | string | undefined,
+  category: MapLayerCategory | (string & {}) | undefined,
 ) => CategoryVisualSpec;
 /**
  * 表示・非表示を問わず全レイヤー横断で地図地物を検索する
@@ -65,11 +65,15 @@ export declare function searchMapFeaturesWithResolver(
  * @param options 許容距離・非表示 POI 逆引きフラグ
  * @returns 解決されたヒット情報（該当なし時は `null`）
  */
+/** `findNearestPlaceAtScreenPointWithResolver` の入力パラメータ */
+export interface FindNearestPlaceWithResolverParams {
+  readonly pointPx: ScreenPoint;
+  readonly layers: readonly MapLayerSource[];
+  readonly viewport: MapViewport;
+  readonly resolveCategory: CategoryResolver;
+  readonly options?: FindNearestPlaceOptions;
+}
 export declare function findNearestPlaceAtScreenPointWithResolver(
-  pointPx: ScreenPoint,
-  layers: readonly MapLayerSource[],
-  viewport: MapViewport,
-  resolveCategory: CategoryResolver,
-  options?: FindNearestPlaceOptions,
+  params: FindNearestPlaceWithResolverParams,
 ): MapFeatureHit | null;
 export {};

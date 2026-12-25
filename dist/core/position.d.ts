@@ -85,13 +85,6 @@ export type PositionListener = (snapshot: PositionSnapshot | null) => void;
 export declare class PositionTracker {
   #private;
   constructor(options?: PositionTrackerOptions);
-  /**
-   * 新しい位置サンプルを投入し、平滑化・方位補正後の最新スナップショットを返す
-   *
-   * @param sample 入力位置サンプル
-   * @returns 更新後のスナップショット
-   * @throws 座標または時刻が有限値でない場合
-   */
   pushSample(sample: PositionSample): PositionSnapshot;
   /**
    * 現在の最新スナップショットを取得する（未受信時は `null`）

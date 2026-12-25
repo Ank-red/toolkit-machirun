@@ -17,31 +17,41 @@ import type {
 /**
  * 検索ハイライトピンを親レイヤー非表示時でも前面へ描画する
  */
+/** `drawHighlightedFeaturesOverlay` の描画パラメータ */
+export interface HighlightedFeaturesOverlayParams {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly vp: MapViewport;
+  readonly highlighted: readonly MapSearchResult[] | undefined;
+  readonly theme: CanvasThemeColors;
+  readonly labelQueue: CanvasLabelQueue;
+}
 export declare function drawHighlightedFeaturesOverlay(
-  ctx: CanvasRenderingContext2D,
-  vp: MapViewport,
-  highlighted: readonly MapSearchResult[] | undefined,
-  theme: CanvasThemeColors,
-  labelQueue: CanvasLabelQueue,
+  params: HighlightedFeaturesOverlayParams,
 ): void;
 /**
  * 経路計画（マルチモーダル区間または単一線）を描画する
  */
-export declare function drawRouteOverlay(
-  ctx: CanvasRenderingContext2D,
-  vp: MapViewport,
-  routePlan: RoutePlan | null,
-  transform: WorldCoordinateTransform | undefined,
-  theme: CanvasThemeColors,
-  labelQueue: CanvasLabelQueue,
-): void;
+/** `drawRouteOverlay` の描画パラメータ */
+export interface RouteOverlayParams {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly vp: MapViewport;
+  readonly routePlan: RoutePlan | null;
+  readonly transform: WorldCoordinateTransform | undefined;
+  readonly theme: CanvasThemeColors;
+  readonly labelQueue: CanvasLabelQueue;
+}
+export declare function drawRouteOverlay(params: RouteOverlayParams): void;
 /**
  * 現在地ドットと回転整合済みの方位矢印を描画する
  */
+/** `drawCurrentPositionOverlay` の描画パラメータ */
+export interface CurrentPositionOverlayParams {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly vp: MapViewport;
+  readonly position: PositionSample | PositionSnapshot | null;
+  readonly transform: WorldCoordinateTransform | undefined;
+  readonly primaryColor: string;
+}
 export declare function drawCurrentPositionOverlay(
-  ctx: CanvasRenderingContext2D,
-  vp: MapViewport,
-  position: PositionSample | PositionSnapshot | null,
-  transform: WorldCoordinateTransform | undefined,
-  primaryColor: string,
+  params: CurrentPositionOverlayParams,
 ): void;

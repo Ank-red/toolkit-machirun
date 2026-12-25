@@ -240,12 +240,12 @@ export async function fetchCloudMapBundle(
     if (!catalogUrl) {
       throw new Error("catalogUrl が許可されない URL 形式です。");
     }
-    const rawCatalog = await fetchJson(
+    const rawCatalog = await fetchJson({
       fetchFn,
-      catalogUrl,
-      options.signal,
+      rawUrl: catalogUrl,
+      signal: options.signal,
       cacheBuster,
-    );
+    });
     catalog = normalizeMapCatalog(rawCatalog, catalogUrl);
     const targetWorldId = options.worldId ?? catalog.defaultWorldId;
     world = catalog.worlds.find((entry) => entry.id === targetWorldId) ?? null;
@@ -261,12 +261,12 @@ export async function fetchCloudMapBundle(
     );
   }
 
-  const rawManifest = await fetchJson(
+  const rawManifest = await fetchJson({
     fetchFn,
-    targetManifestUrl,
-    options.signal,
+    rawUrl: targetManifestUrl,
+    signal: options.signal,
     cacheBuster,
-  );
+  });
   const manifest = normalizeMapManifest(rawManifest, {
     manifestUrl: targetManifestUrl,
   });
@@ -280,13 +280,13 @@ export async function fetchCloudMapBundle(
 
   const layers = await Promise.all(
     manifest.layers.map(async (entry): Promise<MapLayerSource> => {
-      const rawGeo = await fetchJson(
+      const rawGeo = await fetchJson({
         fetchFn,
-        entry.url,
-        options.signal,
+        rawUrl: entry.url,
+        signal: options.signal,
         cacheBuster,
         versionToken,
-      );
+      });
       const parsed = parseSafeGeoJson(rawGeo);
       const collection = isPlanarWorldGeoJson(parsed)
         ? convertWorldGeoJsonToCrs84(parsed, coordinateTransform)
@@ -301,13 +301,13 @@ export async function fetchCloudMapBundle(
   let roadGraph: RoadGraph | null = null;
   if (manifest.roadGraphUrl) {
     try {
-      const rawGraph = await fetchJson(
+      const rawGraph = await fetchJson({
         fetchFn,
-        manifest.roadGraphUrl,
-        options.signal,
+        rawUrl: manifest.roadGraphUrl,
+        signal: options.signal,
         cacheBuster,
         versionToken,
-      );
+      });
       roadGraph = validateRoadGraph(rawGraph);
     } catch {
       roadGraph = null;
@@ -617,13 +617,16 @@ function appendQueryParam(rawUrl: string, key: string, value: string): string {
   return `${base}${base.includes("?") ? "&" : "?"}${encodeURIComponent(key)}=${encodeURIComponent(value)}${hash}`;
 }
 
-async function fetchJson(
-  fetchFn: typeof fetch,
-  rawUrl: string,
-  signal?: AbortSignal,
-  cacheBuster?: string,
-  versionToken?: string,
-): Promise<unknown> {
+interface FetchJsonParams {
+  readonly fetchFn: typeof fetch;
+  readonly rawUrl: string;
+  readonly signal?: AbortSignal;
+  readonly cacheBuster?: string;
+  readonly versionToken?: string;
+}
+
+async function fetchJson(params: FetchJsonParams): Promise<unknown> {
+  const { fetchFn, rawUrl, signal, cacheBuster, versionToken } = params;
   let url = versionToken ? appendQueryParam(rawUrl, "v", versionToken) : rawUrl;
   if (cacheBuster) url = appendQueryParam(url, "_cb", cacheBuster);
   const init: RequestInit | undefined =

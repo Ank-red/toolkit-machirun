@@ -201,16 +201,31 @@ export function getCachedRoadLayerData(
  * @param selectedLayerId 選択中地物の所属レイヤー ID
  * @returns 可視道路セグメントの描画項目配列
  */
+/** `resolveVisibleRoadSegments` の入力パラメータ */
+export interface ResolveVisibleRoadSegmentsParams {
+  readonly cachedSegments: readonly CachedRoadSegment[];
+  readonly vp: MapViewport;
+  readonly viewportBounds: GeoBounds;
+  readonly layerId: string;
+  readonly layerColor: string;
+  readonly defaultWidth: number;
+  readonly selectedFeature: MapFeature | null;
+  readonly selectedLayerId: string | null;
+}
+
 export function resolveVisibleRoadSegments(
-  cachedSegments: readonly CachedRoadSegment[],
-  vp: MapViewport,
-  viewportBounds: GeoBounds,
-  layerId: string,
-  layerColor: string,
-  defaultWidth: number,
-  selectedFeature: MapFeature | null,
-  selectedLayerId: string | null,
+  params: ResolveVisibleRoadSegmentsParams,
 ): RoadSegmentDrawItem[] {
+  const {
+    cachedSegments,
+    vp,
+    viewportBounds,
+    layerId,
+    layerColor,
+    defaultWidth,
+    selectedFeature,
+    selectedLayerId,
+  } = params;
   const visible: RoadSegmentDrawItem[] = [];
   for (const seg of cachedSegments) {
     const featureBounds = getFeatureGeoBounds(seg.feature);

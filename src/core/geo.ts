@@ -6,11 +6,8 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
-import { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures } from "./geoHitTest.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
 
-import type { HitTestOptions } from "./geoHitTest.ts";
 import type {
   GeoBounds,
   GeoPoint,
@@ -25,9 +22,6 @@ import type {
 } from "./types.ts";
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
-
-export { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures };
-export type { HitTestOptions };
 
 /** Web Mercator 投影の安全最大緯度（度） */
 export const MAX_MERCATOR_LAT = 85.0511287798066;

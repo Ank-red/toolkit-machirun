@@ -65,13 +65,20 @@ export declare function intersectsGeoBounds(
  * @param maxZoom 最大ズーム上限（既定 `20`）
  * @returns 実効最小ズームレベル
  */
+export interface EffectiveMinZoomOptions {
+  /** タイルサイズ（px、既定 `256`） */
+  readonly tileSize?: number;
+  /** 最大ズーム上限（既定 `20`） */
+  readonly maxZoom?: number;
+}
 export declare function computeEffectiveMinZoom(
   explicitMinZoom: number,
   maxBounds: GeoBounds | undefined,
-  widthPx: number,
-  heightPx: number,
-  tileSize?: number,
-  maxZoom?: number,
+  viewport: {
+    readonly widthPx: number;
+    readonly heightPx: number;
+  },
+  options?: EffectiveMinZoomOptions,
 ): number;
 /**
  * パン中心座標を `maxBounds`（＋外側余白比率）の範囲内へクランプする

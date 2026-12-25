@@ -29,11 +29,9 @@ export class SpatialBoxGrid {
    */
   insert(
     id: number,
-    minX: number,
-    maxX: number,
-    minZ: number,
-    maxZ: number,
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
   ): void {
+    const { minX, maxX, minZ, maxZ } = bounds;
     const x0 = Math.floor(minX / this.#cellSize);
     const x1 = Math.floor(maxX / this.#cellSize);
     const z0 = Math.floor(minZ / this.#cellSize);

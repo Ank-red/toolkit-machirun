@@ -49,7 +49,7 @@ export function buildRoadGraphFromGeoJson(inputs, options = {}) {
       layerId,
     };
     nodes.push(created);
-    nodeGrid.insert(createdIdx, p.x, p.x, p.z, p.z);
+    nodeGrid.insert(createdIdx, { minX: p.x, maxX: p.x, minZ: p.z, maxZ: p.z });
     allowedNodeIds?.add(created.id);
     return created;
   };
@@ -80,52 +80,14 @@ export function buildRoadGraphFromGeoJson(inputs, options = {}) {
     bucket.add(end);
     return { start, end };
   });
-  const segEntries = [];
-  const segGrid = new SpatialBoxGrid(Math.max(32, snapToleranceM * 16));
-  for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
-    const poly = polylines[pIdx];
-    for (let s = 0; s < poly.points.length - 1; s += 1) {
-      const a = poly.points[s];
-      const b = poly.points[s + 1];
-      const entryId = segEntries.length;
-      segEntries.push({
-        polyIdx: pIdx,
-        segIdx: s,
-        a,
-        b,
-        isTunnel: poly.isTunnel,
-      });
-      segGrid.insert(
-        entryId,
-        Math.min(a.x, b.x),
-        Math.max(a.x, b.x),
-        Math.min(a.z, b.z),
-        Math.max(a.z, b.z),
-      );
-    }
-  }
-  collectTJunctionSplits(
+  const { segEntries, segGrid } = buildIndexedSegments(
+    polylines,
+    snapToleranceM,
+  );
+  const splitCtx = {
     polylines,
     nodes,
     nodeGrid,
-    tunnelNodeIds,
-    nonTunnelNodeIds,
-    snapToleranceM,
-    gradeSeparationM,
-    addSplit,
-  );
-  collectCrossingSplits(
-    polylines,
-    segEntries,
-    segGrid,
-    tunnelNodeIds,
-    nonTunnelNodeIds,
-    gradeSeparationM,
-    getOrCreateNode,
-    addSplit,
-  );
-  collectIntermediateVertexSnaps(
-    polylines,
     segEntries,
     segGrid,
     endpointNodeIds,
@@ -133,9 +95,12 @@ export function buildRoadGraphFromGeoJson(inputs, options = {}) {
     nonTunnelNodeIds,
     snapToleranceM,
     gradeSeparationM,
-    getOrCreateNode,
+    getOrCreateScopedNode: getOrCreateNode,
     addSplit,
-  );
+  };
+  collectTJunctionSplits(splitCtx);
+  collectCrossingSplits(splitCtx);
+  collectIntermediateVertexSnaps(splitCtx);
   const nodeMap = new Map();
   for (const n of nodes) nodeMap.set(n.id, n);
   const edges = buildEdgesFromPolylines(
@@ -196,16 +161,43 @@ export function projectPointToSegment2D(p, a, b) {
   const z = a.z + t * dz;
   return { x, z, t, distanceM: Math.hypot(p.x - x, p.z - z) };
 }
-function collectTJunctionSplits(
-  polylines,
-  nodes,
-  nodeGrid,
-  tunnelNodeIds,
-  nonTunnelNodeIds,
-  snapToleranceM,
-  gradeSeparationM,
-  addSplit,
-) {
+function buildIndexedSegments(polylines, snapToleranceM) {
+  const segEntries = [];
+  const segGrid = new SpatialBoxGrid(Math.max(32, snapToleranceM * 16));
+  for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
+    const poly = polylines[pIdx];
+    for (let s = 0; s < poly.points.length - 1; s += 1) {
+      const a = poly.points[s];
+      const b = poly.points[s + 1];
+      const entryId = segEntries.length;
+      segEntries.push({
+        polyIdx: pIdx,
+        segIdx: s,
+        a,
+        b,
+        isTunnel: poly.isTunnel,
+      });
+      segGrid.insert(entryId, {
+        minX: Math.min(a.x, b.x),
+        maxX: Math.max(a.x, b.x),
+        minZ: Math.min(a.z, b.z),
+        maxZ: Math.max(a.z, b.z),
+      });
+    }
+  }
+  return { segEntries, segGrid };
+}
+function collectTJunctionSplits(ctx) {
+  const {
+    polylines,
+    nodes,
+    nodeGrid,
+    tunnelNodeIds,
+    nonTunnelNodeIds,
+    snapToleranceM,
+    gradeSeparationM,
+    addSplit,
+  } = ctx;
   for (let pIdx = 0; pIdx < polylines.length; pIdx += 1) {
     const poly = polylines[pIdx];
     const allowedNodeIds = poly.isTunnel ? tunnelNodeIds : nonTunnelNodeIds;
@@ -239,16 +231,17 @@ function collectTJunctionSplits(
     }
   }
 }
-function collectCrossingSplits(
-  polylines,
-  segEntries,
-  segGrid,
-  tunnelNodeIds,
-  nonTunnelNodeIds,
-  gradeSeparationM,
-  getOrCreateScopedNode,
-  addSplit,
-) {
+function collectCrossingSplits(ctx) {
+  const {
+    polylines,
+    segEntries,
+    segGrid,
+    tunnelNodeIds,
+    nonTunnelNodeIds,
+    gradeSeparationM,
+    getOrCreateScopedNode,
+    addSplit,
+  } = ctx;
   for (let ea = 0; ea < segEntries.length; ea += 1) {
     const segA = segEntries[ea];
     const polyA = polylines[segA.polyIdx];
@@ -292,18 +285,19 @@ function collectCrossingSplits(
     }
   }
 }
-function collectIntermediateVertexSnaps(
-  polylines,
-  segEntries,
-  segGrid,
-  endpointNodeIds,
-  tunnelNodeIds,
-  nonTunnelNodeIds,
-  snapToleranceM,
-  gradeSeparationM,
-  getOrCreateScopedNode,
-  addSplit,
-) {
+function collectIntermediateVertexSnaps(ctx) {
+  const {
+    polylines,
+    segEntries,
+    segGrid,
+    endpointNodeIds,
+    tunnelNodeIds,
+    nonTunnelNodeIds,
+    snapToleranceM,
+    gradeSeparationM,
+    getOrCreateScopedNode,
+    addSplit,
+  } = ctx;
   for (let i = 0; i < polylines.length; i += 1) {
     const polyA = polylines[i];
     if (polyA.points.length < 3) continue;
@@ -394,14 +388,14 @@ function buildEdgesFromPolylines(
         ) {
           currentPoints.push(targetPt);
         }
-        pushEdgeIfValid(
+        pushEdgeIfValid({
           edges,
-          currentFromId,
-          targetNode.id,
-          currentPoints,
+          fromId: currentFromId,
+          toId: targetNode.id,
+          points: currentPoints,
           poly,
-          computePolylineLength3D,
-        );
+          computeLength: computePolylineLength3D,
+        });
         currentFromId = targetNode.id;
         currentPoints = [targetPt];
       }
@@ -422,14 +416,14 @@ function buildEdgesFromPolylines(
         ) {
           currentPoints.push(endPt);
         }
-        pushEdgeIfValid(
+        pushEdgeIfValid({
           edges,
-          currentFromId,
-          endNode.id,
-          currentPoints,
+          fromId: currentFromId,
+          toId: endNode.id,
+          points: currentPoints,
           poly,
-          computePolylineLength3D,
-        );
+          computeLength: computePolylineLength3D,
+        });
       }
     }
   }

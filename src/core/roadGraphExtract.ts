@@ -51,6 +51,89 @@ export interface RawPolyline {
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
+interface FeaturePolylineProps {
+  readonly oneWay: boolean;
+  readonly widthM?: number;
+  readonly name?: string;
+  readonly roadClass?: RawPolyline["roadClass"];
+  readonly allowedModes?: RawPolyline["allowedModes"];
+  readonly speedLimitKmh?: number;
+  readonly supportCount?: number;
+  readonly routeId?: string;
+  readonly routeColor?: string;
+  readonly structureInfo: ReturnType<typeof parseRoadStructure>;
+  readonly junction?: "roundabout";
+}
+
+function parseFinitePositive(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
+function parseNonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function parseFeaturePolylineProps(
+  properties: Record<string, unknown>,
+  defaultOneWay: boolean,
+): FeaturePolylineProps {
+  const widthM =
+    typeof properties.widthM === "number" && Number.isFinite(properties.widthM)
+      ? properties.widthM
+      : undefined;
+  const supportCount =
+    typeof properties.supportCount === "number" &&
+    Number.isFinite(properties.supportCount) &&
+    properties.supportCount >= 0
+      ? properties.supportCount
+      : undefined;
+  return {
+    oneWay:
+      typeof properties.oneWay === "boolean"
+        ? properties.oneWay
+        : defaultOneWay,
+    ...(widthM !== undefined ? { widthM } : {}),
+    ...(parseNonEmptyString(properties.name)
+      ? { name: parseNonEmptyString(properties.name) }
+      : {}),
+    ...(parseRoadClass(properties.roadClass)
+      ? { roadClass: parseRoadClass(properties.roadClass) }
+      : {}),
+    ...(parseAllowedModes(properties.allowedModes)
+      ? { allowedModes: parseAllowedModes(properties.allowedModes) }
+      : {}),
+    ...(parseFinitePositive(properties.speedLimitKmh) !== undefined
+      ? { speedLimitKmh: parseFinitePositive(properties.speedLimitKmh) }
+      : {}),
+    ...(supportCount !== undefined ? { supportCount } : {}),
+    ...((parseNonEmptyString(properties.routeId) ??
+    parseNonEmptyString(properties.RouteId))
+      ? {
+          routeId:
+            parseNonEmptyString(properties.routeId) ??
+            parseNonEmptyString(properties.RouteId),
+        }
+      : {}),
+    ...((parseNonEmptyString(properties.routeColor) ??
+    parseNonEmptyString(properties.color))
+      ? {
+          routeColor:
+            parseNonEmptyString(properties.routeColor) ??
+            parseNonEmptyString(properties.color),
+        }
+      : {}),
+    structureInfo: parseRoadStructure(
+      properties.structure,
+      properties.isTunnel,
+    ),
+    ...(properties.junction === "roundabout"
+      ? { junction: "roundabout" as const }
+      : {}),
+  };
+}
+
 /**
  * 入力レイヤー群から道路・歩道ポリラインを抽出する（鉄道レイヤーは除外）
  */
@@ -75,101 +158,64 @@ export function extractPolylines(
       ) {
         continue;
       }
-      const oneWay =
-        typeof properties.oneWay === "boolean"
-          ? properties.oneWay
-          : defaultOneWay;
-      const widthM =
-        typeof properties.widthM === "number" &&
-        Number.isFinite(properties.widthM)
-          ? properties.widthM
-          : undefined;
-      const name =
-        typeof properties.name === "string" && properties.name.length > 0
-          ? properties.name
-          : undefined;
-      const roadClass = parseRoadClass(properties.roadClass);
-      const allowedModes = parseAllowedModes(properties.allowedModes);
-      const speedLimitKmh =
-        typeof properties.speedLimitKmh === "number" &&
-        Number.isFinite(properties.speedLimitKmh) &&
-        properties.speedLimitKmh > 0
-          ? properties.speedLimitKmh
-          : undefined;
-      const supportCount =
-        typeof properties.supportCount === "number" &&
-        Number.isFinite(properties.supportCount) &&
-        properties.supportCount >= 0
-          ? properties.supportCount
-          : undefined;
-      const routeId =
-        typeof properties.routeId === "string" && properties.routeId.length > 0
-          ? properties.routeId
-          : typeof properties.RouteId === "string" &&
-              properties.RouteId.length > 0
-            ? properties.RouteId
-            : undefined;
-      const routeColor =
-        typeof properties.routeColor === "string" &&
-        properties.routeColor.length > 0
-          ? properties.routeColor
-          : typeof properties.color === "string" && properties.color.length > 0
-            ? properties.color
-            : undefined;
-      const structureInfo = parseRoadStructure(
-        properties.structure,
-        properties.isTunnel,
-      );
-      const junction =
-        properties.junction === "roundabout" ? "roundabout" : undefined;
       const lineLists =
         geometry.type === "LineString"
           ? [geometry.coordinates]
           : geometry.type === "MultiLineString"
             ? geometry.coordinates
             : [];
+      if (lineLists.length === 0) continue;
+      const parsed = parseFeaturePolylineProps(properties, defaultOneWay);
+      const { structureInfo } = parsed;
       for (const line of lineLists) {
         const pts = convertPositionsToWorld(line, activeTransform);
-        if (pts.length >= 2) {
-          result.push({
-            layerId: input.layerId,
-            points: pts,
-            oneWay,
-            isTunnel: structureInfo.isTunnel,
-            ...(structureInfo.structure
-              ? { structure: structureInfo.structure }
-              : {}),
-            ...(structureInfo.isTunnelOutput !== undefined
-              ? { isTunnelOutput: structureInfo.isTunnelOutput }
-              : {}),
-            ...(junction ? { junction } : {}),
-            ...(widthM !== undefined ? { widthM } : {}),
-            ...(name ? { name } : {}),
-            ...(roadClass ? { roadClass } : {}),
-            ...(allowedModes ? { allowedModes } : {}),
-            ...(speedLimitKmh !== undefined ? { speedLimitKmh } : {}),
-            ...(supportCount !== undefined ? { supportCount } : {}),
-            ...(routeId ? { routeId } : {}),
-            ...(routeColor ? { routeColor } : {}),
-          });
-        }
+        if (pts.length < 2) continue;
+        result.push({
+          layerId: input.layerId,
+          points: pts,
+          oneWay: parsed.oneWay,
+          isTunnel: structureInfo.isTunnel,
+          ...(structureInfo.structure
+            ? { structure: structureInfo.structure }
+            : {}),
+          ...(structureInfo.isTunnelOutput !== undefined
+            ? { isTunnelOutput: structureInfo.isTunnelOutput }
+            : {}),
+          ...(parsed.junction ? { junction: parsed.junction } : {}),
+          ...(parsed.widthM !== undefined ? { widthM: parsed.widthM } : {}),
+          ...(parsed.name ? { name: parsed.name } : {}),
+          ...(parsed.roadClass ? { roadClass: parsed.roadClass } : {}),
+          ...(parsed.allowedModes ? { allowedModes: parsed.allowedModes } : {}),
+          ...(parsed.speedLimitKmh !== undefined
+            ? { speedLimitKmh: parsed.speedLimitKmh }
+            : {}),
+          ...(parsed.supportCount !== undefined
+            ? { supportCount: parsed.supportCount }
+            : {}),
+          ...(parsed.routeId ? { routeId: parsed.routeId } : {}),
+          ...(parsed.routeColor ? { routeColor: parsed.routeColor } : {}),
+        });
       }
     }
   }
   return result;
 }
 
+/** `pushEdgeIfValid` の入力パラメータ */
+export interface PushEdgeParams {
+  readonly edges: RoadEdge[];
+  readonly fromId: string;
+  readonly toId: string;
+  readonly points: readonly WorldPoint[];
+  readonly poly: RawPolyline;
+  readonly computeLength: (pts: readonly WorldPoint[]) => number;
+}
+
 /**
  * 有効長を持つ道路エッジを配列へ追記する
  */
-export function pushEdgeIfValid(
-  edges: RoadEdge[],
-  fromId: string,
-  toId: string,
-  points: readonly WorldPoint[],
-  poly: RawPolyline,
-  computeLength: (pts: readonly WorldPoint[]) => number,
-): void {
+export function pushEdgeIfValid(params: PushEdgeParams): void {
+  const { edges, fromId, toId, points, poly, computeLength } = params;
   if (fromId === toId || points.length < 2) return;
   const lengthM = computeLength(points);
   if (lengthM <= EXTRACT_EPSILON) return;

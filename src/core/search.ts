@@ -6,11 +6,8 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
-import {
-  DEFAULT_HIT_THRESHOLD_PX,
-  hitTestMapFeatures,
-  projectGeoToScreen,
-} from "./geo.ts";
+import { projectGeoToScreen } from "./geo.ts";
+import { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures } from "./geoHitTest.ts";
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
@@ -83,7 +80,7 @@ export interface FindNearestPlaceOptions {
 
 /** カテゴリ解決コールバック型（循環 import 回避用内部型） */
 type CategoryResolver = (
-  category: MapLayerCategory | string | undefined,
+  category: MapLayerCategory | (string & {}) | undefined,
 ) => CategoryVisualSpec;
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
@@ -147,16 +144,16 @@ export function searchMapFeaturesWithResolver(
       const score =
         query.length === 0
           ? (primaryNames.length > 0 ? 50 : 10) + categoryBoost
-          : computeSearchScore(
+          : computeSearchScore({
               query,
               primaryNames,
               aliases,
               tags,
-              normalizeSearchText(description),
+              descriptionNorm: normalizeSearchText(description),
               layerNorm,
-              normalizeSearchText(spec.label),
-              categoryBoost,
-            );
+              categoryNorm: normalizeSearchText(spec.label),
+              importanceBoost: categoryBoost,
+            });
       if (score <= 0) continue;
 
       const distanceM = options.referencePoint
@@ -206,13 +203,19 @@ export function searchMapFeaturesWithResolver(
  * @param options 許容距離・非表示 POI 逆引きフラグ
  * @returns 解決されたヒット情報（該当なし時は `null`）
  */
+/** `findNearestPlaceAtScreenPointWithResolver` の入力パラメータ */
+export interface FindNearestPlaceWithResolverParams {
+  readonly pointPx: ScreenPoint;
+  readonly layers: readonly MapLayerSource[];
+  readonly viewport: MapViewport;
+  readonly resolveCategory: CategoryResolver;
+  readonly options?: FindNearestPlaceOptions;
+}
+
 export function findNearestPlaceAtScreenPointWithResolver(
-  pointPx: ScreenPoint,
-  layers: readonly MapLayerSource[],
-  viewport: MapViewport,
-  resolveCategory: CategoryResolver,
-  options: FindNearestPlaceOptions = {},
+  params: FindNearestPlaceWithResolverParams,
 ): MapFeatureHit | null {
+  const { pointPx, layers, viewport, resolveCategory, options = {} } = params;
   const maxDistancePx = Math.max(
     1,
     options.maxDistancePx ?? DEFAULT_PLACE_MAX_DISTANCE_PX,
@@ -451,15 +454,24 @@ function computeImportanceBoost(
   return boost;
 }
 
-function scoreSingleToken(
-  token: string,
-  primaryNorms: readonly string[],
-  aliasNorms: readonly string[],
-  tagNorms: readonly string[],
-  descriptionNorm: string,
-  layerNorm: string,
-  categoryNorm: string,
-): number {
+interface TokenScoreContext {
+  readonly primaryNorms: readonly string[];
+  readonly aliasNorms: readonly string[];
+  readonly tagNorms: readonly string[];
+  readonly descriptionNorm: string;
+  readonly layerNorm: string;
+  readonly categoryNorm: string;
+}
+
+function scoreSingleToken(token: string, ctx: TokenScoreContext): number {
+  const {
+    primaryNorms,
+    aliasNorms,
+    tagNorms,
+    descriptionNorm,
+    layerNorm,
+    categoryNorm,
+  } = ctx;
   let best = 0;
   for (const norm of primaryNorms) {
     if (norm === token) best = Math.max(best, 1000);
@@ -494,16 +506,28 @@ function scoreSingleToken(
   return best;
 }
 
-function computeSearchScore(
-  query: string,
-  primaryNames: readonly string[],
-  aliases: readonly string[],
-  tags: readonly string[],
-  descriptionNorm: string,
-  layerNorm: string,
-  categoryNorm: string,
-  importanceBoost: number,
-): number {
+interface SearchScoreInput {
+  readonly query: string;
+  readonly primaryNames: readonly string[];
+  readonly aliases: readonly string[];
+  readonly tags: readonly string[];
+  readonly descriptionNorm: string;
+  readonly layerNorm: string;
+  readonly categoryNorm: string;
+  readonly importanceBoost: number;
+}
+
+function computeSearchScore(input: SearchScoreInput): number {
+  const {
+    query,
+    primaryNames,
+    aliases,
+    tags,
+    descriptionNorm,
+    layerNorm,
+    categoryNorm,
+    importanceBoost,
+  } = input;
   const tokens = query.split(" ").filter((t) => t.length > 0);
   if (tokens.length === 0) return 0;
 
@@ -511,17 +535,17 @@ function computeSearchScore(
   const aliasNorms = aliases.map(normalizeSearchText);
   const tagNorms = tags.map(normalizeSearchText);
 
+  const tokenCtx: TokenScoreContext = {
+    primaryNorms,
+    aliasNorms,
+    tagNorms,
+    descriptionNorm,
+    layerNorm,
+    categoryNorm,
+  };
   let tokenScoreSum = 0;
   for (const token of tokens) {
-    const score = scoreSingleToken(
-      token,
-      primaryNorms,
-      aliasNorms,
-      tagNorms,
-      descriptionNorm,
-      layerNorm,
-      categoryNorm,
-    );
+    const score = scoreSingleToken(token, tokenCtx);
     if (score <= 0) return 0;
     tokenScoreSum += score;
   }

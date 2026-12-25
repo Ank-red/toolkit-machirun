@@ -76,27 +76,24 @@ export function drawMapBackground(params) {
     withCanvasRotation(ctx, viewport, (unrotatedVp) => {
       const rect = boundsToScreenRect(background.bounds, unrotatedVp);
       if (entry?.status === "loaded" && rect.w > 0 && rect.h > 0) {
-        const drawn = drawMercatorImageStrips(
+        const drawn = drawMercatorImageStrips({
           ctx,
-          entry.image,
-          background.bounds,
+          image: entry.image,
+          bounds: background.bounds,
           rect,
           unrotatedVp,
-          Math.max(0, Math.min(1, background.opacity ?? 1)),
+          alpha: Math.max(0, Math.min(1, background.opacity ?? 1)),
           isRotated,
-        );
+        });
         if (drawn) return;
       }
-      drawPlaceholderRect(
+      drawPlaceholderRect({
         ctx,
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        theme.outlineColor,
-        theme.onSurfaceColor,
-        entry?.status === "error" ? "画像読込失敗" : "背景画像読込中",
-      );
+        rect,
+        outlineColor: theme.outlineColor,
+        labelColor: theme.onSurfaceColor,
+        label: entry?.status === "error" ? "画像読込失敗" : "背景画像読込中",
+      });
     });
     return;
   }
@@ -142,50 +139,48 @@ export function drawMapBackground(params) {
             );
       const entry = params.getTileImage(requestedUrl);
       if (entry?.status === "loaded") {
-        drawTileWithCrop(
+        drawTileWithCrop({
           ctx,
-          entry.image,
-          tile,
-          requestedCoord,
-          tileSize,
+          image: entry.image,
+          targetCoord: tile,
+          sourceCoord: requestedCoord,
+          fallbackTileSize: tileSize,
           rect,
           alpha,
-        );
+        });
         continue;
       }
       const fallback = params.peekTileImage
-        ? findLoadedAncestorTile(
-            tile,
-            requestedCoord.z - 1,
-            safeMinZoom,
-            background.tileUrlTemplate,
-            params.peekTileImage,
-          )
+        ? findLoadedAncestorTile({
+            target: tile,
+            startZoom: requestedCoord.z - 1,
+            minZoom: safeMinZoom,
+            tileUrlTemplate: background.tileUrlTemplate,
+            peekTileImage: params.peekTileImage,
+          })
         : null;
       if (fallback) {
-        drawTileWithCrop(
+        drawTileWithCrop({
           ctx,
-          fallback.entry.image,
-          tile,
-          fallback.coord,
-          tileSize,
+          image: fallback.entry.image,
+          targetCoord: tile,
+          sourceCoord: fallback.coord,
+          fallbackTileSize: tileSize,
           rect,
           alpha,
-        );
+        });
         continue;
       }
-      drawPlaceholderRect(
+      drawPlaceholderRect({
         ctx,
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        theme.outlineColor,
-        theme.onSurfaceColor,
-        entry?.status === "error"
-          ? `${requestedCoord.z}/${requestedCoord.x}/${requestedCoord.y} (エラー)`
-          : `${requestedCoord.z}/${requestedCoord.x}/${requestedCoord.y}`,
-      );
+        rect,
+        outlineColor: theme.outlineColor,
+        labelColor: theme.onSurfaceColor,
+        label:
+          entry?.status === "error"
+            ? `${requestedCoord.z}/${requestedCoord.x}/${requestedCoord.y} (エラー)`
+            : `${requestedCoord.z}/${requestedCoord.x}/${requestedCoord.y}`,
+      });
     }
   });
 }
@@ -293,7 +288,9 @@ function drawFallbackGrid(ctx, vp, outlineColor) {
     ctx.restore();
   });
 }
-function drawPlaceholderRect(ctx, x, y, w, h, outlineColor, labelColor, label) {
+function drawPlaceholderRect(params) {
+  const { ctx, rect, outlineColor, labelColor, label } = params;
+  const { x, y, w, h } = rect;
   if (w <= 2 || h <= 2) return;
   ctx.save();
   ctx.strokeStyle = outlineColor;
@@ -322,15 +319,8 @@ function getImageDimension(value) {
     ? value
     : 0;
 }
-function drawMercatorImageStrips(
-  ctx,
-  image,
-  bounds,
-  rect,
-  unrotatedVp,
-  alpha,
-  isRotated,
-) {
+function drawMercatorImageStrips(params) {
+  const { ctx, image, bounds, rect, unrotatedVp, alpha, isRotated } = params;
   const imgW =
     getImageDimension(image.naturalWidth) || getImageDimension(image.width);
   const imgH =
@@ -381,15 +371,16 @@ function drawMercatorImageStrips(
   ctx.restore();
   return true;
 }
-function drawTileWithCrop(
-  ctx,
-  image,
-  targetCoord,
-  sourceCoord,
-  fallbackTileSize,
-  rect,
-  alpha,
-) {
+function drawTileWithCrop(params) {
+  const {
+    ctx,
+    image,
+    targetCoord,
+    sourceCoord,
+    fallbackTileSize,
+    rect,
+    alpha,
+  } = params;
   ctx.save();
   ctx.globalAlpha = alpha;
   if (sourceCoord.z < targetCoord.z) {
@@ -425,13 +416,8 @@ function drawTileWithCrop(
   ctx.drawImage(image, rect.x, rect.y, rect.w, rect.h);
   ctx.restore();
 }
-function findLoadedAncestorTile(
-  target,
-  startZoom,
-  minZoom,
-  tileUrlTemplate,
-  peekTileImage,
-) {
+function findLoadedAncestorTile(params) {
+  const { target, startZoom, minZoom, tileUrlTemplate, peekTileImage } = params;
   for (let z = startZoom; z >= minZoom; z -= 1) {
     const coord = getParentTileCoord(target, z);
     if (!coord) continue;

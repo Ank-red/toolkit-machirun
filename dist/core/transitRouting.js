@@ -20,13 +20,9 @@ const TRANSIT_WALK_LINK_MAX_M = 90;
 const TRANSIT_WALK_LINK_MAX_ELEV_DIFF_M = 8;
 const TRANSIT_BOARD_PENALTY_SEC = 75;
 const TRANSIT_TRANSFER_PENALTY_SEC = 90;
-export function findTransitRoute(
-  graph,
-  startNodeId,
-  goalNodeId,
-  transitLayers,
-  coordinateTransform,
-) {
+export function findTransitRoute(params) {
+  const { graph, startNodeId, goalNodeId, transitLayers, coordinateTransform } =
+    params;
   const stops = extractTransitStops(transitLayers, coordinateTransform);
   const lines = extractTransitLines(transitLayers, coordinateTransform);
   if (stops.length < 2 || lines.length === 0) return null;
@@ -100,13 +96,13 @@ export function findTransitRoute(
   }
   if (transitEdgeCount === 0) return null;
   const tunnelOnlyNodeIds = collectTunnelOnlyNodeIds(graph.edges);
-  appendWalkLinksAndTransfers(
-    graph.nodes,
+  appendWalkLinksAndTransfers({
+    roadNodes: graph.nodes,
     tunnelOnlyNodeIds,
     stopNodes,
     allNodes,
     addEdge,
-  );
+  });
   return runTransitAStar(startNodeId, goalNodeId, allNodes, adjacency);
 }
 function appendRoadWalkEdges(edges, nodeMap, addEdge) {
@@ -158,13 +154,8 @@ function collectTunnelOnlyNodeIds(edges) {
   }
   return result;
 }
-function appendWalkLinksAndTransfers(
-  roadNodes,
-  tunnelOnlyNodeIds,
-  stopNodes,
-  allNodes,
-  addEdge,
-) {
+function appendWalkLinksAndTransfers(params) {
+  const { roadNodes, tunnelOnlyNodeIds, stopNodes, allNodes, addEdge } = params;
   let walkLinkCount = 0;
   for (const roadNode of roadNodes) {
     if (tunnelOnlyNodeIds.has(roadNode.id)) continue;

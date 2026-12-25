@@ -207,13 +207,13 @@ export function findNearestPlaceAtScreenPoint(
   viewport,
   options = {},
 ) {
-  return findNearestPlaceAtScreenPointWithResolver(
+  return findNearestPlaceAtScreenPointWithResolver({
     pointPx,
     layers,
     viewport,
-    resolveCategorySpec,
+    resolveCategory: resolveCategorySpec,
     options,
-  );
+  });
 }
 function isPlainRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);

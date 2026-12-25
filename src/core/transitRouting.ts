@@ -94,13 +94,19 @@ export interface TransitRouteBuildResult {
  * @param coordinateTransform 座標変換パラメータ（省略時は平面座標扱い）
  * @returns 経路計画とセグメントエッジ対応（構築不可または到達不能時は `null`）
  */
+export interface FindTransitRouteParams {
+  readonly graph: RoadGraph;
+  readonly startNodeId: string;
+  readonly goalNodeId: string;
+  readonly transitLayers: readonly MapLayerSource[];
+  readonly coordinateTransform?: WorldCoordinateTransform;
+}
+
 export function findTransitRoute(
-  graph: RoadGraph,
-  startNodeId: string,
-  goalNodeId: string,
-  transitLayers: readonly MapLayerSource[],
-  coordinateTransform?: WorldCoordinateTransform,
+  params: FindTransitRouteParams,
 ): TransitRouteBuildResult | null {
+  const { graph, startNodeId, goalNodeId, transitLayers, coordinateTransform } =
+    params;
   const stops = extractTransitStops(transitLayers, coordinateTransform);
   const lines = extractTransitLines(transitLayers, coordinateTransform);
   if (stops.length < 2 || lines.length === 0) return null;
@@ -186,13 +192,13 @@ export function findTransitRoute(
 
   if (transitEdgeCount === 0) return null;
   const tunnelOnlyNodeIds = collectTunnelOnlyNodeIds(graph.edges);
-  appendWalkLinksAndTransfers(
-    graph.nodes,
+  appendWalkLinksAndTransfers({
+    roadNodes: graph.nodes,
     tunnelOnlyNodeIds,
     stopNodes,
     allNodes,
     addEdge,
-  );
+  });
 
   return runTransitAStar(startNodeId, goalNodeId, allNodes, adjacency);
 }
@@ -254,13 +260,20 @@ function collectTunnelOnlyNodeIds(edges: readonly RoadEdge[]): Set<string> {
   return result;
 }
 
-function appendWalkLinksAndTransfers(
-  roadNodes: readonly RoadNode[],
-  tunnelOnlyNodeIds: ReadonlySet<string>,
-  stopNodes: readonly { nodeId: string; stop: TransitStop; routeKey: string }[],
-  allNodes: Map<string, WorldPoint>,
-  addEdge: (edge: TransitEdge) => void,
-): void {
+interface AppendWalkLinksParams {
+  readonly roadNodes: readonly RoadNode[];
+  readonly tunnelOnlyNodeIds: ReadonlySet<string>;
+  readonly stopNodes: readonly {
+    nodeId: string;
+    stop: TransitStop;
+    routeKey: string;
+  }[];
+  readonly allNodes: Map<string, WorldPoint>;
+  readonly addEdge: (edge: TransitEdge) => void;
+}
+
+function appendWalkLinksAndTransfers(params: AppendWalkLinksParams): void {
+  const { roadNodes, tunnelOnlyNodeIds, stopNodes, allNodes, addEdge } = params;
   let walkLinkCount = 0;
   for (const roadNode of roadNodes) {
     // 地下トンネル内部ノードから地上停留所への天井貫通徒歩リンクを除外

@@ -307,7 +307,7 @@ export function normalizeMapManifest(
  * @returns 対応する `CategoryVisualSpec`
  */
 export function resolveCategorySpec(
-  category: MapLayerCategory | string | undefined,
+  category: MapLayerCategory | (string & {}) | undefined,
 ): CategoryVisualSpec {
   if (isMapLayerCategory(category)) {
     return MAP_CATEGORY_SPECS[category];
@@ -344,13 +344,13 @@ export function findNearestPlaceAtScreenPoint(
   viewport: MapViewport,
   options: FindNearestPlaceOptions = {},
 ): MapFeatureHit | null {
-  return findNearestPlaceAtScreenPointWithResolver(
+  return findNearestPlaceAtScreenPointWithResolver({
     pointPx,
     layers,
     viewport,
-    resolveCategorySpec,
+    resolveCategory: resolveCategorySpec,
     options,
-  );
+  });
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
