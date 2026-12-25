@@ -417,15 +417,19 @@ export class CanvasLabelQueue {
  * 道路ラベルは `dedupeGroup: "road"` と `minSameTextDistancePx: 220` で同名重複を抑える
  * （選択中の道路ラベルは距離免除しつつ配置記録へ残して周囲の重複を抑止する）。
  */
-export function enqueueLineLabel(
-  coords: readonly GeoPosition[],
-  vp: MapViewport,
-  name: string | undefined,
-  category: MapLayerCategory,
-  isSelected: boolean,
-  theme: LineLabelStyle,
-  labelQueue: CanvasLabelQueue,
-): void {
+/** `enqueueLineLabel` の入力パラメータ */
+export interface LineLabelParams {
+  readonly coords: readonly GeoPosition[];
+  readonly vp: MapViewport;
+  readonly name: string | undefined;
+  readonly category: MapLayerCategory;
+  readonly isSelected: boolean;
+  readonly theme: LineLabelStyle;
+  readonly labelQueue: CanvasLabelQueue;
+}
+
+export function enqueueLineLabel(params: LineLabelParams): void {
+  const { coords, vp, name, category, isSelected, theme, labelQueue } = params;
   const text = name?.trim();
   if (!text || coords.length < 2) return;
   if (!isSelected && vp.zoom < LABEL_MIN_ZOOM_BY_CATEGORY[category]) return;

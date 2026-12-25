@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   computeVisibleXyzTiles,
-  hitTestMapFeatures,
   projectGeoToScreen,
   unprojectScreenToGeo,
 } from "../src/core/geo.ts";
+import { hitTestMapFeatures } from "../src/core/geoHitTest.ts";
 import {
   findNearestPlaceAtScreenPoint,
   searchMapFeatures,

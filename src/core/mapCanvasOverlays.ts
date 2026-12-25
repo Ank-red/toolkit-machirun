@@ -36,13 +36,19 @@ const DEG_TO_RAD = Math.PI / 180;
 /**
  * 検索ハイライトピンを親レイヤー非表示時でも前面へ描画する
  */
+/** `drawHighlightedFeaturesOverlay` の描画パラメータ */
+export interface HighlightedFeaturesOverlayParams {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly vp: MapViewport;
+  readonly highlighted: readonly MapSearchResult[] | undefined;
+  readonly theme: CanvasThemeColors;
+  readonly labelQueue: CanvasLabelQueue;
+}
+
 export function drawHighlightedFeaturesOverlay(
-  ctx: CanvasRenderingContext2D,
-  vp: MapViewport,
-  highlighted: readonly MapSearchResult[] | undefined,
-  theme: CanvasThemeColors,
-  labelQueue: CanvasLabelQueue,
+  params: HighlightedFeaturesOverlayParams,
 ): void {
+  const { ctx, vp, highlighted, theme, labelQueue } = params;
   if (!highlighted || highlighted.length === 0) return;
   for (const item of highlighted) {
     const pt = projectGeoToScreen(
@@ -89,19 +95,23 @@ export function drawHighlightedFeaturesOverlay(
 /**
  * 経路計画（マルチモーダル区間または単一線）を描画する
  */
-export function drawRouteOverlay(
-  ctx: CanvasRenderingContext2D,
-  vp: MapViewport,
-  routePlan: RoutePlan | null,
-  transform: WorldCoordinateTransform | undefined,
-  theme: CanvasThemeColors,
-  labelQueue: CanvasLabelQueue,
-): void {
+/** `drawRouteOverlay` の描画パラメータ */
+export interface RouteOverlayParams {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly vp: MapViewport;
+  readonly routePlan: RoutePlan | null;
+  readonly transform: WorldCoordinateTransform | undefined;
+  readonly theme: CanvasThemeColors;
+  readonly labelQueue: CanvasLabelQueue;
+}
+
+export function drawRouteOverlay(params: RouteOverlayParams): void {
+  const { ctx, vp, routePlan, transform, theme, labelQueue } = params;
   if (!routePlan || routePlan.points.length < 2) return;
 
   if (routePlan.legs && routePlan.legs.length > 0) {
     for (const leg of routePlan.legs) {
-      drawRouteLeg(ctx, vp, leg, transform, theme, labelQueue);
+      drawRouteLeg({ ctx, vp, leg, transform, theme, labelQueue });
     }
   } else {
     ctx.save();
@@ -137,13 +147,19 @@ export function drawRouteOverlay(
 /**
  * 現在地ドットと回転整合済みの方位矢印を描画する
  */
+/** `drawCurrentPositionOverlay` の描画パラメータ */
+export interface CurrentPositionOverlayParams {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly vp: MapViewport;
+  readonly position: PositionSample | PositionSnapshot | null;
+  readonly transform: WorldCoordinateTransform | undefined;
+  readonly primaryColor: string;
+}
+
 export function drawCurrentPositionOverlay(
-  ctx: CanvasRenderingContext2D,
-  vp: MapViewport,
-  position: PositionSample | PositionSnapshot | null,
-  transform: WorldCoordinateTransform | undefined,
-  primaryColor: string,
+  params: CurrentPositionOverlayParams,
 ): void {
+  const { ctx, vp, position, transform, primaryColor } = params;
   if (!position) return;
   const pt = projectGeoToScreen(
     resolveWorldPointToGeo(
@@ -191,14 +207,17 @@ function resolveWorldPointToGeo(
     : { lon: point.x, lat: point.z, alt: point.y };
 }
 
-function drawRouteLeg(
-  ctx: CanvasRenderingContext2D,
-  vp: MapViewport,
-  leg: RouteLeg,
-  transform: WorldCoordinateTransform | undefined,
-  theme: CanvasThemeColors,
-  labelQueue: CanvasLabelQueue,
-): void {
+interface RouteLegDrawParams {
+  readonly ctx: CanvasRenderingContext2D;
+  readonly vp: MapViewport;
+  readonly leg: RouteLeg;
+  readonly transform: WorldCoordinateTransform | undefined;
+  readonly theme: CanvasThemeColors;
+  readonly labelQueue: CanvasLabelQueue;
+}
+
+function drawRouteLeg(params: RouteLegDrawParams): void {
+  const { ctx, vp, leg, transform, theme, labelQueue } = params;
   if (leg.points.length < 2) return;
   ctx.save();
   ctx.lineCap = "round";
@@ -238,19 +257,34 @@ function drawRouteLeg(
     );
     drawStopRing(ctx, dep.x, dep.y, color);
     drawStopRing(ctx, arr.x, arr.y, color);
-    enqueueStopLabel(labelQueue, leg.departureStopName, dep.x, dep.y, theme);
-    enqueueStopLabel(labelQueue, leg.arrivalStopName, arr.x, arr.y, theme);
+    enqueueStopLabel({
+      labelQueue,
+      stopName: leg.departureStopName,
+      x: dep.x,
+      y: dep.y,
+      theme,
+    });
+    enqueueStopLabel({
+      labelQueue,
+      stopName: leg.arrivalStopName,
+      x: arr.x,
+      y: arr.y,
+      theme,
+    });
   }
   ctx.restore();
 }
 
-function enqueueStopLabel(
-  labelQueue: CanvasLabelQueue,
-  stopName: string | undefined,
-  x: number,
-  y: number,
-  theme: CanvasThemeColors,
-): void {
+interface StopLabelParams {
+  readonly labelQueue: CanvasLabelQueue;
+  readonly stopName: string | undefined;
+  readonly x: number;
+  readonly y: number;
+  readonly theme: CanvasThemeColors;
+}
+
+function enqueueStopLabel(params: StopLabelParams): void {
+  const { labelQueue, stopName, x, y, theme } = params;
   if (!stopName) return;
   labelQueue.add({
     text: stopName,

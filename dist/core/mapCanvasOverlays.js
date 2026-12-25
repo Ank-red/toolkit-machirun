@@ -2,13 +2,8 @@ import { projectGeoToScreen, worldToGeo } from "./geo.js";
 import { getBearingDeg } from "./mapCanvasBackground.js";
 import { LABEL_PRIORITY, MAP_FONT_FAMILY } from "./mapCanvasLabels.js";
 const DEG_TO_RAD = Math.PI / 180;
-export function drawHighlightedFeaturesOverlay(
-  ctx,
-  vp,
-  highlighted,
-  theme,
-  labelQueue,
-) {
+export function drawHighlightedFeaturesOverlay(params) {
+  const { ctx, vp, highlighted, theme, labelQueue } = params;
   if (!highlighted || highlighted.length === 0) return;
   for (const item of highlighted) {
     const pt = projectGeoToScreen(
@@ -50,18 +45,12 @@ export function drawHighlightedFeaturesOverlay(
     }
   }
 }
-export function drawRouteOverlay(
-  ctx,
-  vp,
-  routePlan,
-  transform,
-  theme,
-  labelQueue,
-) {
+export function drawRouteOverlay(params) {
+  const { ctx, vp, routePlan, transform, theme, labelQueue } = params;
   if (!routePlan || routePlan.points.length < 2) return;
   if (routePlan.legs && routePlan.legs.length > 0) {
     for (const leg of routePlan.legs) {
-      drawRouteLeg(ctx, vp, leg, transform, theme, labelQueue);
+      drawRouteLeg({ ctx, vp, leg, transform, theme, labelQueue });
     }
   } else {
     ctx.save();
@@ -92,13 +81,8 @@ export function drawRouteOverlay(
   drawMarkerDot(ctx, endPt.x, endPt.y, "#c62828");
   ctx.restore();
 }
-export function drawCurrentPositionOverlay(
-  ctx,
-  vp,
-  position,
-  transform,
-  primaryColor,
-) {
+export function drawCurrentPositionOverlay(params) {
+  const { ctx, vp, position, transform, primaryColor } = params;
   if (!position) return;
   const pt = projectGeoToScreen(
     resolveWorldPointToGeo(
@@ -139,7 +123,8 @@ function resolveWorldPointToGeo(point, transform) {
     ? worldToGeo(point, transform)
     : { lon: point.x, lat: point.z, alt: point.y };
 }
-function drawRouteLeg(ctx, vp, leg, transform, theme, labelQueue) {
+function drawRouteLeg(params) {
+  const { ctx, vp, leg, transform, theme, labelQueue } = params;
   if (leg.points.length < 2) return;
   ctx.save();
   ctx.lineCap = "round";
@@ -176,12 +161,25 @@ function drawRouteLeg(ctx, vp, leg, transform, theme, labelQueue) {
     );
     drawStopRing(ctx, dep.x, dep.y, color);
     drawStopRing(ctx, arr.x, arr.y, color);
-    enqueueStopLabel(labelQueue, leg.departureStopName, dep.x, dep.y, theme);
-    enqueueStopLabel(labelQueue, leg.arrivalStopName, arr.x, arr.y, theme);
+    enqueueStopLabel({
+      labelQueue,
+      stopName: leg.departureStopName,
+      x: dep.x,
+      y: dep.y,
+      theme,
+    });
+    enqueueStopLabel({
+      labelQueue,
+      stopName: leg.arrivalStopName,
+      x: arr.x,
+      y: arr.y,
+      theme,
+    });
   }
   ctx.restore();
 }
-function enqueueStopLabel(labelQueue, stopName, x, y, theme) {
+function enqueueStopLabel(params) {
+  const { labelQueue, stopName, x, y, theme } = params;
   if (!stopName) return;
   labelQueue.add({
     text: stopName,

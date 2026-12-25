@@ -48,97 +48,36 @@ const DEFAULT_DRIVING_ARTERIAL_SPEED_MPS = 12.5;
 const DEFAULT_DRIVING_STREET_SPEED_MPS = 10;
 const START_REVERSAL_PENALTY_M = 60;
 const START_REVERSAL_ANGLE_DEG = 120;
-export function findRoute(graph, start, goal, options = {}) {
-  if (graph.nodes.length === 0 || graph.edges.length === 0) return null;
-  const requestedMode = options.mode ?? "driving";
-  const effectiveRoadMode =
-    requestedMode === "transit" ? "walking" : requestedMode;
-  const working = createWorkingGraph(graph);
-  const startNodeId = resolveEndpointWithVirtualSplit(
-    start,
-    working,
-    "__virtual_start__",
-    effectiveRoadMode,
-    options.startYawDeg,
-    options.startSnapMode === "3d-strict"
-      ? (options.strictElevationDiffM ??
-          options.maxElevationDiffM ??
-          DEFAULT_STRICT_ELEVATION_DIFF_M)
-      : options.maxElevationDiffM,
-    options.startSnapMode,
-    options.currentInTunnelHint,
-    options.maxSnapDistanceM,
-  );
-  const goalNodeId = resolveEndpointWithVirtualSplit(
-    goal,
-    working,
-    "__virtual_goal__",
-    effectiveRoadMode,
-    undefined,
-    options.goalSnapMode === "3d-strict"
-      ? (options.strictElevationDiffM ??
-          options.maxElevationDiffM ??
-          DEFAULT_STRICT_ELEVATION_DIFF_M)
-      : options.maxElevationDiffM,
-    options.goalSnapMode,
-    undefined,
-    options.maxSnapDistanceM,
-  );
-  if (!startNodeId || !goalNodeId) return null;
-  if (startNodeId === goalNodeId) {
-    const pt = nodeToPoint(working.nodeMap.get(startNodeId));
-    const plan = {
-      points: [pt],
-      nodeIds: [startNodeId],
-      edgeIds: [],
-      totalDistanceM: 0,
-      steps: [
-        {
-          index: 0,
-          maneuver: "arrive",
-          distanceM: 0,
-          instruction: MANEUVER_LABELS.arrive,
-          point: pt,
-          turnAngleDeg: 0,
-          travelMode: requestedMode,
-        },
-      ],
-      estimatedDurationSec: 0,
-      travelMode: requestedMode,
-      legs: [],
-      segmentEdgeIds: [],
-      segmentIsTunnel: [],
-    };
-    PLAN_SEGMENT_EDGE_IDS.set(plan, []);
-    PLAN_SEGMENT_IS_TUNNEL.set(plan, []);
-    return plan;
-  }
-  if (requestedMode === "transit") {
-    if (options.transitLayers && options.transitLayers.length > 0) {
-      const transitResult = findTransitRoute(
-        { schemaVersion: 1, nodes: working.nodes, edges: working.edges },
-        startNodeId,
-        goalNodeId,
-        options.transitLayers,
-        options.coordinateTransform,
-      );
-      if (transitResult) {
-        PLAN_SEGMENT_EDGE_IDS.set(
-          transitResult.plan,
-          transitResult.segmentEdgeIds,
-        );
-        PLAN_SEGMENT_IS_TUNNEL.set(
-          transitResult.plan,
-          transitResult.plan.segmentIsTunnel ??
-            transitResult.segmentEdgeIds.map(() => false),
-        );
-        return transitResult.plan;
-      }
-    }
-    if (options.allowTransitWalkFallback === false) {
-      return null;
-    }
-  }
+function createSinglePointRoutePlan(startNodeId, pt, requestedMode) {
+  const plan = {
+    points: [pt],
+    nodeIds: [startNodeId],
+    edgeIds: [],
+    totalDistanceM: 0,
+    steps: [
+      {
+        index: 0,
+        maneuver: "arrive",
+        distanceM: 0,
+        instruction: MANEUVER_LABELS.arrive,
+        point: pt,
+        turnAngleDeg: 0,
+        travelMode: requestedMode,
+      },
+    ],
+    estimatedDurationSec: 0,
+    travelMode: requestedMode,
+    legs: [],
+    segmentEdgeIds: [],
+    segmentIsTunnel: [],
+  };
+  PLAN_SEGMENT_EDGE_IDS.set(plan, []);
+  PLAN_SEGMENT_IS_TUNNEL.set(plan, []);
+  return plan;
+}
+function runRoadAStar(params) {
+  const { working, startNodeId, goalNodeId, effectiveRoadMode, options } =
+    params;
   const { adjacency, maxSpeedMps } = buildAdjacency(
     working,
     effectiveRoadMode,
@@ -155,13 +94,13 @@ export function findRoute(graph, start, goal, options = {}) {
     const popped = openHeap.pop();
     const current = popped.value;
     if (current === goalNodeId) {
-      return reconstructRoutePlan(
-        current,
+      return reconstructRoutePlan({
+        goalNodeId: current,
         cameFrom,
-        working.nodeMap,
-        effectiveRoadMode,
-        gScore.get(current) ?? 0,
-      );
+        nodeMap: working.nodeMap,
+        mode: effectiveRoadMode,
+        totalDurationSec: gScore.get(current) ?? 0,
+      });
     }
     const currentG = gScore.get(current) ?? Number.POSITIVE_INFINITY;
     const currentNode = working.nodeMap.get(current);
@@ -205,6 +144,84 @@ export function findRoute(graph, start, goal, options = {}) {
     }
   }
   return null;
+}
+export function findRoute(graph, start, goal, options = {}) {
+  if (graph.nodes.length === 0 || graph.edges.length === 0) return null;
+  const requestedMode = options.mode ?? "driving";
+  const effectiveRoadMode =
+    requestedMode === "transit" ? "walking" : requestedMode;
+  const working = createWorkingGraph(graph);
+  const startNodeId = resolveEndpointWithVirtualSplit({
+    target: start,
+    working,
+    virtualId: "__virtual_start__",
+    mode: effectiveRoadMode,
+    yawDeg: options.startYawDeg,
+    maxElevationDiffM:
+      options.startSnapMode === "3d-strict"
+        ? (options.strictElevationDiffM ??
+          options.maxElevationDiffM ??
+          DEFAULT_STRICT_ELEVATION_DIFF_M)
+        : options.maxElevationDiffM,
+    snapMode: options.startSnapMode,
+    isTunnelHint: options.currentInTunnelHint,
+    maxSnapDistanceM: options.maxSnapDistanceM,
+  });
+  const goalNodeId = resolveEndpointWithVirtualSplit({
+    target: goal,
+    working,
+    virtualId: "__virtual_goal__",
+    mode: effectiveRoadMode,
+    maxElevationDiffM:
+      options.goalSnapMode === "3d-strict"
+        ? (options.strictElevationDiffM ??
+          options.maxElevationDiffM ??
+          DEFAULT_STRICT_ELEVATION_DIFF_M)
+        : options.maxElevationDiffM,
+    snapMode: options.goalSnapMode,
+    maxSnapDistanceM: options.maxSnapDistanceM,
+  });
+  if (!startNodeId || !goalNodeId) return null;
+  if (startNodeId === goalNodeId) {
+    return createSinglePointRoutePlan(
+      startNodeId,
+      nodeToPoint(working.nodeMap.get(startNodeId)),
+      requestedMode,
+    );
+  }
+  if (requestedMode === "transit") {
+    if (options.transitLayers && options.transitLayers.length > 0) {
+      const transitResult = findTransitRoute({
+        graph: { schemaVersion: 1, nodes: working.nodes, edges: working.edges },
+        startNodeId,
+        goalNodeId,
+        transitLayers: options.transitLayers,
+        coordinateTransform: options.coordinateTransform,
+      });
+      if (transitResult) {
+        PLAN_SEGMENT_EDGE_IDS.set(
+          transitResult.plan,
+          transitResult.segmentEdgeIds,
+        );
+        PLAN_SEGMENT_IS_TUNNEL.set(
+          transitResult.plan,
+          transitResult.plan.segmentIsTunnel ??
+            transitResult.segmentEdgeIds.map(() => false),
+        );
+        return transitResult.plan;
+      }
+    }
+    if (options.allowTransitWalkFallback === false) {
+      return null;
+    }
+  }
+  return runRoadAStar({
+    working,
+    startNodeId,
+    goalNodeId,
+    effectiveRoadMode,
+    options,
+  });
 }
 function createWorkingGraph(graph) {
   const nodes = [...graph.nodes];
@@ -284,17 +301,18 @@ function buildAdjacency(working, mode, overrideSpeedMps) {
   }
   return { adjacency, maxSpeedMps };
 }
-function resolveEndpointWithVirtualSplit(
-  target,
-  working,
-  virtualId,
-  mode,
-  yawDeg,
-  maxElevationDiffM,
-  snapMode,
-  isTunnelHint,
-  maxSnapDistanceM,
-) {
+function resolveEndpointWithVirtualSplit(params) {
+  const {
+    target,
+    working,
+    virtualId,
+    mode,
+    yawDeg,
+    maxElevationDiffM,
+    snapMode,
+    isTunnelHint,
+    maxSnapDistanceM,
+  } = params;
   if (typeof target === "string") {
     return working.nodeMap.has(target) ? target : null;
   }
@@ -416,13 +434,8 @@ function splitEdgePolyline(pts, splitDistM, splitPoint) {
   if (secondPts.length < 2) secondPts.push(pts[pts.length - 1]);
   return { firstPts, secondPts };
 }
-function reconstructRoutePlan(
-  goalNodeId,
-  cameFrom,
-  nodeMap,
-  mode,
-  totalDurationSec,
-) {
+function reconstructRoutePlan(params) {
+  const { goalNodeId, cameFrom, nodeMap, mode, totalDurationSec } = params;
   const hops = [];
   const nodeIds = [goalNodeId];
   let cursor = goalNodeId;

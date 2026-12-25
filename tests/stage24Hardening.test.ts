@@ -7,7 +7,8 @@ import {
   fetchCloudMapBundle,
   resolveFeatureRouteAnchor,
 } from "../src/core/cloud.ts";
-import { hitTestMapFeatures, projectGeoToScreen } from "../src/core/geo.ts";
+import { projectGeoToScreen } from "../src/core/geo.ts";
+import { hitTestMapFeatures } from "../src/core/geoHitTest.ts";
 import { CameraPoseMotionDetector } from "../src/core/poseMotionDetector.ts";
 import {
   DEFAULT_MAX_POSITION_HISTORY,

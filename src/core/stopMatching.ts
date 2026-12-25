@@ -214,14 +214,14 @@ export function resolveStopSequenceWorldPoints(
       (c) => c.normalizedName === normalizedName,
     );
     if (exactBus.length > 0) {
-      const picked = pickBestStopCandidate(
-        exactBus,
+      const picked = pickBestStopCandidate({
+        candidates: exactBus,
         isFirst,
         isLast,
         isMiddle,
-        options.direction,
+        direction: options.direction,
         prevPoint,
-      );
+      });
       results.push({
         ...baseMeta,
         point: picked.point,
@@ -238,14 +238,14 @@ export function resolveStopSequenceWorldPoints(
       matchesSuffixVariant(normalizedName, c.normalizedName),
     );
     if (fuzzyBus.length > 0) {
-      const picked = pickBestStopCandidate(
-        fuzzyBus,
+      const picked = pickBestStopCandidate({
+        candidates: fuzzyBus,
         isFirst,
         isLast,
         isMiddle,
-        options.direction,
+        direction: options.direction,
         prevPoint,
-      );
+      });
       results.push({
         ...baseMeta,
         point: picked.point,
@@ -371,26 +371,32 @@ function collectCandidates(
   return { busStopCandidates, fallbackCandidates };
 }
 
+interface PickStopCandidateParams {
+  readonly candidates: readonly StopCandidateFeature[];
+  readonly isFirst: boolean;
+  readonly isLast: boolean;
+  readonly isMiddle: boolean;
+  readonly direction: "outbound" | "inbound" | undefined;
+  readonly prevPoint: WorldPoint | null;
+}
+
 function pickBestStopCandidate(
-  candidates: readonly StopCandidateFeature[],
-  isFirst: boolean,
-  isLast: boolean,
-  isMiddle: boolean,
-  direction: "outbound" | "inbound" | undefined,
-  prevPoint: WorldPoint | null,
+  params: PickStopCandidateParams,
 ): StopCandidateFeature {
+  const { candidates, isFirst, isLast, isMiddle, direction, prevPoint } =
+    params;
   let best = candidates[0]!;
   let bestScore = Number.NEGATIVE_INFINITY;
   let bestDist = Number.POSITIVE_INFINITY;
 
   for (const cand of candidates) {
-    const score = scorePoleCandidate(
-      cand.roleTag,
+    const score = scorePoleCandidate({
+      roleTag: cand.roleTag,
       isFirst,
       isLast,
       isMiddle,
       direction,
-    );
+    });
     const dist = prevPoint
       ? Math.hypot(cand.point.x - prevPoint.x, cand.point.z - prevPoint.z)
       : Number.POSITIVE_INFINITY;
@@ -408,13 +414,16 @@ function pickBestStopCandidate(
   return best;
 }
 
-function scorePoleCandidate(
-  roleTag: PoleRoleTag | null,
-  isFirst: boolean,
-  isLast: boolean,
-  isMiddle: boolean,
-  direction: "outbound" | "inbound" | undefined,
-): number {
+interface ScorePoleCandidateParams {
+  readonly roleTag: PoleRoleTag | null;
+  readonly isFirst: boolean;
+  readonly isLast: boolean;
+  readonly isMiddle: boolean;
+  readonly direction: "outbound" | "inbound" | undefined;
+}
+
+function scorePoleCandidate(params: ScorePoleCandidateParams): number {
+  const { roleTag, isFirst, isLast, isMiddle, direction } = params;
   let score = 0;
   if (isFirst) {
     if (roleTag === "発") score += 100;

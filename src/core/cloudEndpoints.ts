@@ -124,14 +124,14 @@ export function extractNamedRouteEndpoints(
 
       const extracted = extractFeatureWorldPoint(feature, transform, isPlanar);
       if (!extracted) continue;
-      const anchor = snapWorldPointToRoadGraph(
-        extracted.worldPt,
-        extracted.is2D,
+      const anchor = snapWorldPointToRoadGraph({
+        worldPt: extracted.worldPt,
+        is2D: extracted.is2D,
         roadGraph,
         nodeMap,
-        limitM,
+        maxSnapDistanceM: limitM,
         edgeGrid,
-      );
+      });
       if (!anchor) continue;
 
       const normalizedLabel = label.toLocaleLowerCase("ja");
@@ -223,13 +223,13 @@ export function resolveFeatureRouteAnchor(
     });
   const extracted = extractFeatureWorldPoint(feature, transform, isPlanar);
   if (!extracted) return null;
-  return snapWorldPointToRoadGraph(
-    extracted.worldPt,
-    extracted.is2D,
+  return snapWorldPointToRoadGraph({
+    worldPt: extracted.worldPt,
+    is2D: extracted.is2D,
     roadGraph,
-    buildNodeMap(roadGraph),
-    limitM,
-  );
+    nodeMap: buildNodeMap(roadGraph),
+    maxSnapDistanceM: limitM,
+  });
 }
 
 /**
@@ -278,19 +278,83 @@ function buildEdgeSpatialGrid(
       if (pt.z < minZ) minZ = pt.z;
       if (pt.z > maxZ) maxZ = pt.z;
     }
-    grid.insert(i, minX, maxX, minZ, maxZ);
+    grid.insert(i, { minX, maxX, minZ, maxZ });
   }
   return grid;
 }
 
+interface SnapWorldPointParams {
+  readonly worldPt: WorldPoint;
+  readonly is2D: boolean;
+  readonly roadGraph: RoadGraph;
+  readonly nodeMap: Map<string, RoadNode>;
+  readonly maxSnapDistanceM: number;
+  readonly edgeGrid?: SpatialBoxGrid | null;
+}
+
+function resolveClosestEdgeAnchor(
+  params: SnapWorldPointParams,
+  edge: RoadEdge,
+): {
+  anchor: ResolvedFeatureRouteAnchor;
+  score: number;
+  tunnel: boolean;
+} | null {
+  const { worldPt, is2D, nodeMap, maxSnapDistanceM } = params;
+  const pts = getEdgePoints(edge, nodeMap);
+  if (pts.length < 2) return null;
+  const tunnel = isEdgeTunnel(edge);
+  let bestAnchor: ResolvedFeatureRouteAnchor | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    const proj = projectPointToSegment2D(worldPt, a, b);
+    if (proj.distanceM > maxSnapDistanceM) continue;
+    const interpY = a.y + (b.y - a.y) * proj.t;
+    const pt: WorldPoint = { x: proj.x, y: interpY, z: proj.z };
+    const fromNode = nodeMap.get(edge.from);
+    const toNode = nodeMap.get(edge.to);
+    const nodeId =
+      fromNode && toNode
+        ? Math.hypot(fromNode.x - pt.x, fromNode.z - pt.z) <=
+          Math.hypot(toNode.x - pt.x, toNode.z - pt.z)
+          ? fromNode.id
+          : toNode.id
+        : edge.from;
+
+    const elevDiff = is2D ? 0 : Math.abs(worldPt.y - interpY);
+    const tunnelPenalty =
+      !is2D && tunnel && worldPt.y > interpY + 3.0
+        ? TUNNEL_SURFACE_PENALTY_M
+        : 0;
+    const score = proj.distanceM + elevDiff * 1.5 + tunnelPenalty;
+    if (score < bestScore) {
+      bestScore = score;
+      bestAnchor = {
+        point: pt,
+        nodeId,
+        edgeId: edge.id,
+        distanceM: proj.distanceM,
+        is2D,
+      };
+    }
+  }
+
+  return bestAnchor ? { anchor: bestAnchor, score: bestScore, tunnel } : null;
+}
+
 function snapWorldPointToRoadGraph(
-  worldPt: WorldPoint,
-  is2D: boolean,
-  roadGraph: RoadGraph,
-  nodeMap: Map<string, RoadNode>,
-  maxSnapDistanceM: number,
-  edgeGrid: SpatialBoxGrid | null = null,
+  params: SnapWorldPointParams,
 ): ResolvedFeatureRouteAnchor | null {
+  const {
+    worldPt,
+    is2D,
+    roadGraph,
+    maxSnapDistanceM,
+    edgeGrid = null,
+  } = params;
   if (roadGraph.edges.length > 0) {
     const candidateIndices = edgeGrid
       ? edgeGrid.query(
@@ -307,54 +371,19 @@ function snapWorldPointToRoadGraph(
 
     for (const edgeIdx of candidateIndices) {
       const edge = roadGraph.edges[edgeIdx]!;
-      const pts = getEdgePoints(edge, nodeMap);
-      if (pts.length < 2) continue;
-      const tunnel = isEdgeTunnel(edge);
-      for (let i = 0; i < pts.length - 1; i += 1) {
-        const a = pts[i]!;
-        const b = pts[i + 1]!;
-        const proj = projectPointToSegment2D(worldPt, a, b);
-        if (proj.distanceM > maxSnapDistanceM) continue;
-        const interpY = a.y + (b.y - a.y) * proj.t;
-        const pt: WorldPoint = { x: proj.x, y: interpY, z: proj.z };
-        const fromNode = nodeMap.get(edge.from);
-        const toNode = nodeMap.get(edge.to);
-        const nodeId =
-          fromNode && toNode
-            ? Math.hypot(fromNode.x - pt.x, fromNode.z - pt.z) <=
-              Math.hypot(toNode.x - pt.x, toNode.z - pt.z)
-              ? fromNode.id
-              : toNode.id
-            : edge.from;
-
-        const elevDiff = is2D ? 0 : Math.abs(worldPt.y - interpY);
-        const tunnelPenalty =
-          !is2D && tunnel && worldPt.y > interpY + 3.0
-            ? TUNNEL_SURFACE_PENALTY_M
-            : 0;
-        const score = proj.distanceM + elevDiff * 1.5 + tunnelPenalty;
-        const candidate: ResolvedFeatureRouteAnchor = {
-          point: pt,
-          nodeId,
-          edgeId: edge.id,
-          distanceM: proj.distanceM,
-          is2D,
-        };
-        if (tunnel) {
-          if (score < bestTunnelScore) {
-            bestTunnelScore = score;
-            bestTunnel = candidate;
-          }
-        } else if (score < bestSurfaceScore) {
-          bestSurfaceScore = score;
-          bestSurface = candidate;
-        }
+      const hit = resolveClosestEdgeAnchor(params, edge);
+      if (!hit) continue;
+      if (hit.tunnel && hit.score < bestTunnelScore) {
+        bestTunnelScore = hit.score;
+        bestTunnel = hit.anchor;
+      } else if (!hit.tunnel && hit.score < bestSurfaceScore) {
+        bestSurfaceScore = hit.score;
+        bestSurface = hit.anchor;
       }
     }
 
     if (is2D) {
-      if (bestSurface) return bestSurface;
-      return bestTunnel;
+      return bestSurface ?? bestTunnel;
     }
     if (!bestSurface) return bestTunnel;
     if (!bestTunnel) return bestSurface;

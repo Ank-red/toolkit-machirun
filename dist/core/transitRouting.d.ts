@@ -35,10 +35,13 @@ export interface TransitRouteBuildResult {
  * @param coordinateTransform 座標変換パラメータ（省略時は平面座標扱い）
  * @returns 経路計画とセグメントエッジ対応（構築不可または到達不能時は `null`）
  */
+export interface FindTransitRouteParams {
+  readonly graph: RoadGraph;
+  readonly startNodeId: string;
+  readonly goalNodeId: string;
+  readonly transitLayers: readonly MapLayerSource[];
+  readonly coordinateTransform?: WorldCoordinateTransform;
+}
 export declare function findTransitRoute(
-  graph: RoadGraph,
-  startNodeId: string,
-  goalNodeId: string,
-  transitLayers: readonly MapLayerSource[],
-  coordinateTransform?: WorldCoordinateTransform,
+  params: FindTransitRouteParams,
 ): TransitRouteBuildResult | null;

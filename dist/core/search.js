@@ -1,8 +1,5 @@
-import {
-  DEFAULT_HIT_THRESHOLD_PX,
-  hitTestMapFeatures,
-  projectGeoToScreen,
-} from "./geo.js";
+import { projectGeoToScreen } from "./geo.js";
+import { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures } from "./geoHitTest.js";
 const EARTH_RADIUS_M = 6371008.8;
 const DEG_TO_RAD = Math.PI / 180;
 const DEFAULT_PLACE_MAX_DISTANCE_PX = 28;
@@ -73,16 +70,16 @@ export function searchMapFeaturesWithResolver(
       const score =
         query.length === 0
           ? (primaryNames.length > 0 ? 50 : 10) + categoryBoost
-          : computeSearchScore(
+          : computeSearchScore({
               query,
               primaryNames,
               aliases,
               tags,
-              normalizeSearchText(description),
+              descriptionNorm: normalizeSearchText(description),
               layerNorm,
-              normalizeSearchText(spec.label),
-              categoryBoost,
-            );
+              categoryNorm: normalizeSearchText(spec.label),
+              importanceBoost: categoryBoost,
+            });
       if (score <= 0) continue;
       const distanceM = options.referencePoint
         ? haversineDistanceM(options.referencePoint, center)
@@ -113,13 +110,8 @@ export function searchMapFeaturesWithResolver(
   });
   return limit !== undefined ? results.slice(0, limit) : results;
 }
-export function findNearestPlaceAtScreenPointWithResolver(
-  pointPx,
-  layers,
-  viewport,
-  resolveCategory,
-  options = {},
-) {
+export function findNearestPlaceAtScreenPointWithResolver(params) {
+  const { pointPx, layers, viewport, resolveCategory, options = {} } = params;
   const maxDistancePx = Math.max(
     1,
     options.maxDistancePx ?? DEFAULT_PLACE_MAX_DISTANCE_PX,
@@ -325,15 +317,15 @@ function computeImportanceBoost(category, primaryNames, tags) {
   }
   return boost;
 }
-function scoreSingleToken(
-  token,
-  primaryNorms,
-  aliasNorms,
-  tagNorms,
-  descriptionNorm,
-  layerNorm,
-  categoryNorm,
-) {
+function scoreSingleToken(token, ctx) {
+  const {
+    primaryNorms,
+    aliasNorms,
+    tagNorms,
+    descriptionNorm,
+    layerNorm,
+    categoryNorm,
+  } = ctx;
   let best = 0;
   for (const norm of primaryNorms) {
     if (norm === token) best = Math.max(best, 1000);
@@ -362,32 +354,33 @@ function scoreSingleToken(
   }
   return best;
 }
-function computeSearchScore(
-  query,
-  primaryNames,
-  aliases,
-  tags,
-  descriptionNorm,
-  layerNorm,
-  categoryNorm,
-  importanceBoost,
-) {
+function computeSearchScore(input) {
+  const {
+    query,
+    primaryNames,
+    aliases,
+    tags,
+    descriptionNorm,
+    layerNorm,
+    categoryNorm,
+    importanceBoost,
+  } = input;
   const tokens = query.split(" ").filter((t) => t.length > 0);
   if (tokens.length === 0) return 0;
   const primaryNorms = primaryNames.map(normalizeSearchText);
   const aliasNorms = aliases.map(normalizeSearchText);
   const tagNorms = tags.map(normalizeSearchText);
+  const tokenCtx = {
+    primaryNorms,
+    aliasNorms,
+    tagNorms,
+    descriptionNorm,
+    layerNorm,
+    categoryNorm,
+  };
   let tokenScoreSum = 0;
   for (const token of tokens) {
-    const score = scoreSingleToken(
-      token,
-      primaryNorms,
-      aliasNorms,
-      tagNorms,
-      descriptionNorm,
-      layerNorm,
-      categoryNorm,
-    );
+    const score = scoreSingleToken(token, tokenCtx);
     if (score <= 0) return 0;
     tokenScoreSum += score;
   }

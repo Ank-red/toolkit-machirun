@@ -1,6 +1,3 @@
-import { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures } from "./geoHitTest.js";
-
-export { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures };
 export const MAX_MERCATOR_LAT = 85.0511287798066;
 export const DEFAULT_TILE_SIZE = 256;
 export const DEFAULT_MAX_XYZ_TILES = 64;

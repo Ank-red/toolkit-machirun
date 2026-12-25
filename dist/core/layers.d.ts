@@ -97,7 +97,7 @@ export declare function normalizeMapManifest(
  * @returns 対応する `CategoryVisualSpec`
  */
 export declare function resolveCategorySpec(
-  category: MapLayerCategory | string | undefined,
+  category: MapLayerCategory | (string & {}) | undefined,
 ): CategoryVisualSpec;
 /**
  * 表示・非表示を問わず全レイヤー横断で地図地物を検索する

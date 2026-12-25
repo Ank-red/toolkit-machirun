@@ -28,13 +28,11 @@ export {
   computeGeoBoundsFromFeatures,
   computeVisibleXyzTiles,
   convertWorldGeoJsonToCrs84,
-  DEFAULT_HIT_THRESHOLD_PX,
   DEFAULT_MAX_XYZ_TILES,
   DEFAULT_TILE_SIZE,
   DEFAULT_WORLD_COORDINATE_TRANSFORM,
   expandTileUrlTemplate,
   geoToWorld,
-  hitTestMapFeatures,
   isPlanarWorldGeoJson,
   lonLatToWebMercatorTile,
   MAX_MERCATOR_LAT,
@@ -42,10 +40,14 @@ export {
   unprojectScreenToGeo,
   webMercatorTileToGeoBounds,
   worldToGeo,
-  type HitTestOptions,
   type TileCoord,
   type XyzTileQueryConfig,
 } from "./core/geo.ts";
+export {
+  DEFAULT_HIT_THRESHOLD_PX,
+  hitTestMapFeatures,
+  type HitTestOptions,
+} from "./core/geoHitTest.ts";
 export {
   basemapToBackgroundConfig,
   DEFAULT_MAX_FEATURES,

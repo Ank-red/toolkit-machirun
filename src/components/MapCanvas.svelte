@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import {
-    hitTestMapFeatures,
     projectGeoToScreen,
     unprojectScreenToGeo,
     worldToGeo,
   } from "../core/geo.ts";
+  import { hitTestMapFeatures } from "../core/geoHitTest.ts";
   import {
     basemapToBackgroundConfig,
     findNearestPlaceAtScreenPoint,
@@ -108,10 +108,8 @@
     computeEffectiveMinZoom(
       minZoom,
       maxBounds,
-      widthPx,
-      heightPx,
-      activeTileSize,
-      maxZoom,
+      { widthPx, heightPx },
+      { tileSize: activeTileSize, maxZoom },
     ),
   );
 

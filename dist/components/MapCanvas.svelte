@@ -1,11 +1,11 @@
 <script>
   import { onMount, untrack } from "svelte";
   import {
-    hitTestMapFeatures,
     projectGeoToScreen,
     unprojectScreenToGeo,
     worldToGeo,
   } from "../core/geo.js";
+  import { hitTestMapFeatures } from "../core/geoHitTest.js";
   import {
     basemapToBackgroundConfig,
     findNearestPlaceAtScreenPoint,
@@ -90,10 +90,8 @@
     computeEffectiveMinZoom(
       minZoom,
       maxBounds,
-      widthPx,
-      heightPx,
-      activeTileSize,
-      maxZoom,
+      { widthPx, heightPx },
+      { tileSize: activeTileSize, maxZoom },
     ),
   );
   const currentViewport = $derived({

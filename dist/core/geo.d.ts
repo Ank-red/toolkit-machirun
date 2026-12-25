@@ -3,8 +3,6 @@
  *
  * ブラウザ／Bun 双方で動作する純粋計算のみを収録し、外部ライブラリへ依存しない。
  */
-import { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures } from "./geoHitTest.js";
-import type { HitTestOptions } from "./geoHitTest.js";
 import type {
   GeoBounds,
   GeoPoint,
@@ -15,8 +13,6 @@ import type {
   WorldPoint,
   XyzTileRef,
 } from "./types.js";
-export { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures };
-export type { HitTestOptions };
 /** Web Mercator 投影の安全最大緯度（度） */
 export declare const MAX_MERCATOR_LAT = 85.0511287798066;
 /** Web Mercator 既定タイルサイズ（px） */

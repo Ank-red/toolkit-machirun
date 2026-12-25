@@ -1,8 +1,8 @@
 /**
  * `@ankred/toolkit-machirun` 共通型定義バレル
  *
- * ドメイン別モジュール（`typesMap.ts` / `typesRouting.ts` / `typesPosition.ts` /
- * `telemetryTypes.ts`）から全公開型を再エクスポートし、後方互換性を維持する。
+ * ドメイン別モジュール（`typesMap.ts` / `typesRouting.ts` / `telemetryTypes.ts`）から
+ * 全公開型を再エクスポートし、後方互換性を維持する。
  */
 export type {
   CategoryVisualSpec,
@@ -58,14 +58,12 @@ export type {
   WorldPoint,
 } from "./typesRouting.js";
 export type {
-  PositionSample,
-  PositionSampleSource,
-  PositionSnapshot,
-} from "./typesPosition.js";
-export type {
   CloudTelemetryPublicKeyResponse,
   EncryptedTelemetryEnvelope,
   PlainTelemetryBatchV1,
+  PositionSample,
+  PositionSampleSource,
+  PositionSnapshot,
   TelemetryBatchPayload,
   TelemetryBatchSample,
   TelemetryMotionHint,

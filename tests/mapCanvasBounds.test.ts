@@ -656,32 +656,32 @@ describe("mapCanvasLabels: 短線分抑制・弧長50%補間・同名道路重�
 
     const queue = new CanvasLabelQueue(vp.widthPx, vp.heightPx);
     // 50px < 52px のため未選択時は抑制される
-    enqueueLineLabel(
-      [
+    enqueueLineLabel({
+      coords: [
         [pStart.lon, pStart.lat],
         [pShortEnd.lon, pShortEnd.lat],
       ],
       vp,
-      "短線道路",
-      "road",
-      false,
-      DEFAULT_VR_MINIMAP_THEME,
-      queue,
-    );
+      name: "短線道路",
+      category: "road",
+      isSelected: false,
+      theme: DEFAULT_VR_MINIMAP_THEME,
+      labelQueue: queue,
+    });
     // 不均等 3 点折れ線（10px + 100px = 110px）の弧長 50% は x = 155
-    enqueueLineLabel(
-      [
+    enqueueLineLabel({
+      coords: [
         [pStart.lon, pStart.lat],
         [pMidBend.lon, pMidBend.lat],
         [pLongEnd.lon, pLongEnd.lat],
       ],
       vp,
-      "幹線サンプル",
-      "road",
-      false,
-      DEFAULT_VR_MINIMAP_THEME,
-      queue,
-    );
+      name: "幹線サンプル",
+      category: "road",
+      isSelected: false,
+      theme: DEFAULT_VR_MINIMAP_THEME,
+      labelQueue: queue,
+    });
 
     const drawn = queue.flush(ctx, vp.widthPx, vp.heightPx);
     expect(drawn).toBe(1);

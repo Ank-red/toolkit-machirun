@@ -195,17 +195,20 @@ describe("bounds/constraints: 動的最小ズーム・領域クランプ・視�
   };
 
   test("computeEffectiveMinZoom が領域サイズと画面サイズに応じた下限ズームを算出する", () => {
-    const minZ = computeEffectiveMinZoom(1, AREA_BOUNDS, 800, 600, 256, 20);
+    const minZ = computeEffectiveMinZoom(
+      1,
+      AREA_BOUNDS,
+      { widthPx: 800, heightPx: 600 },
+      { tileSize: 256, maxZoom: 20 },
+    );
     expect(minZ).toBeGreaterThan(10);
     expect(minZ).toBeLessThan(16);
 
     const smallerViewportMinZ = computeEffectiveMinZoom(
       1,
       AREA_BOUNDS,
-      400,
-      300,
-      256,
-      20,
+      { widthPx: 400, heightPx: 300 },
+      { tileSize: 256, maxZoom: 20 },
     );
     expect(smallerViewportMinZ).toBeLessThan(minZ);
   });
@@ -231,7 +234,7 @@ describe("bounds/constraints: 動的最小ズーム・領域クランプ・視�
 
   test("MapCanvas.svelte が north-up 時に yawDeg を読まず、layers 更新で視点をリセットしない", () => {
     const source = readFileSync(
-      path.join(ROOT_DIR, "src", "components", "MapCanvas.svelte"),
+      path.join(ROOT_DIR, "dist", "components", "MapCanvas.svelte"),
       "utf8",
     );
     expect(source).toContain("bearingDeg = 0;");

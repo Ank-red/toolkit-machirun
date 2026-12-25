@@ -31,22 +31,22 @@ export function snapPositionToRoadGraph(
   const headingPenaltyM = options.headingPenaltyM ?? 12;
   const nodeMap = precomputedNodeMap ?? buildNodeMap(graph);
   if (options.snapMode === "2d-surface") {
-    return findBestRoadSnap(
+    return findBestRoadSnap({
       position,
       graph,
       nodeMap,
       maxDistanceM,
-      options.maxElevationDiffM ?? Number.POSITIVE_INFINITY,
+      maxElevationDiffM: options.maxElevationDiffM ?? Number.POSITIVE_INFINITY,
       headingPenaltyM,
       options,
-      true,
-    );
+      surfacePriority: true,
+    });
   }
   const maxElevationDiffM =
     options.snapMode === "3d-strict"
       ? (options.maxElevationDiffM ?? DEFAULT_STRICT_ELEVATION_DIFF_M)
       : (options.maxElevationDiffM ?? DEFAULT_GRADE_SEPARATION_M);
-  const match = findBestRoadSnap(
+  const match = findBestRoadSnap({
     position,
     graph,
     nodeMap,
@@ -54,24 +54,24 @@ export function snapPositionToRoadGraph(
     maxElevationDiffM,
     headingPenaltyM,
     options,
-    false,
-  );
+    surfacePriority: false,
+  });
   if (match) return match;
   if (
     options.snapMode !== "3d-strict" &&
     options.maxElevationDiffM === undefined &&
     Math.abs(position.y) <= ROUTING_EPSILON
   ) {
-    return findBestRoadSnap(
+    return findBestRoadSnap({
       position,
       graph,
       nodeMap,
       maxDistanceM,
-      Number.POSITIVE_INFINITY,
+      maxElevationDiffM: Number.POSITIVE_INFINITY,
       headingPenaltyM,
       options,
-      true,
-    );
+      surfacePriority: true,
+    });
   }
   return null;
 }
@@ -80,16 +80,65 @@ function buildNodeMap(graph) {
   for (const node of graph.nodes) nodeMap.set(node.id, node);
   return nodeMap;
 }
-function findBestRoadSnap(
-  position,
-  graph,
-  nodeMap,
-  maxDistanceM,
-  maxElevationDiffM,
-  headingPenaltyM,
-  options,
-  surfacePriority,
-) {
+function evaluateSegmentSnap(input) {
+  const { params, edge, a, b, cumulative, totalLen } = input;
+  const {
+    position,
+    maxDistanceM,
+    maxElevationDiffM,
+    headingPenaltyM,
+    options,
+    surfacePriority,
+  } = params;
+  const proj = projectPointToSegment2D(position, a, b);
+  const interpY = a.y + (b.y - a.y) * proj.t;
+  const elevDiff = Math.abs(position.y - interpY);
+  if (proj.distanceM > maxDistanceM || elevDiff > maxElevationDiffM) {
+    return null;
+  }
+  const isTunnel = isEdgeTunnel(edge);
+  const edgeHeading = computeHeadingDeg(a, b);
+  let penalty = 0;
+  if (options.yawDeg !== undefined) {
+    const diff = Math.abs(shortestAngleDiffDeg(options.yawDeg, edgeHeading));
+    const isOneWayForMode = options.mode !== "walking" && Boolean(edge.oneWay);
+    const effectiveDiff = isOneWayForMode ? diff : Math.min(diff, 180 - diff);
+    penalty =
+      (effectiveDiff / 180) *
+      headingPenaltyM *
+      (isOneWayForMode && diff > 120 ? 2 : 1);
+  }
+  const elevWeight = surfacePriority ? 0.05 : 0.8;
+  const tunnelPenalty =
+    !surfacePriority && isTunnel ? (position.y > interpY + 0.5 ? 15 : 0.5) : 0;
+  const tunnelHintPenalty =
+    !surfacePriority &&
+    options.isTunnelHint !== undefined &&
+    isTunnel !== options.isTunnelHint
+      ? TUNNEL_HINT_MISMATCH_PENALTY_M
+      : 0;
+  const score =
+    proj.distanceM +
+    elevDiff * elevWeight +
+    penalty +
+    tunnelPenalty +
+    tunnelHintPenalty;
+  const distFromStart = cumulative + distance3D(a, b) * proj.t;
+  return {
+    score,
+    result: {
+      edgeId: edge.id,
+      point: { x: proj.x, y: interpY, z: proj.z },
+      distanceM: proj.distanceM,
+      elevationDiffM: elevDiff,
+      ratio: Math.min(1, Math.max(0, distFromStart / totalLen)),
+      distanceFromStartM: distFromStart,
+      edgeHeadingDeg: edgeHeading,
+    },
+  };
+}
+function findBestRoadSnap(params) {
+  const { graph, nodeMap, options, surfacePriority } = params;
   let bestSurface = null;
   let bestSurfaceScore = Number.POSITIVE_INFINITY;
   let bestTunnel = null;
@@ -104,67 +153,23 @@ function findBestRoadSnap(
     for (let i = 0; i < pts.length - 1; i += 1) {
       const a = pts[i];
       const b = pts[i + 1];
-      const segLen = distance3D(a, b);
-      const proj = projectPointToSegment2D(position, a, b);
-      const interpY = a.y + (b.y - a.y) * proj.t;
-      const elevDiff = Math.abs(position.y - interpY);
-      if (proj.distanceM <= maxDistanceM && elevDiff <= maxElevationDiffM) {
-        const edgeHeading = computeHeadingDeg(a, b);
-        let penalty = 0;
-        if (options.yawDeg !== undefined) {
-          const diff = Math.abs(
-            shortestAngleDiffDeg(options.yawDeg, edgeHeading),
-          );
-          const isOneWayForMode =
-            options.mode !== "walking" && Boolean(edge.oneWay);
-          const effectiveDiff = isOneWayForMode
-            ? diff
-            : Math.min(diff, 180 - diff);
-          penalty =
-            (effectiveDiff / 180) *
-            headingPenaltyM *
-            (isOneWayForMode && diff > 120 ? 2 : 1);
-        }
-        const elevWeight = surfacePriority ? 0.05 : 0.8;
-        const tunnelPenalty =
-          !surfacePriority && isTunnel
-            ? position.y > interpY + 0.5
-              ? 15
-              : 0.5
-            : 0;
-        const tunnelHintPenalty =
-          !surfacePriority &&
-          options.isTunnelHint !== undefined &&
-          isTunnel !== options.isTunnelHint
-            ? TUNNEL_HINT_MISMATCH_PENALTY_M
-            : 0;
-        const score =
-          proj.distanceM +
-          elevDiff * elevWeight +
-          penalty +
-          tunnelPenalty +
-          tunnelHintPenalty;
-        const distFromStart = cumulative + segLen * proj.t;
-        const candidate = {
-          edgeId: edge.id,
-          point: { x: proj.x, y: interpY, z: proj.z },
-          distanceM: proj.distanceM,
-          elevationDiffM: elevDiff,
-          ratio: Math.min(1, Math.max(0, distFromStart / totalLen)),
-          distanceFromStartM: distFromStart,
-          edgeHeadingDeg: edgeHeading,
-        };
-        if (isTunnel) {
-          if (score < bestTunnelScore) {
-            bestTunnelScore = score;
-            bestTunnel = candidate;
-          }
-        } else if (score < bestSurfaceScore) {
-          bestSurfaceScore = score;
-          bestSurface = candidate;
-        }
+      const hit = evaluateSegmentSnap({
+        params,
+        edge,
+        a,
+        b,
+        cumulative,
+        totalLen,
+      });
+      cumulative += distance3D(a, b);
+      if (!hit) continue;
+      if (isTunnel && hit.score < bestTunnelScore) {
+        bestTunnelScore = hit.score;
+        bestTunnel = hit.result;
+      } else if (!isTunnel && hit.score < bestSurfaceScore) {
+        bestSurfaceScore = hit.score;
+        bestSurface = hit.result;
       }
-      cumulative += segLen;
     }
   }
   if (surfacePriority) {

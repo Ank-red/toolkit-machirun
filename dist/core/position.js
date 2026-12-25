@@ -6,7 +6,7 @@ import {
 } from "./poseMotionDetector.js";
 import { worldToGeo } from "./geo.js";
 import { computeHeadingDeg } from "./routing.js";
-import { normalizeMotionHint } from "./telemetryHelpers.js";
+import { normalizeMotionHint } from "./telemetryCrypto.js";
 
 export {
   CameraPoseMotionDetector,
@@ -116,17 +116,70 @@ export class PositionTracker {
       Math.floor(options.maxHistory ?? DEFAULT_MAX_POSITION_HISTORY),
     );
   }
-  pushSample(sample) {
-    if (
-      !Number.isFinite(sample.timestampMs) ||
-      !Number.isFinite(sample.x) ||
-      !Number.isFinite(sample.y) ||
-      !Number.isFinite(sample.z)
-    ) {
-      throw new Error("位置サンプルに非有限値が含まれています。");
+  #estimateVelocityAndCourse(prev, sample, effectiveTimestampMs) {
+    let rawSpeed =
+      sample.speedMps !== undefined &&
+      Number.isFinite(sample.speedMps) &&
+      sample.speedMps >= 0
+        ? sample.speedMps
+        : undefined;
+    let instantCogDeg;
+    const dtSec = (effectiveTimestampMs - prev.timestampMs) / 1000;
+    const effectiveDtSec =
+      dtSec > 0 && dtSec <= this.#maxDeltaTimeSec
+        ? dtSec
+        : EMA_REFERENCE_DT_SEC;
+    const dist = Math.hypot(sample.x - prev.x, sample.z - prev.z);
+    if (dtSec >= this.#minDeltaTimeSec && dtSec <= this.#maxDeltaTimeSec) {
+      const computedSpeed = dist / dtSec;
+      if (rawSpeed === undefined) rawSpeed = computedSpeed;
+      if (computedSpeed >= this.#minHeadingSpeedMps && dist > 0.0001) {
+        instantCogDeg = this.#computeCourseOverGroundDeg(prev, sample);
+      }
+      return { rawSpeed, instantCogDeg, effectiveDtSec };
     }
-    const motionHint = normalizeMotionHint(sample.motionHint);
-    const prev = this.#snapshot;
+    if (dtSec > 0 && dtSec < this.#minDeltaTimeSec) {
+      const maxFallbackDt = Math.min(
+        FALLBACK_VELOCITY_MAX_DT_SEC,
+        this.#maxDeltaTimeSec,
+      );
+      for (let i = this.#history.length - 2; i >= 0; i -= 1) {
+        const entry = this.#history[i];
+        const anchorDtSec = (effectiveTimestampMs - entry.timestampMs) / 1000;
+        if (anchorDtSec > maxFallbackDt) break;
+        if (anchorDtSec < this.#minDeltaTimeSec) continue;
+        const anchorDist = Math.hypot(sample.x - entry.x, sample.z - entry.z);
+        const computedSpeed = anchorDist / anchorDtSec;
+        if (rawSpeed === undefined) rawSpeed = computedSpeed;
+        if (computedSpeed >= this.#minHeadingSpeedMps && anchorDist > 0.0001) {
+          instantCogDeg = this.#computeCourseOverGroundDeg(entry, sample);
+        }
+        break;
+      }
+    }
+    return { rawSpeed, instantCogDeg, effectiveDtSec };
+  }
+  #resolveSmoothedYaw(
+    rawYawDeg,
+    courseOverGroundDeg,
+    prevYawDeg,
+    headingAlpha,
+  ) {
+    if (rawYawDeg !== undefined) {
+      if (this.#headingOffsetDeg !== undefined) {
+        return wrap360(rawYawDeg + this.#headingOffsetDeg);
+      }
+      return prevYawDeg !== undefined
+        ? wrap360(
+            prevYawDeg + wrapAngle180(rawYawDeg - prevYawDeg) * headingAlpha,
+          )
+        : rawYawDeg;
+    }
+    return courseOverGroundDeg !== undefined
+      ? this.#smoothedCogDeg
+      : prevYawDeg;
+  }
+  #normalizeTimestampAndDetectJump(prev, sample) {
     let effectiveTimestampMs = sample.timestampMs;
     if (prev && effectiveTimestampMs < prev.timestampMs) {
       if (
@@ -140,151 +193,40 @@ export class PositionTracker {
         this.#lastCalibrationUpdateMs = Number.NEGATIVE_INFINITY;
       }
     }
-    let jumped = false;
-    if (prev && effectiveTimestampMs >= prev.timestampMs) {
-      const jumpDtSec = (effectiveTimestampMs - prev.timestampMs) / 1000;
-      if (jumpDtSec < MAX_TELEPORT_DT_SEC) {
-        const horizDist = Math.hypot(sample.x - prev.x, sample.z - prev.z);
-        const jump3D = Math.hypot(
-          sample.x - prev.x,
-          sample.y - prev.y,
-          sample.z - prev.z,
-        );
-        const instantSpeed = jumpDtSec > 0 ? horizDist / jumpDtSec : 0;
-        if (
-          jump3D > MAX_TELEPORT_JUMP_M ||
-          (jumpDtSec > 0 && instantSpeed > MAX_TELEPORT_SPEED_MPS)
-        ) {
-          jumped = true;
-          this.#history = [];
-          this.#smoothedCogDeg = undefined;
-        }
-      }
+    if (!prev || effectiveTimestampMs < prev.timestampMs) {
+      return { effectiveTimestampMs, jumped: false };
     }
-    this.#history.push({
-      timestampMs: effectiveTimestampMs,
-      x: sample.x,
-      y: sample.y,
-      z: sample.z,
-      ...(motionHint ? { motionHint } : {}),
-    });
-    while (this.#history.length > this.#maxHistory) {
-      this.#history.shift();
+    const jumpDtSec = (effectiveTimestampMs - prev.timestampMs) / 1000;
+    if (jumpDtSec >= MAX_TELEPORT_DT_SEC) {
+      return { effectiveTimestampMs, jumped: false };
     }
-    let rawSpeed =
-      sample.speedMps !== undefined &&
-      Number.isFinite(sample.speedMps) &&
-      sample.speedMps >= 0
-        ? sample.speedMps
-        : undefined;
-    let instantCogDeg;
-    let effectiveDtSec = EMA_REFERENCE_DT_SEC;
-    if (prev && !jumped) {
-      const dtSec = (effectiveTimestampMs - prev.timestampMs) / 1000;
-      const dist = Math.hypot(sample.x - prev.x, sample.z - prev.z);
-      if (dtSec > 0 && dtSec <= this.#maxDeltaTimeSec) {
-        effectiveDtSec = dtSec;
-      }
-      if (dtSec >= this.#minDeltaTimeSec && dtSec <= this.#maxDeltaTimeSec) {
-        const computedSpeed = dist / dtSec;
-        if (rawSpeed === undefined) {
-          rawSpeed = computedSpeed;
-        }
-        if (computedSpeed >= this.#minHeadingSpeedMps && dist > 0.0001) {
-          instantCogDeg = this.#computeCourseOverGroundDeg(prev, sample);
-        }
-      } else if (dtSec > 0 && dtSec < this.#minDeltaTimeSec) {
-        const maxFallbackDt = Math.min(
-          FALLBACK_VELOCITY_MAX_DT_SEC,
-          this.#maxDeltaTimeSec,
-        );
-        for (let i = this.#history.length - 2; i >= 0; i -= 1) {
-          const entry = this.#history[i];
-          const anchorDtSec = (effectiveTimestampMs - entry.timestampMs) / 1000;
-          if (anchorDtSec > maxFallbackDt) {
-            break;
-          }
-          if (anchorDtSec >= this.#minDeltaTimeSec) {
-            const anchorDist = Math.hypot(
-              sample.x - entry.x,
-              sample.z - entry.z,
-            );
-            const computedSpeed = anchorDist / anchorDtSec;
-            if (rawSpeed === undefined) {
-              rawSpeed = computedSpeed;
-            }
-            if (
-              computedSpeed >= this.#minHeadingSpeedMps &&
-              anchorDist > 0.0001
-            ) {
-              instantCogDeg = this.#computeCourseOverGroundDeg(entry, sample);
-            }
-            break;
-          }
-        }
-      }
-    }
-    const speedAlpha = computeTimeNormalizedAlpha(
-      this.#speedAlpha,
-      effectiveDtSec,
+    const horizDist = Math.hypot(sample.x - prev.x, sample.z - prev.z);
+    const jump3D = Math.hypot(
+      sample.x - prev.x,
+      sample.y - prev.y,
+      sample.z - prev.z,
     );
-    const headingAlpha = computeTimeNormalizedAlpha(
-      this.#headingAlpha,
-      effectiveDtSec,
-    );
-    const speedMps = jumped
-      ? 0
-      : rawSpeed === undefined
-        ? (prev?.speedMps ?? 0)
-        : prev
-          ? prev.speedMps + (rawSpeed - prev.speedMps) * speedAlpha
-          : rawSpeed;
-    const rawYawDeg =
-      sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
-        ? wrap360(sample.yawDeg)
-        : undefined;
-    const calibrationWindow = jumped
-      ? null
-      : this.#evaluateCalibrationWindow(motionHint);
-    const canCalibrate = motionHint !== "foot" && calibrationWindow !== null;
-    const courseOverGroundDeg = canCalibrate
-      ? calibrationWindow.cogDeg
-      : instantCogDeg;
-    if (canCalibrate && rawYawDeg !== undefined) {
-      this.#updateHeadingBias(
-        calibrationWindow.cogDeg,
-        rawYawDeg,
-        effectiveTimestampMs,
-      );
+    const instantSpeed = jumpDtSec > 0 ? horizDist / jumpDtSec : 0;
+    const jumped =
+      jump3D > MAX_TELEPORT_JUMP_M ||
+      (jumpDtSec > 0 && instantSpeed > MAX_TELEPORT_SPEED_MPS);
+    if (jumped) {
+      this.#history = [];
+      this.#smoothedCogDeg = undefined;
     }
-    if (courseOverGroundDeg !== undefined) {
-      this.#smoothedCogDeg =
-        this.#smoothedCogDeg === undefined
-          ? courseOverGroundDeg
-          : wrap360(
-              this.#smoothedCogDeg +
-                wrapAngle180(courseOverGroundDeg - this.#smoothedCogDeg) *
-                  headingAlpha,
-            );
-    }
-    let yawDeg;
-    if (rawYawDeg !== undefined) {
-      if (this.#headingOffsetDeg !== undefined) {
-        yawDeg = wrap360(rawYawDeg + this.#headingOffsetDeg);
-      } else {
-        yawDeg =
-          prev?.yawDeg !== undefined
-            ? wrap360(
-                prev.yawDeg +
-                  wrapAngle180(rawYawDeg - prev.yawDeg) * headingAlpha,
-              )
-            : rawYawDeg;
-      }
-    } else if (courseOverGroundDeg !== undefined) {
-      yawDeg = this.#smoothedCogDeg;
-    } else {
-      yawDeg = prev?.yawDeg;
-    }
+    return { effectiveTimestampMs, jumped };
+  }
+  #buildNextSnapshot(params) {
+    const {
+      prev,
+      sample,
+      effectiveTimestampMs,
+      speedMps,
+      yawDeg,
+      rawYawDeg,
+      courseOverGroundDeg,
+      motionHint,
+    } = params;
     const pitchDeg =
       sample.pitchDeg !== undefined && Number.isFinite(sample.pitchDeg)
         ? wrapAngle180(sample.pitchDeg)
@@ -293,7 +235,7 @@ export class PositionTracker {
       sample.rollDeg !== undefined && Number.isFinite(sample.rollDeg)
         ? wrapAngle180(sample.rollDeg)
         : undefined;
-    const next = {
+    return {
       timestampMs: effectiveTimestampMs,
       x: sample.x,
       y: sample.y,
@@ -312,6 +254,102 @@ export class PositionTracker {
       headingCalibrated: this.#headingOffsetDeg !== undefined,
       ...(motionHint ? { motionHint } : {}),
     };
+  }
+  pushSample(sample) {
+    if (
+      !Number.isFinite(sample.timestampMs) ||
+      !Number.isFinite(sample.x) ||
+      !Number.isFinite(sample.y) ||
+      !Number.isFinite(sample.z)
+    ) {
+      throw new Error("位置サンプルに非有限値が含まれています。");
+    }
+    const motionHint = normalizeMotionHint(sample.motionHint);
+    const prev = this.#snapshot;
+    const { effectiveTimestampMs, jumped } =
+      this.#normalizeTimestampAndDetectJump(prev, sample);
+    this.#history.push({
+      timestampMs: effectiveTimestampMs,
+      x: sample.x,
+      y: sample.y,
+      z: sample.z,
+      ...(motionHint ? { motionHint } : {}),
+    });
+    while (this.#history.length > this.#maxHistory) {
+      this.#history.shift();
+    }
+    const motion =
+      prev && !jumped
+        ? this.#estimateVelocityAndCourse(prev, sample, effectiveTimestampMs)
+        : {
+            rawSpeed:
+              sample.speedMps !== undefined &&
+              Number.isFinite(sample.speedMps) &&
+              sample.speedMps >= 0
+                ? sample.speedMps
+                : undefined,
+            instantCogDeg: undefined,
+            effectiveDtSec: EMA_REFERENCE_DT_SEC,
+          };
+    const speedAlpha = computeTimeNormalizedAlpha(
+      this.#speedAlpha,
+      motion.effectiveDtSec,
+    );
+    const headingAlpha = computeTimeNormalizedAlpha(
+      this.#headingAlpha,
+      motion.effectiveDtSec,
+    );
+    const speedMps = jumped
+      ? 0
+      : motion.rawSpeed === undefined
+        ? (prev?.speedMps ?? 0)
+        : prev
+          ? prev.speedMps + (motion.rawSpeed - prev.speedMps) * speedAlpha
+          : motion.rawSpeed;
+    const rawYawDeg =
+      sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
+        ? wrap360(sample.yawDeg)
+        : undefined;
+    const calibrationWindow = jumped
+      ? null
+      : this.#evaluateCalibrationWindow(motionHint);
+    const canCalibrate = motionHint !== "foot" && calibrationWindow !== null;
+    const courseOverGroundDeg = canCalibrate
+      ? calibrationWindow.cogDeg
+      : motion.instantCogDeg;
+    if (canCalibrate && rawYawDeg !== undefined) {
+      this.#updateHeadingBias(
+        calibrationWindow.cogDeg,
+        rawYawDeg,
+        effectiveTimestampMs,
+      );
+    }
+    if (courseOverGroundDeg !== undefined) {
+      this.#smoothedCogDeg =
+        this.#smoothedCogDeg === undefined
+          ? courseOverGroundDeg
+          : wrap360(
+              this.#smoothedCogDeg +
+                wrapAngle180(courseOverGroundDeg - this.#smoothedCogDeg) *
+                  headingAlpha,
+            );
+    }
+    const yawDeg = this.#resolveSmoothedYaw(
+      rawYawDeg,
+      courseOverGroundDeg,
+      prev?.yawDeg,
+      headingAlpha,
+    );
+    const next = this.#buildNextSnapshot({
+      prev,
+      sample,
+      effectiveTimestampMs,
+      speedMps,
+      yawDeg,
+      rawYawDeg,
+      courseOverGroundDeg,
+      motionHint,
+    });
     this.#snapshot = next;
     this.#notify();
     return next;

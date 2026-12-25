@@ -91,6 +91,20 @@ interface NormalizedPoseFrame {
   readonly rzDeg?: number;
 }
 
+interface PoseWindowMetrics {
+  readonly speeds: number[];
+  readonly accelerations: number[];
+  readonly signedAccels: number[];
+  readonly curveRadii: number[];
+  readonly strafeFlags: boolean[];
+  readonly rollValues: number[];
+  readonly pitchValues: number[];
+  readonly pitchDiffValues: number[];
+  readonly verticalResidualValues: number[];
+  readonly sharpReversalCount: number;
+  readonly headingStepCount: number;
+}
+
 // ─── ⑤ 公開クラス ───────────────────────────────────────────
 
 /**
@@ -203,7 +217,7 @@ export class CameraPoseMotionDetector {
     this.#lastVehicleTimestampMs = null;
   }
 
-  #evaluateWindow(nowMs: number): PoseMotionAssessment {
+  #collectWindowMetrics(): PoseWindowMetrics {
     const speeds: number[] = [];
     const accelerations: number[] = [];
     const signedAccels: number[] = [];
@@ -224,25 +238,16 @@ export class CameraPoseMotionDetector {
       const a = this.#frames[i - 1]!;
       const b = this.#frames[i]!;
       const dtSec = (b.timestampMs - a.timestampMs) / 1000;
-      if (dtSec < MIN_DT_SEC || dtSec > MAX_DT_SEC) {
-        continue;
-      }
+      if (dtSec < MIN_DT_SEC || dtSec > MAX_DT_SEC) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dz = b.z - a.z;
       const ds = Math.hypot(dx, dz);
       const speed = ds / dtSec;
-      if (!Number.isFinite(speed) || speed > 120) {
-        continue;
-      }
+      if (!Number.isFinite(speed) || speed > 120) continue;
       speeds.push(speed);
-
-      if (b.rzDeg !== undefined) {
-        rollValues.push(b.rzDeg);
-      }
-      if (b.rxDeg !== undefined) {
-        pitchValues.push(b.rxDeg);
-      }
+      if (b.rzDeg !== undefined) rollValues.push(b.rzDeg);
+      if (b.rxDeg !== undefined) pitchValues.push(b.rxDeg);
 
       if (prevSpeed !== null && prevDtSec !== null) {
         const dtAvg = 0.5 * (prevDtSec + dtSec);
@@ -267,18 +272,12 @@ export class CameraPoseMotionDetector {
         if (prevHeadingRad !== null) {
           const dHeading = Math.abs(wrapRadPi(headingRad - prevHeadingRad));
           headingStepCount += 1;
-          if (dHeading >= (120 * Math.PI) / 180) {
-            sharpReversalCount += 1;
-          }
+          if (dHeading >= (120 * Math.PI) / 180) sharpReversalCount += 1;
           const omega = dHeading / dtSec;
-          if (omega > 0.05) {
-            curveRadii.push(speed / omega);
-          }
+          if (omega > 0.05) curveRadii.push(speed / omega);
         }
         prevHeadingRad = headingRad;
-
         if (b.rxDeg !== undefined) {
-          // Unity X 回転は下向きが正のため、上り勾配角 slopeDeg を加算して整合を見る
           const slopeDeg = (Math.atan2(dy, ds) * 180) / Math.PI;
           pitchDiffValues.push(Math.abs(wrap180(b.rxDeg + slopeDeg)));
         }
@@ -295,37 +294,45 @@ export class CameraPoseMotionDetector {
       }
     }
 
-    if (speeds.length === 0) {
-      return { vehicleScore: 0 };
-    }
+    return {
+      speeds,
+      accelerations,
+      signedAccels,
+      curveRadii,
+      strafeFlags,
+      rollValues,
+      pitchValues,
+      pitchDiffValues,
+      verticalResidualValues,
+      sharpReversalCount,
+      headingStepCount,
+    };
+  }
 
-    const speedP50 = percentile(speeds, 0.5);
-    const accelP90 =
-      accelerations.length > 0 ? percentile(accelerations, 0.9) : 0;
-    const minCurveRadius =
-      curveRadii.length > 0 ? percentile(curveRadii, 0.15) : Infinity;
-    const strafeRatio =
-      strafeFlags.length > 0
-        ? strafeFlags.filter(Boolean).length / strafeFlags.length
-        : 0;
-    const hasReversal =
-      headingStepCount > 0 && sharpReversalCount / headingStepCount > 0.2;
-    const hasRecentVehicle =
-      this.#lastVehicleTimestampMs !== null &&
-      nowMs - this.#lastVehicleTimestampMs <= this.#vehicleHysteresisMs;
-
-    // 1. 高速巡航判定（ジャンプ・その場反転がない連続高速移動）
-    if (
-      speedP50 >= HIGH_SPEED_CRUISE_MIN_MPS &&
-      speedP50 <= HIGH_SPEED_CRUISE_MAX_MPS &&
-      !hasReversal &&
-      strafeRatio < 0.45
-    ) {
-      this.#lastVehicleTimestampMs = nowMs;
-      return { motionHint: "vehicle", vehicleScore: 0.96 };
-    }
-
-    // 2. 低〜中速時の非ホロノミック拘束＋6DoF 姿勢シグネチャ評価
+  #computeVehicleScore(params: {
+    readonly metrics: PoseWindowMetrics;
+    readonly speedP50: number;
+    readonly accelP90: number;
+    readonly minCurveRadius: number;
+    readonly strafeRatio: number;
+    readonly hasReversal: boolean;
+  }): number {
+    const {
+      metrics,
+      speedP50,
+      accelP90,
+      minCurveRadius,
+      strafeRatio,
+      hasReversal,
+    } = params;
+    const {
+      speeds,
+      signedAccels,
+      rollValues,
+      pitchValues,
+      pitchDiffValues,
+      verticalResidualValues,
+    } = metrics;
     const nonHolonomicOk =
       strafeRatio < 0.2 &&
       !hasReversal &&
@@ -349,8 +356,7 @@ export class CameraPoseMotionDetector {
     const isAutoLevelLocked =
       rollValues.length >= 3 &&
       rollValues.every((v) => Math.abs(v) < 0.05) &&
-      (pitchValues.length === 0 ||
-        pitchValues.every((v) => Math.abs(v) < 0.05));
+      pitchValues.every((v) => Math.abs(v) < 0.05);
     const speedDelta =
       speeds.length >= 4 ? speeds[speeds.length - 1]! - speeds[0]! : 0;
     const hasSmoothForwardAccel =
@@ -359,43 +365,89 @@ export class CameraPoseMotionDetector {
       accelP90 <= 6.0 &&
       computeStdDev(signedAccels) <= 2.5;
 
-    let vehicleScore = 0;
     if (
       speedP50 >= LOW_VEHICLE_SPEED_MIN_MPS &&
       speedP50 < HIGH_SPEED_CRUISE_MIN_MPS &&
       nonHolonomicOk
     ) {
-      // 平坦な通常走行単体で車両へ誤判定しないようベーススコアを抑え、複数姿勢特徴の複合で判定する
-      vehicleScore = 0.3;
-      if (hasDynamicRoll) vehicleScore += 0.28;
-      if (pitchAligned) vehicleScore += 0.08;
-      if (hasSuspensionVibration) vehicleScore += 0.18;
-      vehicleScore = Math.min(0.95, vehicleScore);
-    } else if (speedP50 >= FOOT_SPEED_MIN_MPS) {
-      if (!hasReversal && strafeRatio < 0.25) {
-        vehicleScore += 0.15;
-      }
-      if (hasDynamicRoll) {
-        vehicleScore += 0.25;
-      }
-      if (hasSuspensionVibration && !hasReversal && strafeRatio < 0.2) {
-        vehicleScore += 0.25;
-      }
-      if (minCurveRadius >= MIN_VEHICLE_CURVE_RADIUS_M && accelP90 <= 10) {
-        vehicleScore += 0.1;
-      }
-      if (
-        isAutoLevelLocked &&
-        hasSuspensionVibration &&
-        (hasSmoothForwardAccel || speedP50 >= 1.5) &&
-        !hasReversal &&
-        strafeRatio < 0.2 &&
-        minCurveRadius >= MIN_VEHICLE_CURVE_RADIUS_M
-      ) {
-        vehicleScore += 0.12;
-      }
-      vehicleScore = Math.min(0.95, vehicleScore);
+      let score = 0.3;
+      if (hasDynamicRoll) score += 0.28;
+      if (pitchAligned) score += 0.08;
+      if (hasSuspensionVibration) score += 0.18;
+      return Math.min(0.95, score);
     }
+
+    if (speedP50 < FOOT_SPEED_MIN_MPS) return 0;
+
+    let score = 0;
+    if (!hasReversal && strafeRatio < 0.25) score += 0.15;
+    if (hasDynamicRoll) score += 0.25;
+    if (hasSuspensionVibration && !hasReversal && strafeRatio < 0.2) {
+      score += 0.25;
+    }
+    if (minCurveRadius >= MIN_VEHICLE_CURVE_RADIUS_M && accelP90 <= 10) {
+      score += 0.1;
+    }
+    if (
+      isAutoLevelLocked &&
+      hasSuspensionVibration &&
+      (hasSmoothForwardAccel || speedP50 >= 1.5) &&
+      !hasReversal &&
+      strafeRatio < 0.2 &&
+      minCurveRadius >= MIN_VEHICLE_CURVE_RADIUS_M
+    ) {
+      score += 0.12;
+    }
+    return Math.min(0.95, score);
+  }
+
+  #evaluateWindow(nowMs: number): PoseMotionAssessment {
+    const metrics = this.#collectWindowMetrics();
+    if (metrics.speeds.length === 0) {
+      return { vehicleScore: 0 };
+    }
+
+    const speedP50 = percentile(metrics.speeds, 0.5);
+    const accelP90 =
+      metrics.accelerations.length > 0
+        ? percentile(metrics.accelerations, 0.9)
+        : 0;
+    const minCurveRadius =
+      metrics.curveRadii.length > 0
+        ? percentile(metrics.curveRadii, 0.15)
+        : Infinity;
+    const strafeRatio =
+      metrics.strafeFlags.length > 0
+        ? metrics.strafeFlags.filter(Boolean).length /
+          metrics.strafeFlags.length
+        : 0;
+    const hasReversal =
+      metrics.headingStepCount > 0 &&
+      metrics.sharpReversalCount / metrics.headingStepCount > 0.2;
+    const hasRecentVehicle =
+      this.#lastVehicleTimestampMs !== null &&
+      nowMs - this.#lastVehicleTimestampMs <= this.#vehicleHysteresisMs;
+
+    // 1. 高速巡航判定（ジャンプ・その場反転がない連続高速移動）
+    if (
+      speedP50 >= HIGH_SPEED_CRUISE_MIN_MPS &&
+      speedP50 <= HIGH_SPEED_CRUISE_MAX_MPS &&
+      !hasReversal &&
+      strafeRatio < 0.45
+    ) {
+      this.#lastVehicleTimestampMs = nowMs;
+      return { motionHint: "vehicle", vehicleScore: 0.96 };
+    }
+
+    // 2. 低〜中速時の非ホロノミック拘束＋6DoF 姿勢シグネチャ評価
+    const vehicleScore = this.#computeVehicleScore({
+      metrics,
+      speedP50,
+      accelP90,
+      minCurveRadius,
+      strafeRatio,
+      hasReversal,
+    });
 
     if (vehicleScore >= VEHICLE_SCORE_THRESHOLD) {
       this.#lastVehicleTimestampMs = nowMs;

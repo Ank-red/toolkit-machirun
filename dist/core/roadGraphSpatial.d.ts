@@ -14,10 +14,12 @@ export declare class SpatialBoxGrid {
    */
   insert(
     id: number,
-    minX: number,
-    maxX: number,
-    minZ: number,
-    maxZ: number,
+    bounds: {
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+    },
   ): void;
   /**
    * 指定矩形と重なり得る登録 ID の重複なし配列を返す

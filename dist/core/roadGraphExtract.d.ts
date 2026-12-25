@@ -40,17 +40,19 @@ export declare function extractPolylines(
   options: BuildRoadGraphOptions,
   defaultOneWay: boolean,
 ): RawPolyline[];
+/** `pushEdgeIfValid` の入力パラメータ */
+export interface PushEdgeParams {
+  readonly edges: RoadEdge[];
+  readonly fromId: string;
+  readonly toId: string;
+  readonly points: readonly WorldPoint[];
+  readonly poly: RawPolyline;
+  readonly computeLength: (pts: readonly WorldPoint[]) => number;
+}
 /**
  * 有効長を持つ道路エッジを配列へ追記する
  */
-export declare function pushEdgeIfValid(
-  edges: RoadEdge[],
-  fromId: string,
-  toId: string,
-  points: readonly WorldPoint[],
-  poly: RawPolyline,
-  computeLength: (pts: readonly WorldPoint[]) => number,
-): void;
+export declare function pushEdgeIfValid(params: PushEdgeParams): void;
 /**
  * 2D 水平面（X-Z）上の 2 線分交点を算出する
  */
