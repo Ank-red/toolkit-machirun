@@ -99,12 +99,9 @@ export function computeEffectiveMinZoom(
   }
   const safeTile =
     Number.isFinite(tileSize) && tileSize > 0 ? tileSize : DEFAULT_TILE_SIZE;
-  const normW = Math.max(
-    0.000000001,
-    (maxBounds.maxLon - maxBounds.minLon) / 360,
-  );
+  const normW = Math.max(1e-9, (maxBounds.maxLon - maxBounds.minLon) / 360);
   const normH = Math.max(
-    0.000000001,
+    1e-9,
     latToNormalizedMercatorY(maxBounds.minLat) -
       latToNormalizedMercatorY(maxBounds.maxLat),
   );
@@ -172,8 +169,8 @@ export function computeFitBoundsViewport(
   const normMaxX = (bounds.maxLon + 180) / 360;
   const normMinY = latToNormalizedMercatorY(bounds.maxLat);
   const normMaxY = latToNormalizedMercatorY(bounds.minLat);
-  const normW = Math.max(0.000000001, normMaxX - normMinX);
-  const normH = Math.max(0.000000001, normMaxY - normMinY);
+  const normW = Math.max(1e-9, normMaxX - normMinX);
+  const normH = Math.max(1e-9, normMaxY - normMinY);
   const fitZoom = Math.min(
     Math.log2(availW / (tileSize * normW)),
     Math.log2(availH / (tileSize * normH)),

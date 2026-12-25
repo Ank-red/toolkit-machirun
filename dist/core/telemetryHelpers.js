@@ -1,5 +1,5 @@
 export const TELEMETRY_HKDF_INFO = "ankred-machirun-telemetry-v1";
-export const P256_RAW_PUBLIC_KEY_BYTES = 65;
+const P256_RAW_PUBLIC_KEY_BYTES = 65;
 export const SALT_BYTES = 16;
 export const IV_BYTES = 12;
 const MAX_CONTINUITY_GAP_MS = 30000;

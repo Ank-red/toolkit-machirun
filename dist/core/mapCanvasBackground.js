@@ -344,7 +344,7 @@ function drawMercatorImageStrips(
     Math.min(
       MAX_IMAGE_LATITUDE_STRIPS,
       Math.floor(imgH),
-      Math.ceil(latSpanDeg * 200 - 0.000000001),
+      Math.ceil(latSpanDeg * 200 - 1e-9),
     ),
   );
   const lonCenter = (bounds.minLon + bounds.maxLon) * 0.5;

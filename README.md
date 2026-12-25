@@ -28,8 +28,7 @@
 
 ## 開発者向けドキュメント
 
-- 開発・検証手順: [`README/DEVELOPMENT.md`](./README/DEVELOPMENT.md)
-- コーディング規約: [`README/CODING_STANDARDS.md`](./README/CODING_STANDARDS.md)
+- 開発規約・構成・検証コマンド: [`AGENTS.md`](./AGENTS.md)
 - 更新履歴: [`README/CHANGELOG.md`](./README/CHANGELOG.md)
 
 ## ライセンス

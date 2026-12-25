@@ -29,7 +29,7 @@ import type {
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
 /** スポット→道路エッジ／ノードのスナップ既定許容距離（メートル） */
-export const DEFAULT_MAX_SNAP_DISTANCE_M = 200;
+const DEFAULT_MAX_SNAP_DISTANCE_M = 200;
 
 /** 同一名称・近接重複とみなして統合する水平距離閾値（メートル） */
 const DUPLICATE_ENDPOINT_DISTANCE_M = 2.0;

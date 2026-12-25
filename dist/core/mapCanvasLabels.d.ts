@@ -47,11 +47,6 @@ export declare const FACILITY_LABEL_TIER_SPECS: Record<
 export declare const MIN_LINE_LABEL_LENGTH_PX = 52;
 /** 同名道路ラベルの最小離隔距離（CSS px） */
 export declare const ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX = 220;
-/** 線地物カテゴリ別の最小ラベル表示ズームレベル */
-export declare const LABEL_MIN_ZOOM_BY_CATEGORY: Record<
-  MapLayerCategory,
-  number
->;
 /** 2D 軸並行境界ボックス（スクリーン CSS px） */
 export interface ScreenAabb {
   /** 左端 X（px） */
@@ -124,22 +119,6 @@ export declare function screenAabbOverlaps(
   a: ScreenAabb,
   b: ScreenAabb,
 ): boolean;
-/**
- * テキストサイズと配置基準からスクリーン AABB を算出する
- *
- * @param candidate ラベル候補
- * @param widthPx 計測されたテキスト幅（px）
- * @param heightPx 推定テキスト高（px）
- * @returns 余白込みのスクリーン AABB
- */
-export declare function computeLabelAabb(
-  candidate: Pick<
-    CanvasLabelCandidate,
-    "x" | "y" | "align" | "baseline" | "paddingPx"
-  >,
-  widthPx: number,
-  heightPx: number,
-): ScreenAabb;
 /**
  * 優先度順・2D AABB 衝突回避付きの水平ラベル描画キュー
  */

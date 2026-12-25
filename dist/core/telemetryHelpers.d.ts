@@ -4,8 +4,6 @@
 import type { TelemetryMotionHint, WorldBounds3D } from "./types.js";
 /** HKDF-SHA256 の info 文字列 */
 export declare const TELEMETRY_HKDF_INFO = "ankred-machirun-telemetry-v1";
-/** P-256 非圧縮公開鍵のバイト長（0x04 + X 32B + Y 32B） */
-export declare const P256_RAW_PUBLIC_KEY_BYTES = 65;
 /** HKDF ソルトのバイト長 */
 export declare const SALT_BYTES = 16;
 /** AES-GCM 初期化ベクトル（IV）のバイト長 */

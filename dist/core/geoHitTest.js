@@ -239,8 +239,7 @@ function isPointInRing(point, ring, viewport) {
     const intersects =
       pi.y > point.y !== pj.y > point.y &&
       point.x <
-        ((pj.x - pi.x) * (point.y - pi.y)) / (pj.y - pi.y || 0.000000000001) +
-          pi.x;
+        ((pj.x - pi.x) * (point.y - pi.y)) / (pj.y - pi.y || 1e-12) + pi.x;
     if (intersects) inside = !inside;
   }
   return inside;

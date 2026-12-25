@@ -306,7 +306,7 @@ export function findNearestPlaceAtScreenPointWithResolver(
  * @param feature 対象地物
  * @returns `[lon, lat]` または `[lon, lat, alt]`（抽出不能時は `null`）
  */
-export function extractFeatureCenter(feature: MapFeature): GeoPosition | null {
+function extractFeatureCenter(feature: MapFeature): GeoPosition | null {
   const { geometry } = feature;
   switch (geometry.type) {
     case "Point":

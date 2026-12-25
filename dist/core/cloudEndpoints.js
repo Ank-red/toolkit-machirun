@@ -2,7 +2,7 @@ import { geoToWorld, isPlanarWorldGeoJson } from "./geo.js";
 import { isMapLayerCategory } from "./layers.js";
 import { getEdgePoints, projectPointToSegment2D } from "./roadGraph.js";
 import { SpatialBoxGrid } from "./roadGraphSpatial.js";
-export const DEFAULT_MAX_SNAP_DISTANCE_M = 200;
+const DEFAULT_MAX_SNAP_DISTANCE_M = 200;
 const DUPLICATE_ENDPOINT_DISTANCE_M = 2;
 const TUNNEL_SURFACE_PENALTY_M = 50;
 const ENDPOINT_CATEGORY_PRIORITY = {

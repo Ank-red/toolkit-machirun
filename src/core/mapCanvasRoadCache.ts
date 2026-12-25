@@ -25,8 +25,6 @@ import type {
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
-export { FOOTWAY_MIN_ZOOM };
-
 const roadLayerCache = new WeakMap<MapFeatureCollection, CachedRoadLayerData>();
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────

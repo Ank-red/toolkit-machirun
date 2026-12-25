@@ -5,7 +5,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "version": "1.1.1-pre.5",
+  "version": "1.1.1",
   "type": "module",
   "description": "ANKRED Machirun 共通地図・経路探索・位置追跡・E2EE テレメトリ基盤",
   "author": {
@@ -84,8 +84,8 @@
     "build:exports": "bun run ./scripts/buildExports.ts",
     "prepublishOnly": "bun run build:exports && bunx @ankred/toolkit-dev@latest assert-stable",
     "preview": "bun --bun vite preview",
-    "check": "bun run build:exports && bun run check:svelte && bun check --no-script && bun fmt",
-    "check:svelte": "bun --bun svelte-check --tsconfig ./tsconfig.json",
+    "check": "bun run build:exports && bun run check:svelte && bun check --no-script && bunx knip && bun fmt && ank-verify",
+    "check:svelte": "bun --bun svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "bun test",
     "changelog": "ank-changelog",
     "release": "ank-release"
@@ -108,11 +108,12 @@
     }
   },
   "devDependencies": {
-    "@ankred/toolkit-dev": "github:Ank-red/toolkit-dev#prime",
+    "@ankred/toolkit-dev": "^1.4.1",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tsconfig/svelte": "^5.0.9",
     "@types/bun": "^1.5.0",
-    "beercss": "^5.0.3",
+    "beercss": "^5.0.4",
+    "knip": "^6.58.0",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "typescript": "^6.0.3",
