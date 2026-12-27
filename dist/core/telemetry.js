@@ -241,18 +241,7 @@ export class TelemetryCollector {
     this.#lastRecorded = null;
     this.#lastCommittedSample = null;
   }
-  recordSample(sample) {
-    if (!this.#optedIn) {
-      return false;
-    }
-    if (
-      !Number.isFinite(sample.timestampMs) ||
-      !Number.isFinite(sample.x) ||
-      !Number.isFinite(sample.y) ||
-      !Number.isFinite(sample.z)
-    ) {
-      return false;
-    }
+  #checkSampleWithinConfiguredBounds(sample) {
     if (this.#requireValidBounds && !this.#validBounds) {
       this.#lastRecorded = null;
       this.#lastCommittedSample = null;
@@ -264,6 +253,15 @@ export class TelemetryCollector {
     ) {
       this.#lastRecorded = null;
       this.#lastCommittedSample = null;
+      return false;
+    }
+    return true;
+  }
+  recordSample(sample) {
+    if (!this.#optedIn || !hasFiniteSampleCoords(sample)) {
+      return false;
+    }
+    if (!this.#checkSampleWithinConfiguredBounds(sample)) {
       return false;
     }
     if (this.#lastRecorded) {
@@ -284,27 +282,11 @@ export class TelemetryCollector {
       sample.timestampMs < this.#lastRecorded.timestampMs
         ? this.#lastRecorded.timestampMs
         : sample.timestampMs;
-    const motionHint = normalizeMotionHint(sample.motionHint);
-    const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
-    const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
-    const entry = {
-      seq: this.#nextSeq++,
+    const entry = buildBufferedTelemetryEntry(
+      this.#nextSeq++,
       timestampMs,
-      x: sample.x,
-      y: sample.y,
-      z: sample.z,
-      ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
-        ? { yawDeg: sample.yawDeg }
-        : {}),
-      ...(pitchDeg !== undefined ? { pitchDeg } : {}),
-      ...(rollDeg !== undefined ? { rollDeg } : {}),
-      ...(sample.speedMps !== undefined &&
-      Number.isFinite(sample.speedMps) &&
-      sample.speedMps >= 0
-        ? { speedMps: sample.speedMps }
-        : {}),
-      ...(motionHint ? { motionHint } : {}),
-    };
+      sample,
+    );
     if (this.#buffer.length >= this.#maxBufferSize) {
       this.#buffer.shift();
     }
@@ -497,4 +479,35 @@ export class TelemetryCollector {
   #roundCoord(value) {
     return Math.round(value * this.#coordFactor) / this.#coordFactor;
   }
+}
+function hasFiniteSampleCoords(sample) {
+  return (
+    Number.isFinite(sample.timestampMs) &&
+    Number.isFinite(sample.x) &&
+    Number.isFinite(sample.y) &&
+    Number.isFinite(sample.z)
+  );
+}
+function buildBufferedTelemetryEntry(seq, timestampMs, sample) {
+  const motionHint = normalizeMotionHint(sample.motionHint);
+  const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
+  const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
+  return {
+    seq,
+    timestampMs,
+    x: sample.x,
+    y: sample.y,
+    z: sample.z,
+    ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
+      ? { yawDeg: sample.yawDeg }
+      : {}),
+    ...(pitchDeg !== undefined ? { pitchDeg } : {}),
+    ...(rollDeg !== undefined ? { rollDeg } : {}),
+    ...(sample.speedMps !== undefined &&
+    Number.isFinite(sample.speedMps) &&
+    sample.speedMps >= 0
+      ? { speedMps: sample.speedMps }
+      : {}),
+    ...(motionHint ? { motionHint } : {}),
+  };
 }

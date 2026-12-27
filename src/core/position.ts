@@ -401,6 +401,51 @@ export class PositionTracker {
     };
   }
 
+  #resolveMotionForSample(
+    prev: PositionSnapshot | null,
+    sample: PositionSample,
+    effectiveTimestampMs: number,
+    jumped: boolean,
+  ): {
+    readonly rawSpeed: number | undefined;
+    readonly instantCogDeg: number | undefined;
+    readonly effectiveDtSec: number;
+  } {
+    if (prev && !jumped) {
+      return this.#estimateVelocityAndCourse(
+        prev,
+        sample,
+        effectiveTimestampMs,
+      );
+    }
+    const rawSpeed =
+      sample.speedMps !== undefined &&
+      Number.isFinite(sample.speedMps) &&
+      sample.speedMps >= 0
+        ? sample.speedMps
+        : undefined;
+    return {
+      rawSpeed,
+      instantCogDeg: undefined,
+      effectiveDtSec: EMA_REFERENCE_DT_SEC,
+    };
+  }
+
+  #updateSmoothedCog(
+    courseOverGroundDeg: number | undefined,
+    headingAlpha: number,
+  ): void {
+    if (courseOverGroundDeg === undefined) return;
+    if (this.#smoothedCogDeg === undefined) {
+      this.#smoothedCogDeg = courseOverGroundDeg;
+      return;
+    }
+    this.#smoothedCogDeg = wrap360(
+      this.#smoothedCogDeg +
+        wrapAngle180(courseOverGroundDeg - this.#smoothedCogDeg) * headingAlpha,
+    );
+  }
+
   pushSample(sample: PositionSample): PositionSnapshot {
     if (
       !Number.isFinite(sample.timestampMs) ||
@@ -427,20 +472,12 @@ export class PositionTracker {
       this.#history.shift();
     }
 
-    const motion =
-      prev && !jumped
-        ? this.#estimateVelocityAndCourse(prev, sample, effectiveTimestampMs)
-        : {
-            rawSpeed:
-              sample.speedMps !== undefined &&
-              Number.isFinite(sample.speedMps) &&
-              sample.speedMps >= 0
-                ? sample.speedMps
-                : undefined,
-            instantCogDeg: undefined,
-            effectiveDtSec: EMA_REFERENCE_DT_SEC,
-          };
-
+    const motion = this.#resolveMotionForSample(
+      prev,
+      sample,
+      effectiveTimestampMs,
+      jumped,
+    );
     const speedAlpha = computeTimeNormalizedAlpha(
       this.#speedAlpha,
       motion.effectiveDtSec,
@@ -449,13 +486,12 @@ export class PositionTracker {
       this.#headingAlpha,
       motion.effectiveDtSec,
     );
-    const speedMps = jumped
-      ? 0
-      : motion.rawSpeed === undefined
-        ? (prev?.speedMps ?? 0)
-        : prev
-          ? prev.speedMps + (motion.rawSpeed - prev.speedMps) * speedAlpha
-          : motion.rawSpeed;
+    const speedMps = resolveSmoothedSpeedMps(
+      prev,
+      motion.rawSpeed,
+      speedAlpha,
+      jumped,
+    );
 
     const rawYawDeg =
       sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
@@ -476,16 +512,7 @@ export class PositionTracker {
         effectiveTimestampMs,
       );
     }
-    if (courseOverGroundDeg !== undefined) {
-      this.#smoothedCogDeg =
-        this.#smoothedCogDeg === undefined
-          ? courseOverGroundDeg
-          : wrap360(
-              this.#smoothedCogDeg +
-                wrapAngle180(courseOverGroundDeg - this.#smoothedCogDeg) *
-                  headingAlpha,
-            );
-    }
+    this.#updateSmoothedCog(courseOverGroundDeg, headingAlpha);
 
     const yawDeg = this.#resolveSmoothedYaw(
       rawYawDeg,
@@ -562,6 +589,24 @@ export class PositionTracker {
     return wrap360(computeHeadingDeg(from, to) + this.#northOffsetDeg);
   }
 
+  #resolveCalibrationThresholds(latestHint: TelemetryMotionHint | undefined): {
+    readonly minSpeed: number;
+    readonly minChord: number;
+  } {
+    const useVehicleSpeed =
+      !this.#hasCustomCalibrationSpeed && latestHint === "vehicle";
+    const useVehicleChord =
+      !this.#hasCustomCalibrationChord && latestHint === "vehicle";
+    return {
+      minSpeed: useVehicleSpeed
+        ? VEHICLE_HINT_MIN_CALIBRATION_SPEED_MPS
+        : this.#minCalibrationSpeedMps,
+      minChord: useVehicleChord
+        ? VEHICLE_HINT_MIN_CALIBRATION_CHORD_M
+        : this.#minCalibrationChordM,
+    };
+  }
+
   #evaluateCalibrationWindow(
     latestHint: TelemetryMotionHint | undefined,
   ): { cogDeg: number } | null {
@@ -569,16 +614,8 @@ export class PositionTracker {
     const count = this.#history.length;
     if (count < 2) return null;
     const end = this.#history[count - 1]!;
-    const minSpeed = this.#hasCustomCalibrationSpeed
-      ? this.#minCalibrationSpeedMps
-      : latestHint === "vehicle"
-        ? VEHICLE_HINT_MIN_CALIBRATION_SPEED_MPS
-        : this.#minCalibrationSpeedMps;
-    const minChord = this.#hasCustomCalibrationChord
-      ? this.#minCalibrationChordM
-      : latestHint === "vehicle"
-        ? VEHICLE_HINT_MIN_CALIBRATION_CHORD_M
-        : this.#minCalibrationChordM;
+    const { minSpeed, minChord } =
+      this.#resolveCalibrationThresholds(latestHint);
     let pathLength = 0;
 
     for (let i = count - 2; i >= 0; i -= 1) {
@@ -662,6 +699,18 @@ export class PositionTracker {
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function resolveSmoothedSpeedMps(
+  prev: PositionSnapshot | null,
+  rawSpeed: number | undefined,
+  speedAlpha: number,
+  jumped: boolean,
+): number {
+  if (jumped) return 0;
+  if (rawSpeed === undefined) return prev?.speedMps ?? 0;
+  if (!prev) return rawSpeed;
+  return prev.speedMps + (rawSpeed - prev.speedMps) * speedAlpha;
+}
 
 function clampAlpha(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_SPEED_SMOOTHING_ALPHA;

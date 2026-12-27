@@ -17,6 +17,7 @@ import {
 
 import type {
   GeoPosition,
+  MapGeometry,
   MapLayerSource,
   RouteGuidanceStep,
   RouteLeg,
@@ -163,12 +164,7 @@ export function extractTransitLines(
         "#1565c0";
       const oneWay = props.oneWay === true;
 
-      const rawLines =
-        feature.geometry.type === "LineString"
-          ? [feature.geometry.coordinates]
-          : feature.geometry.type === "MultiLineString"
-            ? feature.geometry.coordinates
-            : [];
+      const rawLines = extractTransitGeometryLines(feature.geometry);
 
       rawLines.forEach((coords, partIdx) => {
         if (coords.length < 2) return;
@@ -347,12 +343,7 @@ export function buildTransitSteps(
     const endPt = leg.points[leg.points.length - 1]!;
     if (leg.mode === "walking") {
       const nextLeg = builtLegs[i + 1]?.leg;
-      const instruction =
-        nextLeg?.mode === "transit" && nextLeg.departureStopName
-          ? `「${nextLeg.departureStopName}」まで歩きます`
-          : i === 0
-            ? "出発します"
-            : "目的地まで歩きます";
+      const instruction = formatTransitWalkingInstruction(nextLeg, i);
       steps.push({
         index: steps.length,
         maneuver: i === 0 ? "depart" : "straight",
@@ -423,6 +414,24 @@ export function buildTransitSteps(
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function extractTransitGeometryLines(
+  geometry: MapGeometry,
+): readonly (readonly GeoPosition[])[] {
+  if (geometry.type === "LineString") return [geometry.coordinates];
+  if (geometry.type === "MultiLineString") return geometry.coordinates;
+  return [];
+}
+
+function formatTransitWalkingInstruction(
+  nextLeg: RouteLeg | undefined,
+  stepIndex: number,
+): string {
+  if (nextLeg?.mode === "transit" && nextLeg.departureStopName) {
+    return `「${nextLeg.departureStopName}」まで歩きます`;
+  }
+  return stepIndex === 0 ? "出発します" : "目的地まで歩きます";
+}
 
 function projectPointOntoPolyline(
   point: WorldPoint,

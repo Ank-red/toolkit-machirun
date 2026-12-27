@@ -196,15 +196,7 @@ function resolveClosestEdgeAnchor(params, edge) {
     if (proj.distanceM > maxSnapDistanceM) continue;
     const interpY = a.y + (b.y - a.y) * proj.t;
     const pt = { x: proj.x, y: interpY, z: proj.z };
-    const fromNode = nodeMap.get(edge.from);
-    const toNode = nodeMap.get(edge.to);
-    const nodeId =
-      fromNode && toNode
-        ? Math.hypot(fromNode.x - pt.x, fromNode.z - pt.z) <=
-          Math.hypot(toNode.x - pt.x, toNode.z - pt.z)
-          ? fromNode.id
-          : toNode.id
-        : edge.from;
+    const nodeId = resolveCloserEdgeNodeId(edge, pt, nodeMap);
     const elevDiff = is2D ? 0 : Math.abs(worldPt.y - interpY);
     const tunnelPenalty =
       !is2D && tunnel && worldPt.y > interpY + 3 ? TUNNEL_SURFACE_PENALTY_M : 0;
@@ -280,14 +272,28 @@ function snapWorldPointToRoadGraph(params) {
       }
     : null;
 }
+function resolveCloserEdgeNodeId(edge, pt, nodeMap) {
+  const fromNode = nodeMap.get(edge.from);
+  const toNode = nodeMap.get(edge.to);
+  if (!fromNode || !toNode) return edge.from;
+  const fromDist = Math.hypot(fromNode.x - pt.x, fromNode.z - pt.z);
+  const toDist = Math.hypot(toNode.x - pt.x, toNode.z - pt.z);
+  return fromDist <= toDist ? fromNode.id : toNode.id;
+}
+function resolveRawPoiToken(feature, index) {
+  if (feature.id !== undefined && String(feature.id).trim().length > 0) {
+    return String(feature.id).trim();
+  }
+  if (
+    typeof feature.properties.id === "string" &&
+    feature.properties.id.trim().length > 0
+  ) {
+    return feature.properties.id.trim();
+  }
+  return String(index);
+}
 function buildUniquePoiId(layerId, feature, index, usedIds) {
-  const rawToken =
-    feature.id !== undefined && String(feature.id).trim().length > 0
-      ? String(feature.id).trim()
-      : typeof feature.properties.id === "string" &&
-          feature.properties.id.trim().length > 0
-        ? feature.properties.id.trim()
-        : String(index);
+  const rawToken = resolveRawPoiToken(feature, index);
   const safeLayer = layerId.replace(/[^a-zA-Z0-9_-]/g, "_");
   const safeToken = rawToken.replace(/[^a-zA-Z0-9_.:-]/g, "_");
   let id = `poi:${safeLayer}:${safeToken}`;
@@ -302,13 +308,12 @@ function buildUniquePoiId(layerId, feature, index, usedIds) {
 function extractFeatureWorldPoint(feature, transform, isPlanar) {
   const anchor = extractFeatureAnchorPosition(feature);
   if (!anchor) return null;
-  const hasFiniteAlt = anchor[2] !== undefined && Number.isFinite(anchor[2]);
+  const rawAlt = anchor[2];
+  const hasFiniteAlt = typeof rawAlt === "number" && Number.isFinite(rawAlt);
+  const alt = hasFiniteAlt ? rawAlt : 0;
   const worldPt = isPlanar
-    ? { x: anchor[0], y: hasFiniteAlt ? anchor[2] : 0, z: anchor[1] }
-    : geoToWorld(
-        { lon: anchor[0], lat: anchor[1], alt: hasFiniteAlt ? anchor[2] : 0 },
-        transform,
-      );
+    ? { x: anchor[0], y: alt, z: anchor[1] }
+    : geoToWorld({ lon: anchor[0], lat: anchor[1], alt }, transform);
   return { worldPt, is2D: !hasFiniteAlt };
 }
 function extractFeatureAnchorPosition(feature) {

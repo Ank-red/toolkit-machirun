@@ -17,6 +17,7 @@ import type {
 } from "./roadGraph.ts";
 import type {
   GeoPosition,
+  MapGeometry,
   RoadEdge,
   RoadStructure,
   TravelMode,
@@ -134,6 +135,45 @@ function parseFeaturePolylineProps(
   };
 }
 
+function extractGeometryLineLists(
+  geometry: MapGeometry,
+): readonly (readonly GeoPosition[])[] {
+  if (geometry.type === "LineString") return [geometry.coordinates];
+  if (geometry.type === "MultiLineString") return geometry.coordinates;
+  return [];
+}
+
+function buildRawPolylineItem(
+  layerId: string,
+  points: WorldPoint[],
+  parsed: ReturnType<typeof parseFeaturePolylineProps>,
+): RawPolyline {
+  const { structureInfo } = parsed;
+  return {
+    layerId,
+    points,
+    oneWay: parsed.oneWay,
+    isTunnel: structureInfo.isTunnel,
+    ...(structureInfo.structure ? { structure: structureInfo.structure } : {}),
+    ...(structureInfo.isTunnelOutput !== undefined
+      ? { isTunnelOutput: structureInfo.isTunnelOutput }
+      : {}),
+    ...(parsed.junction ? { junction: parsed.junction } : {}),
+    ...(parsed.widthM !== undefined ? { widthM: parsed.widthM } : {}),
+    ...(parsed.name ? { name: parsed.name } : {}),
+    ...(parsed.roadClass ? { roadClass: parsed.roadClass } : {}),
+    ...(parsed.allowedModes ? { allowedModes: parsed.allowedModes } : {}),
+    ...(parsed.speedLimitKmh !== undefined
+      ? { speedLimitKmh: parsed.speedLimitKmh }
+      : {}),
+    ...(parsed.supportCount !== undefined
+      ? { supportCount: parsed.supportCount }
+      : {}),
+    ...(parsed.routeId ? { routeId: parsed.routeId } : {}),
+    ...(parsed.routeColor ? { routeColor: parsed.routeColor } : {}),
+  };
+}
+
 /**
  * 入力レイヤー群から道路・歩道ポリラインを抽出する（鉄道レイヤーは除外）
  */
@@ -158,43 +198,14 @@ export function extractPolylines(
       ) {
         continue;
       }
-      const lineLists =
-        geometry.type === "LineString"
-          ? [geometry.coordinates]
-          : geometry.type === "MultiLineString"
-            ? geometry.coordinates
-            : [];
+      const lineLists = extractGeometryLineLists(geometry);
       if (lineLists.length === 0) continue;
       const parsed = parseFeaturePolylineProps(properties, defaultOneWay);
-      const { structureInfo } = parsed;
       for (const line of lineLists) {
         const pts = convertPositionsToWorld(line, activeTransform);
-        if (pts.length < 2) continue;
-        result.push({
-          layerId: input.layerId,
-          points: pts,
-          oneWay: parsed.oneWay,
-          isTunnel: structureInfo.isTunnel,
-          ...(structureInfo.structure
-            ? { structure: structureInfo.structure }
-            : {}),
-          ...(structureInfo.isTunnelOutput !== undefined
-            ? { isTunnelOutput: structureInfo.isTunnelOutput }
-            : {}),
-          ...(parsed.junction ? { junction: parsed.junction } : {}),
-          ...(parsed.widthM !== undefined ? { widthM: parsed.widthM } : {}),
-          ...(parsed.name ? { name: parsed.name } : {}),
-          ...(parsed.roadClass ? { roadClass: parsed.roadClass } : {}),
-          ...(parsed.allowedModes ? { allowedModes: parsed.allowedModes } : {}),
-          ...(parsed.speedLimitKmh !== undefined
-            ? { speedLimitKmh: parsed.speedLimitKmh }
-            : {}),
-          ...(parsed.supportCount !== undefined
-            ? { supportCount: parsed.supportCount }
-            : {}),
-          ...(parsed.routeId ? { routeId: parsed.routeId } : {}),
-          ...(parsed.routeColor ? { routeColor: parsed.routeColor } : {}),
-        });
+        if (pts.length >= 2) {
+          result.push(buildRawPolylineItem(input.layerId, pts, parsed));
+        }
       }
     }
   }

@@ -178,6 +178,16 @@ interface FindBestRoadSnapParams {
   readonly surfacePriority: boolean;
 }
 
+function computeTunnelSnapPenalty(
+  surfacePriority: boolean,
+  isTunnel: boolean,
+  posY: number,
+  interpY: number,
+): number {
+  if (surfacePriority || !isTunnel) return 0;
+  return posY > interpY + 0.5 ? 15 : 0.5;
+}
+
 function evaluateSegmentSnap(input: {
   readonly params: FindBestRoadSnapParams;
   readonly edge: RoadEdge;
@@ -215,8 +225,12 @@ function evaluateSegmentSnap(input: {
       (isOneWayForMode && diff > 120 ? 2 : 1);
   }
   const elevWeight = surfacePriority ? 0.05 : 0.8;
-  const tunnelPenalty =
-    !surfacePriority && isTunnel ? (position.y > interpY + 0.5 ? 15 : 0.5) : 0;
+  const tunnelPenalty = computeTunnelSnapPenalty(
+    surfacePriority,
+    isTunnel,
+    position.y,
+    interpY,
+  );
   const tunnelHintPenalty =
     !surfacePriority &&
     options.isTunnelHint !== undefined &&

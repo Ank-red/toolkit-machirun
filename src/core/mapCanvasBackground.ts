@@ -8,6 +8,7 @@
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import {
+  computeViewportMetersPerPixel,
   computeVisibleXyzTiles,
   expandTileUrlTemplate,
   projectGeoToScreen,
@@ -304,10 +305,7 @@ export function drawMapScaleBar(
   theme: CanvasThemeColors,
 ): void {
   if (vp.widthPx < 180 || vp.heightPx < 120) return;
-  const tileSize = vp.tileSize ?? 256;
-  const cosLat = Math.max(0.05, Math.cos((vp.center.lat * Math.PI) / 180));
-  const metersPerPx =
-    ((156543.03392 * cosLat) / 2 ** vp.zoom) * (256 / tileSize);
+  const metersPerPx = computeViewportMetersPerPixel(vp);
   if (!Number.isFinite(metersPerPx) || metersPerPx <= 0) return;
 
   let chosenM: number = SCALE_BAR_CANDIDATES_M[0];
@@ -553,6 +551,16 @@ interface TileCropDrawParams {
   readonly alpha: number;
 }
 
+function resolvePositiveDimension(
+  primary: number,
+  secondary: number,
+  fallback: number,
+): number {
+  if (primary > 0) return primary;
+  if (secondary > 0) return secondary;
+  return fallback;
+}
+
 function drawTileWithCrop(params: TileCropDrawParams): void {
   const {
     ctx,
@@ -566,18 +574,16 @@ function drawTileWithCrop(params: TileCropDrawParams): void {
   ctx.save();
   ctx.globalAlpha = alpha;
   if (sourceCoord.z < targetCoord.z) {
-    const imgW =
-      image.naturalWidth > 0
-        ? image.naturalWidth
-        : image.width > 0
-          ? image.width
-          : fallbackTileSize;
-    const imgH =
-      image.naturalHeight > 0
-        ? image.naturalHeight
-        : image.height > 0
-          ? image.height
-          : fallbackTileSize;
+    const imgW = resolvePositiveDimension(
+      image.naturalWidth,
+      image.width,
+      fallbackTileSize,
+    );
+    const imgH = resolvePositiveDimension(
+      image.naturalHeight,
+      image.height,
+      fallbackTileSize,
+    );
     const crop = computeOverzoomTileCrop(targetCoord, sourceCoord, imgW, imgH);
     if (crop) {
       ctx.drawImage(

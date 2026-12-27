@@ -18,6 +18,7 @@ import type {
   CloudTelemetryPublicKeyResponse,
   PlainTelemetryBatchV1,
   PositionSample,
+  TelemetryBatchPayload,
   TelemetryPublicKeyConfig,
   WorldBounds3D,
 } from "./types.ts";
@@ -265,112 +266,152 @@ export class CloudTelemetrySender {
     const isStale = (): boolean =>
       this.#disposed || !this.#enabled || gen !== this.#generation;
 
-    const task = (async (): Promise<TelemetryFlushResult> => {
-      let sentBatches = 0;
-      let rejectedBatches = 0;
-      try {
-        const batches = this.#collector.peekPendingBatches();
-        if (batches.length === 0) {
-          return { status: "empty", sentBatches: 0, rejectedBatches: 0 };
-        }
+    const task = this.#executeFlushTask({
+      safeEndpoint,
+      safePubKeyUrl,
+      abortController,
+      keepalive: options.keepalive === true,
+      isStale,
+    });
 
-        const keyResponse = await this.#fetchPubKeyFn(
-          safePubKeyUrl,
-          abortController.signal,
+    this.#activeFlushPromise = task;
+    return task;
+  }
+
+  async #resolveFlushRecipientKey(
+    safePubKeyUrl: string,
+    signal: AbortSignal,
+    isStale: () => boolean,
+  ): Promise<
+    | { readonly state: "stale" }
+    | { readonly state: "server-disabled" }
+    | {
+        readonly state: "ready";
+        readonly recipientKey: TelemetryPublicKeyConfig | null;
+      }
+  > {
+    const keyResponse = await this.#fetchPubKeyFn(safePubKeyUrl, signal);
+    if (isStale()) return { state: "stale" };
+    if (!keyResponse) {
+      throw new Error("テレメトリ公開鍵レスポンスを取得できませんでした。");
+    }
+    if (keyResponse.enabled === false) {
+      return { state: "server-disabled" };
+    }
+    const recipientKey = extractValidRecipientKey(keyResponse.recipientKey);
+    if (
+      keyResponse.recipientKey !== null &&
+      keyResponse.recipientKey !== undefined &&
+      !recipientKey
+    ) {
+      throw new Error("テレメトリ受信側公開鍵の形式が不正です。");
+    }
+    if (!recipientKey && this.#requireEncryption) {
+      throw new Error(
+        "テレメトリ暗号化用の公開鍵を取得できないため、平文送信を行わずバッファに保持しました。",
+      );
+    }
+    return { state: "ready", recipientKey };
+  }
+
+  async #executeFlushTask(params: {
+    readonly safeEndpoint: string;
+    readonly safePubKeyUrl: string;
+    readonly abortController: AbortController;
+    readonly keepalive: boolean;
+    readonly isStale: () => boolean;
+  }): Promise<TelemetryFlushResult> {
+    const { safeEndpoint, safePubKeyUrl, abortController, keepalive, isStale } =
+      params;
+    let sentBatches = 0;
+    let rejectedBatches = 0;
+    try {
+      const batches = this.#collector.peekPendingBatches();
+      if (batches.length === 0) {
+        return { status: "empty", sentBatches: 0, rejectedBatches: 0 };
+      }
+
+      const keyResult = await this.#resolveFlushRecipientKey(
+        safePubKeyUrl,
+        abortController.signal,
+        isStale,
+      );
+      if (keyResult.state === "stale") {
+        return { status: "disabled", sentBatches, rejectedBatches };
+      }
+      if (keyResult.state === "server-disabled") {
+        return { status: "server-disabled", sentBatches, rejectedBatches };
+      }
+
+      for (const batch of batches) {
+        if (isStale()) {
+          return { status: "disabled", sentBatches, rejectedBatches };
+        }
+        const bodyJson = await serializePendingTelemetryBatch(
+          batch.payload,
+          keyResult.recipientKey,
         );
         if (isStale()) {
           return { status: "disabled", sentBatches, rejectedBatches };
         }
-        if (!keyResponse) {
-          throw new Error("テレメトリ公開鍵レスポンスを取得できませんでした。");
-        }
-        if (keyResponse.enabled === false) {
-          return {
-            status: "server-disabled",
-            sentBatches,
-            rejectedBatches,
-          };
-        }
-
-        const recipientKey = extractValidRecipientKey(keyResponse.recipientKey);
-        if (
-          keyResponse.recipientKey !== null &&
-          keyResponse.recipientKey !== undefined &&
-          !recipientKey
-        ) {
-          throw new Error("テレメトリ受信側公開鍵の形式が不正です。");
-        }
-        if (!recipientKey && this.#requireEncryption) {
-          throw new Error(
-            "テレメトリ暗号化用の公開鍵を取得できないため、平文送信を行わずバッファに保持しました。",
-          );
-        }
-
-        for (const batch of batches) {
-          if (isStale()) {
-            return { status: "disabled", sentBatches, rejectedBatches };
-          }
-          const bodyJson = recipientKey
-            ? JSON.stringify(
-                await encryptTelemetryBatch(batch.payload, recipientKey, {
-                  bucketDurationMs: batch.payload.bucketDurationMs,
-                }),
-              )
-            : JSON.stringify({
-                schemaVersion: 1,
-                mode: "plain-v1",
-                payload: batch.payload,
-              } satisfies PlainTelemetryBatchV1);
-
-          if (isStale()) {
-            return { status: "disabled", sentBatches, rejectedBatches };
-          }
-          try {
-            await this.#postBatchFn(safeEndpoint, bodyJson, {
-              signal: abortController.signal,
-              ...(options.keepalive ? { keepalive: true } : {}),
-            });
-          } catch (postErr) {
-            if (isStale()) {
-              return { status: "disabled", sentBatches, rejectedBatches };
-            }
-            if (isPermanentClientRejection(postErr)) {
-              // 400 / 413 等の恒久 4xx 毒バッチは破棄して後続キューの詰まりを防ぐ
-              this.#collector.commitBatch(batch.consumedCount, batch.lastSeq);
-              this.#emitBufferChange();
-              rejectedBatches += 1;
-              this.#onError?.(postErr);
-              continue;
-            }
-            throw postErr;
-          }
-          if (isStale()) {
-            return { status: "disabled", sentBatches, rejectedBatches };
-          }
-          this.#collector.commitBatch(batch.consumedCount, batch.lastSeq);
-          this.#emitBufferChange();
-          sentBatches += 1;
-        }
-        if (sentBatches === 0 && rejectedBatches > 0) {
-          return { status: "rejected", sentBatches, rejectedBatches };
-        }
-        return { status: "sent", sentBatches, rejectedBatches };
-      } catch (err) {
-        if (isStale()) {
+        const outcome = await this.#deliverSerializedBatch({
+          safeEndpoint,
+          bodyJson,
+          signal: abortController.signal,
+          keepalive,
+          isStale,
+        });
+        if (outcome === "stale") {
           return { status: "disabled", sentBatches, rejectedBatches };
         }
-        this.#onError?.(err);
-        return { status: "error", sentBatches, rejectedBatches, error: err };
-      } finally {
-        if (this.#activeAbort === abortController) {
-          this.#activeAbort = null;
-          this.#activeFlushPromise = null;
+        this.#collector.commitBatch(batch.consumedCount, batch.lastSeq);
+        this.#emitBufferChange();
+        if (outcome === "rejected") {
+          rejectedBatches += 1;
+        } else {
+          sentBatches += 1;
         }
       }
-    })();
+      const status: TelemetryFlushStatus =
+        sentBatches === 0 && rejectedBatches > 0 ? "rejected" : "sent";
+      return { status, sentBatches, rejectedBatches };
+    } catch (err) {
+      if (isStale()) {
+        return { status: "disabled", sentBatches, rejectedBatches };
+      }
+      this.#onError?.(err);
+      return { status: "error", sentBatches, rejectedBatches, error: err };
+    } finally {
+      if (this.#activeAbort === abortController) {
+        this.#activeAbort = null;
+        this.#activeFlushPromise = null;
+      }
+    }
+  }
 
-    this.#activeFlushPromise = task;
-    return task;
+  async #deliverSerializedBatch(params: {
+    readonly safeEndpoint: string;
+    readonly bodyJson: string;
+    readonly signal: AbortSignal;
+    readonly keepalive: boolean;
+    readonly isStale: () => boolean;
+  }): Promise<"sent" | "rejected" | "stale"> {
+    const { safeEndpoint, bodyJson, signal, keepalive, isStale } = params;
+    try {
+      await this.#postBatchFn(safeEndpoint, bodyJson, {
+        signal,
+        ...(keepalive ? { keepalive: true } : {}),
+      });
+    } catch (postErr) {
+      if (isStale()) return "stale";
+      if (isPermanentClientRejection(postErr)) {
+        // 400 / 413 等の恒久 4xx 毒バッチは破棄して後続キューの詰まりを防ぐ
+        this.#onError?.(postErr);
+        return "rejected";
+      }
+      throw postErr;
+    }
+    return isStale() ? "stale" : "sent";
   }
 
   /**
@@ -437,6 +478,24 @@ export class CloudTelemetrySender {
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+async function serializePendingTelemetryBatch(
+  payload: TelemetryBatchPayload,
+  recipientKey: TelemetryPublicKeyConfig | null,
+): Promise<string> {
+  if (recipientKey) {
+    const encrypted = await encryptTelemetryBatch(payload, recipientKey, {
+      bucketDurationMs: payload.bucketDurationMs,
+    });
+    return JSON.stringify(encrypted);
+  }
+  const plain: PlainTelemetryBatchV1 = {
+    schemaVersion: 1,
+    mode: "plain-v1",
+    payload,
+  };
+  return JSON.stringify(plain);
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

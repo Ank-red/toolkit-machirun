@@ -145,6 +145,36 @@ function runRoadAStar(params) {
   }
   return null;
 }
+function resolveSnapElevationDiffLimit(snapMode, options) {
+  if (snapMode !== "3d-strict") {
+    return options.maxElevationDiffM;
+  }
+  return (
+    options.strictElevationDiffM ??
+    options.maxElevationDiffM ??
+    DEFAULT_STRICT_ELEVATION_DIFF_M
+  );
+}
+function tryBuildTransitRoutePlan(working, startNodeId, goalNodeId, options) {
+  if (!options.transitLayers || options.transitLayers.length === 0) {
+    return null;
+  }
+  const transitResult = findTransitRoute({
+    graph: { schemaVersion: 1, nodes: working.nodes, edges: working.edges },
+    startNodeId,
+    goalNodeId,
+    transitLayers: options.transitLayers,
+    coordinateTransform: options.coordinateTransform,
+  });
+  if (!transitResult) return null;
+  PLAN_SEGMENT_EDGE_IDS.set(transitResult.plan, transitResult.segmentEdgeIds);
+  PLAN_SEGMENT_IS_TUNNEL.set(
+    transitResult.plan,
+    transitResult.plan.segmentIsTunnel ??
+      transitResult.segmentEdgeIds.map(() => false),
+  );
+  return transitResult.plan;
+}
 export function findRoute(graph, start, goal, options = {}) {
   if (graph.nodes.length === 0 || graph.edges.length === 0) return null;
   const requestedMode = options.mode ?? "driving";
@@ -157,12 +187,10 @@ export function findRoute(graph, start, goal, options = {}) {
     virtualId: "__virtual_start__",
     mode: effectiveRoadMode,
     yawDeg: options.startYawDeg,
-    maxElevationDiffM:
-      options.startSnapMode === "3d-strict"
-        ? (options.strictElevationDiffM ??
-          options.maxElevationDiffM ??
-          DEFAULT_STRICT_ELEVATION_DIFF_M)
-        : options.maxElevationDiffM,
+    maxElevationDiffM: resolveSnapElevationDiffLimit(
+      options.startSnapMode,
+      options,
+    ),
     snapMode: options.startSnapMode,
     isTunnelHint: options.currentInTunnelHint,
     maxSnapDistanceM: options.maxSnapDistanceM,
@@ -172,12 +200,10 @@ export function findRoute(graph, start, goal, options = {}) {
     working,
     virtualId: "__virtual_goal__",
     mode: effectiveRoadMode,
-    maxElevationDiffM:
-      options.goalSnapMode === "3d-strict"
-        ? (options.strictElevationDiffM ??
-          options.maxElevationDiffM ??
-          DEFAULT_STRICT_ELEVATION_DIFF_M)
-        : options.maxElevationDiffM,
+    maxElevationDiffM: resolveSnapElevationDiffLimit(
+      options.goalSnapMode,
+      options,
+    ),
     snapMode: options.goalSnapMode,
     maxSnapDistanceM: options.maxSnapDistanceM,
   });
@@ -190,30 +216,14 @@ export function findRoute(graph, start, goal, options = {}) {
     );
   }
   if (requestedMode === "transit") {
-    if (options.transitLayers && options.transitLayers.length > 0) {
-      const transitResult = findTransitRoute({
-        graph: { schemaVersion: 1, nodes: working.nodes, edges: working.edges },
-        startNodeId,
-        goalNodeId,
-        transitLayers: options.transitLayers,
-        coordinateTransform: options.coordinateTransform,
-      });
-      if (transitResult) {
-        PLAN_SEGMENT_EDGE_IDS.set(
-          transitResult.plan,
-          transitResult.segmentEdgeIds,
-        );
-        PLAN_SEGMENT_IS_TUNNEL.set(
-          transitResult.plan,
-          transitResult.plan.segmentIsTunnel ??
-            transitResult.segmentEdgeIds.map(() => false),
-        );
-        return transitResult.plan;
-      }
-    }
-    if (options.allowTransitWalkFallback === false) {
-      return null;
-    }
+    const transitPlan = tryBuildTransitRoutePlan(
+      working,
+      startNodeId,
+      goalNodeId,
+      options,
+    );
+    if (transitPlan) return transitPlan;
+    if (options.allowTransitWalkFallback === false) return null;
   }
   return runRoadAStar({
     working,
@@ -301,6 +311,75 @@ function buildAdjacency(working, mode, overrideSpeedMps) {
   }
   return { adjacency, maxSpeedMps };
 }
+function insertVirtualSplitNodeOnSnap(working, snap, virtualId) {
+  const edgeIdx = working.edges.findIndex((e) => e.id === snap.edgeId);
+  const edge = edgeIdx >= 0 ? working.edges[edgeIdx] : undefined;
+  if (
+    !edge ||
+    !working.nodeMap.has(edge.from) ||
+    !working.nodeMap.has(edge.to)
+  ) {
+    return null;
+  }
+  if (snap.ratio <= ROUTING_EPSILON) return edge.from;
+  if (snap.ratio >= 1 - ROUTING_EPSILON) return edge.to;
+  const pts = getEdgePoints(edge, working.nodeMap);
+  const { firstPts, secondPts } = splitEdgePolyline(
+    pts,
+    snap.distanceFromStartM,
+    snap.point,
+  );
+  const len1 = Math.max(ROUTING_EPSILON, computePolylineLength3D(firstPts));
+  const len2 = Math.max(ROUTING_EPSILON, computePolylineLength3D(secondPts));
+  const originId = working.edgeOriginId.get(edge.id) ?? edge.id;
+  const vNode = {
+    id: virtualId,
+    x: snap.point.x,
+    y: snap.point.y,
+    z: snap.point.z,
+    layerId: edge.layerId,
+  };
+  working.nodes.push(vNode);
+  working.nodeMap.set(virtualId, vNode);
+  const e1 = {
+    ...edge,
+    id: `${edge.id}__${virtualId}_a`,
+    to: virtualId,
+    lengthM: len1,
+    points: firstPts,
+  };
+  const e2 = {
+    ...edge,
+    id: `${edge.id}__${virtualId}_b`,
+    from: virtualId,
+    lengthM: len2,
+    points: secondPts,
+  };
+  working.edges.splice(edgeIdx, 1, e1, e2);
+  working.edgeOriginId.set(e1.id, originId);
+  working.edgeOriginId.set(e2.id, originId);
+  return virtualId;
+}
+function findClosestAllowedNodeId(working, target, mode) {
+  const allowedNodes = new Set();
+  for (const edge of working.edges) {
+    if (isEdgeAllowedForMode(edge, mode)) {
+      allowedNodes.add(edge.from);
+      allowedNodes.add(edge.to);
+    }
+  }
+  let closestId = null;
+  let closestDist = Number.POSITIVE_INFINITY;
+  for (const node of working.nodes) {
+    if (allowedNodes.size > 0 && !allowedNodes.has(node.id)) continue;
+    const d = distance3D(target, node);
+    if (d < closestDist) {
+      closestDist = d;
+      closestId = node.id;
+    }
+  }
+  return closestId;
+}
 function resolveEndpointWithVirtualSplit(params) {
   const {
     target,
@@ -332,77 +411,13 @@ function resolveEndpointWithVirtualSplit(params) {
     working.nodeMap,
   );
   if (snap) {
-    const edgeIdx = working.edges.findIndex((e) => e.id === snap.edgeId);
-    const edge = edgeIdx >= 0 ? working.edges[edgeIdx] : undefined;
-    if (
-      edge &&
-      working.nodeMap.has(edge.from) &&
-      working.nodeMap.has(edge.to)
-    ) {
-      if (snap.ratio <= ROUTING_EPSILON) return edge.from;
-      if (snap.ratio >= 1 - ROUTING_EPSILON) return edge.to;
-      const pts = getEdgePoints(edge, working.nodeMap);
-      const { firstPts, secondPts } = splitEdgePolyline(
-        pts,
-        snap.distanceFromStartM,
-        snap.point,
-      );
-      const len1 = Math.max(ROUTING_EPSILON, computePolylineLength3D(firstPts));
-      const len2 = Math.max(
-        ROUTING_EPSILON,
-        computePolylineLength3D(secondPts),
-      );
-      const originId = working.edgeOriginId.get(edge.id) ?? edge.id;
-      const vNode = {
-        id: virtualId,
-        x: snap.point.x,
-        y: snap.point.y,
-        z: snap.point.z,
-        layerId: edge.layerId,
-      };
-      working.nodes.push(vNode);
-      working.nodeMap.set(virtualId, vNode);
-      const e1 = {
-        ...edge,
-        id: `${edge.id}__${virtualId}_a`,
-        to: virtualId,
-        lengthM: len1,
-        points: firstPts,
-      };
-      const e2 = {
-        ...edge,
-        id: `${edge.id}__${virtualId}_b`,
-        from: virtualId,
-        lengthM: len2,
-        points: secondPts,
-      };
-      working.edges.splice(edgeIdx, 1, e1, e2);
-      working.edgeOriginId.set(e1.id, originId);
-      working.edgeOriginId.set(e2.id, originId);
-      return virtualId;
-    }
+    const splitNodeId = insertVirtualSplitNodeOnSnap(working, snap, virtualId);
+    if (splitNodeId) return splitNodeId;
   }
   if (snapMode === "3d-strict" || maxSnapDistanceM !== undefined) {
     return null;
   }
-  const allowedNodes = new Set();
-  for (const edge of working.edges) {
-    if (isEdgeAllowedForMode(edge, mode)) {
-      allowedNodes.add(edge.from);
-      allowedNodes.add(edge.to);
-    }
-  }
-  let closestId = null;
-  let closestDist = Number.POSITIVE_INFINITY;
-  for (const node of working.nodes) {
-    if (allowedNodes.size > 0 && !allowedNodes.has(node.id)) continue;
-    const d = distance3D(target, node);
-    if (d < closestDist) {
-      closestDist = d;
-      closestId = node.id;
-    }
-  }
-  return closestId;
+  return findClosestAllowedNodeId(working, target, mode);
 }
 function splitEdgePolyline(pts, splitDistM, splitPoint) {
   const firstPts = [pts[0]];

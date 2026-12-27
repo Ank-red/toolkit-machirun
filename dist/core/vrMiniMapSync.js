@@ -237,7 +237,7 @@ export class VrMiniMapSyncScheduler {
     this.#minIntervalMs = Math.max(0, minIntervalMs);
   }
   shouldRender(gate) {
-    return shouldRenderVrMiniMapForState(gate);
+    return this.#minIntervalMs >= 0 && shouldRenderVrMiniMapForState(gate);
   }
   renderPackedFrameIfNeeded(input, render, options = {}) {
     const force = options.force === true;

@@ -57,16 +57,6 @@ export interface GuidanceHop {
   /** 所要時間（秒） */
   readonly durationSec: number;
 }
-/**
- * 現在位置から経路計画上の進捗（残り距離・次案内距離・スナップ先 `edgeId`・逸脱判定）を評価する
- *
- * 標高差を考慮して最寄りポリラインセグメントを選定し、該当セグメントの実際の `edgeId` を返す。
- *
- * @param position 現在位置（ワールド座標）
- * @param plan 追従中の経路計画
- * @param options 逸脱・到着閾値
- * @returns 進捗評価結果
- */
 export declare function evaluateRouteProgress(
   position: WorldPoint,
   plan: RoutePlan,

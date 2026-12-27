@@ -400,24 +400,7 @@ export class TelemetryCollector {
     this.#lastCommittedSample = null;
   }
 
-  /**
-   * 位置サンプルを記録する。未同意・境界外時は記録せず `false` を返す
-   *
-   * @param sample 記録候補の位置サンプル
-   * @returns バッファへ採用された場合 `true`、未同意・境界外・間引き時 `false`
-   */
-  recordSample(sample: PositionSample): boolean {
-    if (!this.#optedIn) {
-      return false;
-    }
-    if (
-      !Number.isFinite(sample.timestampMs) ||
-      !Number.isFinite(sample.x) ||
-      !Number.isFinite(sample.y) ||
-      !Number.isFinite(sample.z)
-    ) {
-      return false;
-    }
+  #checkSampleWithinConfiguredBounds(sample: PositionSample): boolean {
     if (this.#requireValidBounds && !this.#validBounds) {
       this.#lastRecorded = null;
       this.#lastCommittedSample = null;
@@ -430,6 +413,22 @@ export class TelemetryCollector {
       // 範囲外滞在の前後を同一連続線分として繋がないようアンカーを切断
       this.#lastRecorded = null;
       this.#lastCommittedSample = null;
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * 位置サンプルを記録する。未同意・境界外時は記録せず `false` を返す
+   *
+   * @param sample 記録候補の位置サンプル
+   * @returns バッファへ採用された場合 `true`、未同意・境界外・間引き時 `false`
+   */
+  recordSample(sample: PositionSample): boolean {
+    if (!this.#optedIn || !hasFiniteSampleCoords(sample)) {
+      return false;
+    }
+    if (!this.#checkSampleWithinConfiguredBounds(sample)) {
       return false;
     }
 
@@ -455,27 +454,11 @@ export class TelemetryCollector {
         ? this.#lastRecorded.timestampMs
         : sample.timestampMs;
 
-    const motionHint = normalizeMotionHint(sample.motionHint);
-    const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
-    const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
-    const entry: BufferedTelemetrySample = {
-      seq: this.#nextSeq++,
+    const entry = buildBufferedTelemetryEntry(
+      this.#nextSeq++,
       timestampMs,
-      x: sample.x,
-      y: sample.y,
-      z: sample.z,
-      ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
-        ? { yawDeg: sample.yawDeg }
-        : {}),
-      ...(pitchDeg !== undefined ? { pitchDeg } : {}),
-      ...(rollDeg !== undefined ? { rollDeg } : {}),
-      ...(sample.speedMps !== undefined &&
-      Number.isFinite(sample.speedMps) &&
-      sample.speedMps >= 0
-        ? { speedMps: sample.speedMps }
-        : {}),
-      ...(motionHint ? { motionHint } : {}),
-    };
+      sample,
+    );
 
     if (this.#buffer.length >= this.#maxBufferSize) {
       this.#buffer.shift();
@@ -723,4 +706,43 @@ export class TelemetryCollector {
   #roundCoord(value: number): number {
     return Math.round(value * this.#coordFactor) / this.#coordFactor;
   }
+}
+
+// ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function hasFiniteSampleCoords(sample: PositionSample): boolean {
+  return (
+    Number.isFinite(sample.timestampMs) &&
+    Number.isFinite(sample.x) &&
+    Number.isFinite(sample.y) &&
+    Number.isFinite(sample.z)
+  );
+}
+
+function buildBufferedTelemetryEntry(
+  seq: number,
+  timestampMs: number,
+  sample: PositionSample,
+): BufferedTelemetrySample {
+  const motionHint = normalizeMotionHint(sample.motionHint);
+  const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
+  const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
+  return {
+    seq,
+    timestampMs,
+    x: sample.x,
+    y: sample.y,
+    z: sample.z,
+    ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
+      ? { yawDeg: sample.yawDeg }
+      : {}),
+    ...(pitchDeg !== undefined ? { pitchDeg } : {}),
+    ...(rollDeg !== undefined ? { rollDeg } : {}),
+    ...(sample.speedMps !== undefined &&
+    Number.isFinite(sample.speedMps) &&
+    sample.speedMps >= 0
+      ? { speedMps: sample.speedMps }
+      : {}),
+    ...(motionHint ? { motionHint } : {}),
+  };
 }

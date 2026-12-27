@@ -103,9 +103,15 @@ export function normalizeWorldBounds3D(
   ) {
     return null;
   }
-  const hasMinY = bounds.minY !== undefined && Number.isFinite(bounds.minY);
-  const hasMaxY = bounds.maxY !== undefined && Number.isFinite(bounds.maxY);
-  if (hasMinY && hasMaxY && bounds.minY! > bounds.maxY!) {
+  const minY =
+    typeof bounds.minY === "number" && Number.isFinite(bounds.minY)
+      ? bounds.minY
+      : undefined;
+  const maxY =
+    typeof bounds.maxY === "number" && Number.isFinite(bounds.maxY)
+      ? bounds.maxY
+      : undefined;
+  if (minY !== undefined && maxY !== undefined && minY > maxY) {
     return null;
   }
   return {
@@ -113,8 +119,8 @@ export function normalizeWorldBounds3D(
     maxX: bounds.maxX,
     minZ: bounds.minZ,
     maxZ: bounds.maxZ,
-    ...(hasMinY ? { minY: bounds.minY! } : {}),
-    ...(hasMaxY ? { maxY: bounds.maxY! } : {}),
+    ...(minY !== undefined ? { minY } : {}),
+    ...(maxY !== undefined ? { maxY } : {}),
   };
 }
 

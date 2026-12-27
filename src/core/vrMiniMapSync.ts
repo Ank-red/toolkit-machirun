@@ -450,7 +450,7 @@ export class VrMiniMapSyncScheduler {
 
   /** 可視状態から描画すべきかを判定する */
   shouldRender(gate: VrMiniMapVisibilityGateInput): boolean {
-    return shouldRenderVrMiniMapForState(gate);
+    return this.#minIntervalMs >= 0 && shouldRenderVrMiniMapForState(gate);
   }
 
   /**

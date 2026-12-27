@@ -202,118 +202,150 @@ export function composeActiveMultiStopRoute(
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
 
+interface MergedRouteAccumulator {
+  readonly points: WorldPoint[];
+  readonly nodeIds: string[];
+  readonly edgeIds: string[];
+  readonly segmentEdgeIds: string[];
+  readonly segmentIsTunnel: boolean[];
+  readonly steps: RouteGuidanceStep[];
+  readonly legs: RouteLeg[];
+  totalDistanceM: number;
+  totalDurationSec: number;
+  hasDuration: boolean;
+}
+
+function appendPlanPointsToAccumulator(
+  acc: MergedRouteAccumulator,
+  plan: RoutePlan,
+): void {
+  const planSegEdges = PLAN_SEGMENT_EDGE_IDS.get(plan);
+  const planSegTunnels = PLAN_SEGMENT_IS_TUNNEL.get(plan);
+  for (let i = 0; i < plan.points.length; i += 1) {
+    const pt = plan.points[i]!;
+    if (acc.points.length > 0 && i === 0) continue;
+    if (acc.points.length > 0) {
+      const prevIdx = i - 1;
+      const fallbackIdx = Math.min(
+        prevIdx,
+        Math.max(0, plan.edgeIds.length - 1),
+      );
+      acc.segmentEdgeIds.push(
+        planSegEdges?.[prevIdx] ?? plan.edgeIds[fallbackIdx] ?? "",
+      );
+      acc.segmentIsTunnel.push(planSegTunnels?.[prevIdx] ?? false);
+    }
+    acc.points.push(pt);
+  }
+}
+
+function appendPlanNodesAndLegs(
+  acc: MergedRouteAccumulator,
+  plan: RoutePlan,
+  travelMode: TravelMode,
+): void {
+  for (let i = 0; i < plan.nodeIds.length; i += 1) {
+    const id = plan.nodeIds[i]!;
+    if (
+      acc.nodeIds.length > 0 &&
+      i === 0 &&
+      acc.nodeIds[acc.nodeIds.length - 1] === id
+    ) {
+      continue;
+    }
+    acc.nodeIds.push(id);
+  }
+  acc.edgeIds.push(...plan.edgeIds);
+
+  if (plan.legs && plan.legs.length > 0) {
+    acc.legs.push(...plan.legs);
+  } else if (plan.points.length >= 2) {
+    acc.legs.push({
+      mode: plan.travelMode ?? travelMode,
+      points: plan.points,
+      distanceM: plan.totalDistanceM,
+      durationSec: plan.estimatedDurationSec ?? 0,
+    });
+  }
+}
+
+function appendRemappedSegmentSteps(
+  steps: RouteGuidanceStep[],
+  seg: MergeableRouteSegment,
+): void {
+  for (const step of seg.plan.steps) {
+    if (step.maneuver === "arrive") {
+      steps.push({
+        ...step,
+        index: steps.length,
+        distanceM: 0,
+        name: seg.arrivalStopName,
+        instruction: `「${seg.arrivalStopName}」に到着します`,
+      });
+    } else if (step.maneuver === "depart" && seg.departureStopName) {
+      steps.push({
+        ...step,
+        index: steps.length,
+        name: seg.departureStopName,
+        instruction: `「${seg.departureStopName}」を出発します`,
+      });
+    } else {
+      steps.push({ ...step, index: steps.length });
+    }
+  }
+}
+
 function mergeStopRouteSegments(
   segments: readonly MergeableRouteSegment[],
   travelMode: TravelMode,
 ): RoutePlan {
-  const points: WorldPoint[] = [];
-  const nodeIds: string[] = [];
-  const edgeIds: string[] = [];
-  const segmentEdgeIds: string[] = [];
-  const segmentIsTunnel: boolean[] = [];
-  const steps: RouteGuidanceStep[] = [];
-  const legs: RouteLeg[] = [];
-  let totalDistanceM = 0;
-  let totalDurationSec = 0;
-  let hasDuration = false;
+  const acc: MergedRouteAccumulator = {
+    points: [],
+    nodeIds: [],
+    edgeIds: [],
+    segmentEdgeIds: [],
+    segmentIsTunnel: [],
+    steps: [],
+    legs: [],
+    totalDistanceM: 0,
+    totalDurationSec: 0,
+    hasDuration: false,
+  };
 
-  for (let sIdx = 0; sIdx < segments.length; sIdx += 1) {
-    const seg = segments[sIdx]!;
+  for (const seg of segments) {
     const { plan } = seg;
     if (plan.points.length === 0) continue;
     const firstPt = plan.points[0]!;
     // 直前セグメント終点と接続していない場合はワープ直線連結を防ぐため打ち切る
     if (
-      points.length > 0 &&
-      distance3D(points[points.length - 1]!, firstPt) >
+      acc.points.length > 0 &&
+      distance3D(acc.points[acc.points.length - 1]!, firstPt) >
         Math.max(ROUTING_EPSILON, 1e-3)
     ) {
       break;
     }
 
-    const planSegEdges = PLAN_SEGMENT_EDGE_IDS.get(plan);
-    const planSegTunnels = PLAN_SEGMENT_IS_TUNNEL.get(plan);
-    totalDistanceM += plan.totalDistanceM;
+    acc.totalDistanceM += plan.totalDistanceM;
     if (plan.estimatedDurationSec !== undefined) {
-      totalDurationSec += plan.estimatedDurationSec;
-      hasDuration = true;
+      acc.totalDurationSec += plan.estimatedDurationSec;
+      acc.hasDuration = true;
     }
-
-    for (let i = 0; i < plan.points.length; i += 1) {
-      const pt = plan.points[i]!;
-      if (points.length > 0 && i === 0) {
-        continue;
-      }
-      if (points.length > 0) {
-        const prevIdx = i - 1;
-        const edgeId =
-          planSegEdges?.[prevIdx] ??
-          plan.edgeIds[
-            Math.min(prevIdx, Math.max(0, plan.edgeIds.length - 1))
-          ] ??
-          "";
-        segmentEdgeIds.push(edgeId);
-        segmentIsTunnel.push(planSegTunnels?.[prevIdx] ?? false);
-      }
-      points.push(pt);
-    }
-
-    for (let i = 0; i < plan.nodeIds.length; i += 1) {
-      const id = plan.nodeIds[i]!;
-      if (nodeIds.length > 0 && i === 0 && nodeIds[nodeIds.length - 1] === id) {
-        continue;
-      }
-      nodeIds.push(id);
-    }
-    edgeIds.push(...plan.edgeIds);
-
-    if (plan.legs && plan.legs.length > 0) {
-      legs.push(...plan.legs);
-    } else if (plan.points.length >= 2) {
-      legs.push({
-        mode: plan.travelMode ?? travelMode,
-        points: plan.points,
-        distanceM: plan.totalDistanceM,
-        durationSec: plan.estimatedDurationSec ?? 0,
-      });
-    }
-
-    for (const step of plan.steps) {
-      if (step.maneuver === "arrive") {
-        steps.push({
-          ...step,
-          index: steps.length,
-          distanceM: 0,
-          name: seg.arrivalStopName,
-          instruction: `「${seg.arrivalStopName}」に到着します`,
-        });
-      } else if (step.maneuver === "depart" && seg.departureStopName) {
-        steps.push({
-          ...step,
-          index: steps.length,
-          name: seg.departureStopName,
-          instruction: `「${seg.departureStopName}」を出発します`,
-        });
-      } else {
-        steps.push({
-          ...step,
-          index: steps.length,
-        });
-      }
-    }
+    appendPlanPointsToAccumulator(acc, plan);
+    appendPlanNodesAndLegs(acc, plan, travelMode);
+    appendRemappedSegmentSteps(acc.steps, seg);
   }
 
   const merged: RoutePlan = {
-    points,
-    nodeIds,
-    edgeIds,
-    totalDistanceM,
-    steps,
-    ...(hasDuration ? { estimatedDurationSec: totalDurationSec } : {}),
+    points: acc.points,
+    nodeIds: acc.nodeIds,
+    edgeIds: acc.edgeIds,
+    totalDistanceM: acc.totalDistanceM,
+    steps: acc.steps,
+    ...(acc.hasDuration ? { estimatedDurationSec: acc.totalDurationSec } : {}),
     travelMode,
-    legs,
+    legs: acc.legs,
   };
-  PLAN_SEGMENT_EDGE_IDS.set(merged, segmentEdgeIds);
-  PLAN_SEGMENT_IS_TUNNEL.set(merged, segmentIsTunnel);
+  PLAN_SEGMENT_EDGE_IDS.set(merged, acc.segmentEdgeIds);
+  PLAN_SEGMENT_IS_TUNNEL.set(merged, acc.segmentIsTunnel);
   return merged;
 }

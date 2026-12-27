@@ -80,6 +80,10 @@ function buildNodeMap(graph) {
   for (const node of graph.nodes) nodeMap.set(node.id, node);
   return nodeMap;
 }
+function computeTunnelSnapPenalty(surfacePriority, isTunnel, posY, interpY) {
+  if (surfacePriority || !isTunnel) return 0;
+  return posY > interpY + 0.5 ? 15 : 0.5;
+}
 function evaluateSegmentSnap(input) {
   const { params, edge, a, b, cumulative, totalLen } = input;
   const {
@@ -109,8 +113,12 @@ function evaluateSegmentSnap(input) {
       (isOneWayForMode && diff > 120 ? 2 : 1);
   }
   const elevWeight = surfacePriority ? 0.05 : 0.8;
-  const tunnelPenalty =
-    !surfacePriority && isTunnel ? (position.y > interpY + 0.5 ? 15 : 0.5) : 0;
+  const tunnelPenalty = computeTunnelSnapPenalty(
+    surfacePriority,
+    isTunnel,
+    position.y,
+    interpY,
+  );
   const tunnelHintPenalty =
     !surfacePriority &&
     options.isTunnelHint !== undefined &&

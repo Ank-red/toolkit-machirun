@@ -1,4 +1,5 @@
 import {
+  computeViewportMetersPerPixel,
   computeVisibleXyzTiles,
   expandTileUrlTemplate,
   projectGeoToScreen,
@@ -186,10 +187,7 @@ export function drawMapBackground(params) {
 }
 export function drawMapScaleBar(ctx, vp, theme) {
   if (vp.widthPx < 180 || vp.heightPx < 120) return;
-  const tileSize = vp.tileSize ?? 256;
-  const cosLat = Math.max(0.05, Math.cos((vp.center.lat * Math.PI) / 180));
-  const metersPerPx =
-    ((156543.03392 * cosLat) / 2 ** vp.zoom) * (256 / tileSize);
+  const metersPerPx = computeViewportMetersPerPixel(vp);
   if (!Number.isFinite(metersPerPx) || metersPerPx <= 0) return;
   let chosenM = SCALE_BAR_CANDIDATES_M[0];
   let barWidthPx = chosenM / metersPerPx;
@@ -371,6 +369,11 @@ function drawMercatorImageStrips(params) {
   ctx.restore();
   return true;
 }
+function resolvePositiveDimension(primary, secondary, fallback) {
+  if (primary > 0) return primary;
+  if (secondary > 0) return secondary;
+  return fallback;
+}
 function drawTileWithCrop(params) {
   const {
     ctx,
@@ -384,18 +387,16 @@ function drawTileWithCrop(params) {
   ctx.save();
   ctx.globalAlpha = alpha;
   if (sourceCoord.z < targetCoord.z) {
-    const imgW =
-      image.naturalWidth > 0
-        ? image.naturalWidth
-        : image.width > 0
-          ? image.width
-          : fallbackTileSize;
-    const imgH =
-      image.naturalHeight > 0
-        ? image.naturalHeight
-        : image.height > 0
-          ? image.height
-          : fallbackTileSize;
+    const imgW = resolvePositiveDimension(
+      image.naturalWidth,
+      image.width,
+      fallbackTileSize,
+    );
+    const imgH = resolvePositiveDimension(
+      image.naturalHeight,
+      image.height,
+      fallbackTileSize,
+    );
     const crop = computeOverzoomTileCrop(targetCoord, sourceCoord, imgW, imgH);
     if (crop) {
       ctx.drawImage(
