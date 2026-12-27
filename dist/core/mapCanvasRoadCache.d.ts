@@ -32,6 +32,8 @@ export interface CachedRoadSegment {
   readonly featureColor?: string;
   /** 地物個別の線幅上書き（省略可） */
   readonly featureStrokeWidth?: number;
+  /** 地物の実測・設定幅員（メートル、正の有限値のみ、省略可） */
+  readonly featureWidthM?: number;
   /** ラベル表示名称（MultiLineString では先頭線のみ保持） */
   readonly name?: string;
 }

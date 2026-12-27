@@ -218,6 +218,69 @@ interface RenderLayerContext {
   readonly isDark: boolean;
 }
 
+function drawLineFeatureGeometry(params: {
+  readonly renderCtx: RenderLayerContext;
+  readonly spec: CategoryVisualSpec;
+  readonly layerColor: string;
+  readonly feature: MapFeature;
+  readonly lines: readonly (readonly GeoPosition[])[];
+  readonly isSelected: boolean;
+}): void {
+  const { renderCtx, spec, layerColor, feature, lines, isSelected } = params;
+  const { ctx, vp, theme, labelQueue } = renderCtx;
+  const color = feature.properties.color ?? layerColor;
+  const strokeWidth = feature.properties.strokeWidth ?? spec.lineWidth;
+  const useCasing =
+    vp.zoom >= ROAD_CASING_MIN_ZOOM && spec.category === "bus-route";
+  const isRail = isRailwayFeature(feature, spec.category);
+  const defaultRailColor =
+    spec.category === "railway"
+      ? layerColor
+      : MAP_CATEGORY_SPECS.railway.defaultColor;
+  const lineColor = isRail
+    ? (feature.properties.color ?? defaultRailColor)
+    : color;
+  const lineWidth = isRail
+    ? (feature.properties.strokeWidth ?? MAP_CATEGORY_SPECS.railway.lineWidth)
+    : strokeWidth;
+
+  for (const line of lines) {
+    if (isRail) {
+      drawRailwayPolyline({
+        ctx,
+        coords: line,
+        vp,
+        color: lineColor,
+        width: lineWidth,
+        isSelected,
+        theme,
+      });
+    } else {
+      drawPolyline({
+        ctx,
+        coords: line,
+        vp,
+        color: lineColor,
+        width: lineWidth,
+        useCasing,
+        isSelected,
+        theme,
+      });
+    }
+  }
+  if (lines[0]) {
+    enqueueLineLabel({
+      coords: lines[0],
+      vp,
+      name: feature.properties.name,
+      category: isRail ? "railway" : spec.category,
+      isSelected,
+      theme,
+      labelQueue,
+    });
+  }
+}
+
 function drawFeatureGeometry(params: {
   readonly renderCtx: RenderLayerContext;
   readonly layer: MapLayerSource;
@@ -241,15 +304,13 @@ function drawFeatureGeometry(params: {
     selectedLayerId,
     layer.entry.id,
   );
-  const color = feature.properties.color ?? layerColor;
-  const strokeWidth = feature.properties.strokeWidth ?? spec.lineWidth;
   const { geometry } = feature;
   if (geometry.type === "Polygon") {
     drawPolygon({
       ctx,
       rings: geometry.coordinates,
       vp,
-      color,
+      color: feature.properties.color ?? layerColor,
       category: spec.category,
       isDark,
       isSelected,
@@ -258,57 +319,18 @@ function drawFeatureGeometry(params: {
     return;
   }
   if (geometry.type === "LineString" || geometry.type === "MultiLineString") {
-    const useCasing =
-      vp.zoom >= ROAD_CASING_MIN_ZOOM && spec.category === "bus-route";
     const lines =
       geometry.type === "LineString"
         ? [geometry.coordinates]
         : geometry.coordinates;
-    const isRail = isRailwayFeature(feature, spec.category);
-    const lineColor = isRail
-      ? (feature.properties.color ??
-        (spec.category === "railway"
-          ? layerColor
-          : MAP_CATEGORY_SPECS.railway.defaultColor))
-      : color;
-    const lineWidth = isRail
-      ? (feature.properties.strokeWidth ?? MAP_CATEGORY_SPECS.railway.lineWidth)
-      : strokeWidth;
-    for (const line of lines) {
-      if (isRail) {
-        drawRailwayPolyline({
-          ctx,
-          coords: line,
-          vp,
-          color: lineColor,
-          width: lineWidth,
-          isSelected,
-          theme,
-        });
-      } else {
-        drawPolyline({
-          ctx,
-          coords: line,
-          vp,
-          color: lineColor,
-          width: lineWidth,
-          useCasing,
-          isSelected,
-          theme,
-        });
-      }
-    }
-    if (lines[0]) {
-      enqueueLineLabel({
-        coords: lines[0],
-        vp,
-        name: feature.properties.name,
-        category: isRail ? "railway" : spec.category,
-        isSelected,
-        theme,
-        labelQueue,
-      });
-    }
+    drawLineFeatureGeometry({
+      renderCtx,
+      spec,
+      layerColor,
+      feature,
+      lines,
+      isSelected,
+    });
     return;
   }
   if (geometry.type === "Point") {
@@ -321,13 +343,13 @@ function drawFeatureGeometry(params: {
       pointCategory,
       feature.properties,
     );
+    const baseColor =
+      pointCategory === spec.category ? layerColor : pointSpec.defaultColor;
     drawPoint({
       ctx,
       pos: geometry.coordinates,
       vp,
-      color:
-        feature.properties.color ??
-        (pointCategory === spec.category ? layerColor : pointSpec.defaultColor),
+      color: feature.properties.color ?? baseColor,
       radius:
         tierSpec.tier === "major"
           ? pointSpec.pointRadius + 1
@@ -543,6 +565,16 @@ interface RoadSegmentPassParams {
   readonly labelQueue: CanvasLabelQueue;
 }
 
+function resolveRoadSegmentDash(
+  isTunnelPass: boolean,
+  width: number,
+  roadClass: RoadSegmentDrawItem["roadClass"],
+): number[] {
+  if (isTunnelPass) return resolveTunnelDashPattern(width);
+  if (roadClass === "footway") return [...FOOTWAY_DASH_PATTERN];
+  return [];
+}
+
 function drawRoadSegmentPass(params: RoadSegmentPassParams): void {
   const {
     ctx,
@@ -560,7 +592,7 @@ function drawRoadSegmentPass(params: RoadSegmentPassParams): void {
     if (seg.roadClass === "footway" && !seg.isSelected) continue;
     if (!useCasing && !seg.isSelected) continue;
     tracePolyline(ctx, seg.coords, vp);
-    ctx.setLineDash(isTunnelPass ? [...TUNNEL_DASH_PATTERN] : []);
+    ctx.setLineDash(isTunnelPass ? resolveTunnelDashPattern(seg.width) : []);
     ctx.strokeStyle = seg.isSelected ? theme.primaryColor : theme.bgSurface;
     ctx.globalAlpha = baseAlpha * (seg.isSelected ? 1 : 0.88) * alphaScale;
     ctx.lineWidth = seg.isSelected ? seg.width + 5 : seg.width + 3;
@@ -572,11 +604,7 @@ function drawRoadSegmentPass(params: RoadSegmentPassParams): void {
     if (seg.coords.length < 2) continue;
     tracePolyline(ctx, seg.coords, vp);
     ctx.setLineDash(
-      isTunnelPass
-        ? [...TUNNEL_DASH_PATTERN]
-        : seg.roadClass === "footway"
-          ? [...FOOTWAY_DASH_PATTERN]
-          : [],
+      resolveRoadSegmentDash(isTunnelPass, seg.width, seg.roadClass),
     );
     ctx.strokeStyle = seg.color;
     ctx.lineWidth = seg.width;
@@ -604,6 +632,54 @@ interface DrawPolygonParams {
   readonly theme: CanvasThemeColors;
 }
 
+interface PolygonPaintStyle {
+  readonly fillStyle: string;
+  readonly fillAlpha: number;
+  readonly strokeStyle: string;
+  readonly strokeAlpha: number;
+  readonly lineWidth: number;
+}
+
+function resolvePolygonPaintStyle(params: {
+  readonly category: MapLayerCategory;
+  readonly color: string;
+  readonly isDark: boolean;
+  readonly isSelected: boolean;
+  readonly theme: CanvasThemeColors;
+}): PolygonPaintStyle {
+  const { category, color, isDark, isSelected, theme } = params;
+  if (category === "building") {
+    const baseFill = isDark ? "#37474f" : "#cfd8dc";
+    const baseFillAlpha = isDark ? 0.42 : 0.65;
+    return {
+      fillStyle: isSelected ? theme.primaryColor : baseFill,
+      fillAlpha: isSelected ? 0.36 : baseFillAlpha,
+      strokeStyle: isSelected ? theme.primaryColor : theme.outlineColor,
+      strokeAlpha: isSelected ? 1 : 0.7,
+      lineWidth: isSelected ? 2.5 : 1,
+    };
+  }
+  if (category === "plaza") {
+    const baseFill = isDark
+      ? "rgba(120, 144, 156, 0.24)"
+      : "rgba(176, 190, 197, 0.45)";
+    return {
+      fillStyle: isSelected ? theme.primaryColor : baseFill,
+      fillAlpha: isSelected ? 0.35 : 1,
+      strokeStyle: isSelected ? theme.primaryColor : color,
+      strokeAlpha: isSelected ? 1 : 0.5,
+      lineWidth: isSelected ? 2.5 : 1.5,
+    };
+  }
+  return {
+    fillStyle: color,
+    fillAlpha: isSelected ? 0.35 : 0.18,
+    strokeStyle: isSelected ? theme.primaryColor : color,
+    strokeAlpha: 1,
+    lineWidth: isSelected ? 3 : 1.5,
+  };
+}
+
 function drawPolygon(params: DrawPolygonParams): void {
   const { ctx, rings, vp, color, category, isDark, isSelected, theme } = params;
   if (rings.length === 0) return;
@@ -618,39 +694,20 @@ function drawPolygon(params: DrawPolygonParams): void {
     });
     ctx.closePath();
   }
-  if (category === "building") {
-    ctx.fillStyle = isSelected
-      ? theme.primaryColor
-      : isDark
-        ? "#37474f"
-        : "#cfd8dc";
-    ctx.globalAlpha = isSelected ? 0.36 : isDark ? 0.42 : 0.65;
-    ctx.fill("evenodd");
-    ctx.globalAlpha = isSelected ? 1 : 0.7;
-    ctx.strokeStyle = isSelected ? theme.primaryColor : theme.outlineColor;
-    ctx.lineWidth = isSelected ? 2.5 : 1;
-    ctx.stroke();
-  } else if (category === "plaza") {
-    ctx.fillStyle = isSelected
-      ? theme.primaryColor
-      : isDark
-        ? "rgba(120, 144, 156, 0.24)"
-        : "rgba(176, 190, 197, 0.45)";
-    ctx.globalAlpha = isSelected ? 0.35 : 1;
-    ctx.fill("evenodd");
-    ctx.globalAlpha = isSelected ? 1 : 0.5;
-    ctx.strokeStyle = isSelected ? theme.primaryColor : color;
-    ctx.lineWidth = isSelected ? 2.5 : 1.5;
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = color;
-    ctx.globalAlpha = isSelected ? 0.35 : 0.18;
-    ctx.fill("evenodd");
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = isSelected ? theme.primaryColor : color;
-    ctx.lineWidth = isSelected ? 3 : 1.5;
-    ctx.stroke();
-  }
+  const style = resolvePolygonPaintStyle({
+    category,
+    color,
+    isDark,
+    isSelected,
+    theme,
+  });
+  ctx.fillStyle = style.fillStyle;
+  ctx.globalAlpha = style.fillAlpha;
+  ctx.fill("evenodd");
+  ctx.globalAlpha = style.strokeAlpha;
+  ctx.strokeStyle = style.strokeStyle;
+  ctx.lineWidth = style.lineWidth;
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -758,6 +815,16 @@ interface DrawPointParams {
   readonly labelQueue: CanvasLabelQueue;
 }
 
+function resolvePointDrawRadius(
+  radius: number,
+  isSelected: boolean,
+  compactDot: boolean,
+): number {
+  if (isSelected) return radius + 2.5;
+  if (compactDot) return Math.max(2.5, radius - 2);
+  return radius;
+}
+
 function drawPoint(params: DrawPointParams): void {
   const {
     ctx,
@@ -777,11 +844,7 @@ function drawPoint(params: DrawPointParams): void {
   } = params;
   const pt = projectGeoToScreen({ lon: pos[0], lat: pos[1] }, vp);
   const compactDot = !isSelected && vp.zoom < minLabelZoom - 1.5;
-  const r = isSelected
-    ? radius + 2.5
-    : compactDot
-      ? Math.max(2.5, radius - 2)
-      : radius;
+  const r = resolvePointDrawRadius(radius, isSelected, compactDot);
   ctx.save();
   ctx.beginPath();
   if (isEntrance) {
@@ -817,6 +880,16 @@ function drawPoint(params: DrawPointParams): void {
       haloWidth: 3.5,
     });
   }
+}
+
+function resolveTunnelDashPattern(widthPx: number): number[] {
+  if (widthPx <= 6) {
+    return [...TUNNEL_DASH_PATTERN];
+  }
+  return [
+    Math.round(Math.max(8, widthPx * 1.15)),
+    Math.round(Math.max(5, widthPx * 1.35)),
+  ];
 }
 
 function tracePolyline(

@@ -8,6 +8,7 @@
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
+import { computeViewportMetersPerPixel } from "./geo.ts";
 import { FOOTWAY_MIN_ZOOM } from "./geoHitTest.ts";
 import { getFeatureGeoBounds, intersectsGeoBounds } from "./mapCanvasBounds.ts";
 
@@ -26,6 +27,9 @@ import type {
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
 const roadLayerCache = new WeakMap<MapFeatureCollection, CachedRoadLayerData>();
+
+/** 実寸道路幅（`widthM`）描画時の最大スクリーン線幅上限（CSS px） */
+const MAX_WORLD_ROAD_WIDTH_PX = 72;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -48,6 +52,8 @@ export interface CachedRoadSegment {
   readonly featureColor?: string;
   /** 地物個別の線幅上書き（省略可） */
   readonly featureStrokeWidth?: number;
+  /** 地物の実測・設定幅員（メートル、正の有限値のみ、省略可） */
+  readonly featureWidthM?: number;
   /** ラベル表示名称（MultiLineString では先頭線のみ保持） */
   readonly name?: string;
 }
@@ -127,22 +133,24 @@ export function getCachedRoadLayerData(
       rawClass === "transit"
         ? rawClass
         : "street";
-    const rawStructure = feature.properties.structure;
-    const structure: RoadStructure =
-      rawStructure === "surface" ||
-      rawStructure === "bridge" ||
-      rawStructure === "tunnel"
-        ? rawStructure
-        : feature.properties.isTunnel === true
-          ? "tunnel"
-          : "surface";
+    const structure = resolveCachedRoadStructure(
+      feature.properties.structure,
+      feature.properties.isTunnel,
+    );
     const isTunnel =
       feature.properties.isTunnel === true || structure === "tunnel";
-    const target = isRailwayFeature(feature)
-      ? railwaySegments
-      : isTunnel
-        ? tunnelSegments
-        : surfaceSegments;
+    const rawWidthM = feature.properties.widthM;
+    const featureWidthM =
+      typeof rawWidthM === "number" &&
+      Number.isFinite(rawWidthM) &&
+      rawWidthM > 0
+        ? rawWidthM
+        : undefined;
+    const target = selectRoadSegmentBucket(feature, isTunnel, {
+      tunnelSegments,
+      surfaceSegments,
+      railwaySegments,
+    });
     const { geometry } = feature;
 
     if (geometry.type === "LineString") {
@@ -154,6 +162,7 @@ export function getCachedRoadLayerData(
         isTunnel,
         featureColor: feature.properties.color,
         featureStrokeWidth: feature.properties.strokeWidth,
+        ...(featureWidthM !== undefined ? { featureWidthM } : {}),
         name: feature.properties.name,
       });
     } else if (geometry.type === "MultiLineString") {
@@ -166,6 +175,7 @@ export function getCachedRoadLayerData(
           isTunnel,
           featureColor: feature.properties.color,
           featureStrokeWidth: feature.properties.strokeWidth,
+          ...(featureWidthM !== undefined ? { featureWidthM } : {}),
           name: idx === 0 ? feature.properties.name : undefined,
         });
       });
@@ -226,6 +236,7 @@ export function resolveVisibleRoadSegments(
     selectedFeature,
     selectedLayerId,
   } = params;
+  const metersPerPx = computeViewportMetersPerPixel(vp);
   const visible: RoadSegmentDrawItem[] = [];
   for (const seg of cachedSegments) {
     const featureBounds = getFeatureGeoBounds(seg.feature);
@@ -251,13 +262,7 @@ export function resolveVisibleRoadSegments(
       structure: seg.structure,
       isTunnel: seg.isTunnel,
       color: seg.featureColor ?? layerColor,
-      width:
-        seg.featureStrokeWidth ??
-        (seg.roadClass === "arterial"
-          ? Math.max(defaultWidth + 2, 5.5)
-          : seg.roadClass === "footway"
-            ? 1.5
-            : defaultWidth),
+      width: resolveRoadSegmentWidthPx(seg, defaultWidth, metersPerPx),
       isSelected,
       name: seg.name,
     });
@@ -306,9 +311,81 @@ export function isSameFeature(
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
 
+function resolveCachedRoadStructure(
+  rawStructure: unknown,
+  rawIsTunnel: unknown,
+): RoadStructure {
+  if (
+    rawStructure === "surface" ||
+    rawStructure === "bridge" ||
+    rawStructure === "tunnel"
+  ) {
+    return rawStructure;
+  }
+  return rawIsTunnel === true ? "tunnel" : "surface";
+}
+
+function selectRoadSegmentBucket(
+  feature: MapFeature,
+  isTunnel: boolean,
+  buckets: {
+    readonly tunnelSegments: CachedRoadSegment[];
+    readonly surfaceSegments: CachedRoadSegment[];
+    readonly railwaySegments: CachedRoadSegment[];
+  },
+): CachedRoadSegment[] {
+  if (isRailwayFeature(feature)) return buckets.railwaySegments;
+  return isTunnel ? buckets.tunnelSegments : buckets.surfaceSegments;
+}
+
 function roadClassRank(roadClass: RoadClassKind): number {
   if (roadClass === "footway") return 0;
   if (roadClass === "street") return 1;
   if (roadClass === "transit") return 2;
   return 3;
+}
+
+function resolveMinWorldRoadWidthPx(
+  roadClass: RoadClassKind,
+  defaultWidth: number,
+): number {
+  if (roadClass === "arterial") return 3.6;
+  if (roadClass === "footway") return 1.5;
+  return Math.max(2.2, defaultWidth * 0.8);
+}
+
+function resolveFallbackRoadWidthPx(
+  roadClass: RoadClassKind,
+  defaultWidth: number,
+): number {
+  if (roadClass === "arterial") return Math.max(defaultWidth + 2, 5.5);
+  if (roadClass === "footway") return 1.5;
+  return defaultWidth;
+}
+
+function resolveRoadSegmentWidthPx(
+  seg: CachedRoadSegment,
+  defaultWidth: number,
+  metersPerPx: number,
+): number {
+  if (
+    seg.featureStrokeWidth !== undefined &&
+    Number.isFinite(seg.featureStrokeWidth) &&
+    seg.featureStrokeWidth > 0
+  ) {
+    return seg.featureStrokeWidth;
+  }
+  if (
+    seg.featureWidthM !== undefined &&
+    Number.isFinite(metersPerPx) &&
+    metersPerPx > 0
+  ) {
+    const minClassPx = resolveMinWorldRoadWidthPx(seg.roadClass, defaultWidth);
+    const worldPx = Math.min(
+      MAX_WORLD_ROAD_WIDTH_PX,
+      seg.featureWidthM / metersPerPx,
+    );
+    return Math.max(minClassPx, worldPx);
+  }
+  return resolveFallbackRoadWidthPx(seg.roadClass, defaultWidth);
 }

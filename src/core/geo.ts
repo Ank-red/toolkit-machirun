@@ -138,6 +138,29 @@ export function geoToWorld(
 }
 
 /**
+ * ビューポート中心緯度とズームレベルにおける 1 CSS ピクセルあたりの地上メートル距離を算出する
+ *
+ * @param viewport 現在のビューポート
+ * @returns 1 ピクセルあたりの地上距離（メートル、正の有限値）
+ */
+export function computeViewportMetersPerPixel(viewport: MapViewport): number {
+  const tileSize =
+    viewport.tileSize !== undefined &&
+    Number.isFinite(viewport.tileSize) &&
+    viewport.tileSize > 0
+      ? viewport.tileSize
+      : DEFAULT_TILE_SIZE;
+  const safeLat = clamp(
+    viewport.center.lat,
+    -MAX_MERCATOR_LAT,
+    MAX_MERCATOR_LAT,
+  );
+  const cosLat = Math.max(0.05, Math.cos(safeLat * DEG_TO_RAD));
+  const safeZoom = clamp(viewport.zoom, MIN_ZOOM, MAX_ZOOM);
+  return ((156_543.033_92 * cosLat) / 2 ** safeZoom) * (256 / tileSize);
+}
+
+/**
  * 地理座標を Web Mercator 基準のスクリーン座標へ投影する
  *
  * @param geo 投影する地理座標
@@ -294,6 +317,41 @@ export function webMercatorTileToGeoBounds(
   };
 }
 
+function computeClippedViewportBounds(
+  viewport: MapViewport,
+  clipBounds: GeoBounds | undefined,
+): GeoBounds | null {
+  const { widthPx: w, heightPx: h } = viewport;
+  const corners = [
+    unprojectScreenToGeo({ x: 0, y: 0 }, viewport),
+    unprojectScreenToGeo({ x: w, y: 0 }, viewport),
+    unprojectScreenToGeo({ x: w, y: h }, viewport),
+    unprojectScreenToGeo({ x: 0, y: h }, viewport),
+  ];
+  const lons = corners.map((c) => c.lon);
+  const lats = corners.map((c) => c.lat);
+  const minLon = Math.max(
+    Math.min(...lons),
+    clipBounds?.minLon ?? Number.NEGATIVE_INFINITY,
+  );
+  const maxLon = Math.min(
+    Math.max(...lons),
+    clipBounds?.maxLon ?? Number.POSITIVE_INFINITY,
+  );
+  const minLat = Math.max(
+    Math.min(...lats),
+    clipBounds?.minLat ?? Number.NEGATIVE_INFINITY,
+  );
+  const maxLat = Math.min(
+    Math.max(...lats),
+    clipBounds?.maxLat ?? Number.POSITIVE_INFINITY,
+  );
+  if (minLon > maxLon || minLat > maxLat) {
+    return null;
+  }
+  return { minLon, minLat, maxLon, maxLat };
+}
+
 /**
  * 現在のビューポートに表示される XYZ タイル一覧を算出する
  *
@@ -316,6 +374,11 @@ export function computeVisibleXyzTiles(
     return [];
   }
 
+  const clipped = computeClippedViewportBounds(viewport, config.bounds);
+  if (!clipped) {
+    return [];
+  }
+
   const safeMinZoom = clampZoom(config.minZoom);
   const safeMaxZoom = Math.max(safeMinZoom, clampZoom(config.maxZoom));
   const maxTiles = Math.max(
@@ -325,36 +388,33 @@ export function computeVisibleXyzTiles(
 
   let targetZoom = clamp(Math.round(viewport.zoom), safeMinZoom, safeMaxZoom);
 
-  const { widthPx: w, heightPx: h } = viewport;
-  const corners = [
-    unprojectScreenToGeo({ x: 0, y: 0 }, viewport),
-    unprojectScreenToGeo({ x: w, y: 0 }, viewport),
-    unprojectScreenToGeo({ x: w, y: h }, viewport),
-    unprojectScreenToGeo({ x: 0, y: h }, viewport),
-  ];
-  const lons = corners.map((c) => c.lon);
-  const lats = corners.map((c) => c.lat);
-  const b = config.bounds;
-  const viewMinLon = Math.max(Math.min(...lons), b?.minLon ?? -Infinity);
-  const viewMaxLon = Math.min(Math.max(...lons), b?.maxLon ?? Infinity);
-  const viewMinLat = Math.max(Math.min(...lats), b?.minLat ?? -Infinity);
-  const viewMaxLat = Math.min(Math.max(...lats), b?.maxLat ?? Infinity);
-
-  if (viewMinLon > viewMaxLon || viewMinLat > viewMaxLat) {
-    return [];
-  }
-
   // 上限枚数を超える場合は安全側へズームを落として計算する
-  let minTile = lonLatToWebMercatorTile(viewMinLon, viewMaxLat, targetZoom);
-  let maxTile = lonLatToWebMercatorTile(viewMaxLon, viewMinLat, targetZoom);
+  let minTile = lonLatToWebMercatorTile(
+    clipped.minLon,
+    clipped.maxLat,
+    targetZoom,
+  );
+  let maxTile = lonLatToWebMercatorTile(
+    clipped.maxLon,
+    clipped.minLat,
+    targetZoom,
+  );
   while (targetZoom > safeMinZoom) {
     const count = (maxTile.x - minTile.x + 1) * (maxTile.y - minTile.y + 1);
     if (count <= maxTiles) {
       break;
     }
     targetZoom -= 1;
-    minTile = lonLatToWebMercatorTile(viewMinLon, viewMaxLat, targetZoom);
-    maxTile = lonLatToWebMercatorTile(viewMaxLon, viewMinLat, targetZoom);
+    minTile = lonLatToWebMercatorTile(
+      clipped.minLon,
+      clipped.maxLat,
+      targetZoom,
+    );
+    maxTile = lonLatToWebMercatorTile(
+      clipped.maxLon,
+      clipped.minLat,
+      targetZoom,
+    );
   }
 
   const results: XyzTileRef[] = [];

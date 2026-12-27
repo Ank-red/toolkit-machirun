@@ -70,6 +70,15 @@ export declare function geoToWorld(
   transform: WorldCoordinateTransform,
 ): WorldPoint;
 /**
+ * ビューポート中心緯度とズームレベルにおける 1 CSS ピクセルあたりの地上メートル距離を算出する
+ *
+ * @param viewport 現在のビューポート
+ * @returns 1 ピクセルあたりの地上距離（メートル、正の有限値）
+ */
+export declare function computeViewportMetersPerPixel(
+  viewport: MapViewport,
+): number;
+/**
  * 地理座標を Web Mercator 基準のスクリーン座標へ投影する
  *
  * @param geo 投影する地理座標
