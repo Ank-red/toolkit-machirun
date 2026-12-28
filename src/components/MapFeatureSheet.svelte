@@ -80,7 +80,7 @@
 {#if hit}
   <article class="border no-elevate ank-feature-sheet">
     <div class="row ank-sheet-header">
-      <i class="primary-text ank-sheet-icon">{spec.icon}</i>
+      <i aria-hidden="true" class="primary-text ank-sheet-icon">{spec.icon}</i>
       <h6 class="small max ank-sheet-title">{title}</h6>
       {#if onClose}
         <button
@@ -89,7 +89,7 @@
           aria-label="閉じる"
           onclick={onClose}
         >
-          <i>close</i>
+          <i aria-hidden="true">close</i>
         </button>
       {/if}
     </div>
@@ -140,7 +140,7 @@
             class="border small"
             onclick={() => onSetRouteStart(hit)}
           >
-            <i>trip_origin</i>
+            <i aria-hidden="true">trip_origin</i>
             <span>出発地に指定</span>
           </button>
         {/if}
@@ -150,7 +150,7 @@
             class="small"
             onclick={() => onSetRouteGoal(hit)}
           >
-            <i>flag</i>
+            <i aria-hidden="true">flag</i>
             <span>目的地に指定</span>
           </button>
         {/if}

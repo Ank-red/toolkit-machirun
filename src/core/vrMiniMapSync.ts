@@ -299,11 +299,13 @@ export function shouldRenderVrMiniMapForState(
   input: VrMiniMapVisibilityGateInput,
 ): boolean {
   if (input.previewVisible) return true;
-  return (
-    input.status.running &&
-    input.status.steamvrConnected &&
-    (input.placement === "headLocked" || input.status.visible)
-  );
+  if (!input.status.running || !input.status.steamvrConnected) {
+    return false;
+  }
+  if (input.placement === "headLocked") {
+    return true;
+  }
+  return input.status.visible && input.status.isActivePeer;
 }
 
 /** 可視状態と前回更新時刻からプレビュー更新を実行すべきか判定する */

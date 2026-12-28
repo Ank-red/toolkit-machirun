@@ -7,6 +7,7 @@
  */
 
 import path from "node:path";
+import { verifyDistExportsSync } from "@ankred/toolkit-dev/packageVerify";
 import { buildSvelteLibraryExports } from "@ankred/toolkit-dev/svelteExports";
 import type {
   BuildSvelteExportsOptions,
@@ -91,12 +92,23 @@ export async function buildToolkitMachirunExports(
 }
 
 if (import.meta.main) {
+  const checkOnly = process.argv.slice(2).includes("--check");
+  const rootDir = path.resolve(import.meta.dir, "..");
   try {
-    const outputs = await buildToolkitMachirunExports();
-    const count = Object.keys(outputs).length;
-    console.log(
-      `✅ 公開用パッケージ成果物を生成しました (dist/: ${count} ファイル)`,
-    );
+    if (checkOnly) {
+      const expectedFiles = await buildToolkitMachirunExports(rootDir, {
+        write: false,
+        format: true,
+      });
+      verifyDistExportsSync({ rootDir, expectedFiles });
+      console.log("✅ dist/ と src/ の公開成果物は完全に同期しています");
+    } else {
+      const outputs = await buildToolkitMachirunExports(rootDir);
+      const count = Object.keys(outputs).length;
+      console.log(
+        `✅ 公開用パッケージ成果物を生成しました (dist/: ${count} ファイル)`,
+      );
+    }
   } catch (err) {
     console.error(
       `[build:exports][エラー] ${err instanceof Error ? err.message : String(err)}`,

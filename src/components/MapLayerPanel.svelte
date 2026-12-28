@@ -126,6 +126,18 @@
     return { minLon, minLat, maxLon, maxLat };
   }
 
+  const SAFE_CSS_COLOR_RE =
+    /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([0-9.,%\s/+-]+\)|[a-zA-Z]{3,24})$/;
+
+  function resolveSafeLayerColor(
+    rawColor: string | undefined,
+    fallback: string,
+  ): string {
+    if (!rawColor) return fallback;
+    const trimmed = rawColor.trim();
+    return SAFE_CSS_COLOR_RE.test(trimmed) ? trimmed : fallback;
+  }
+
   function parseZoomInput(raw: string, fallback: number): number {
     const num = Number(raw);
     if (!Number.isFinite(num)) return fallback;
@@ -150,12 +162,12 @@
         {/each}
       </select>
       <label for={`${uid}-datasource`}>データソース</label>
-      <i>arrow_drop_down</i>
+      <i aria-hidden="true">arrow_drop_down</i>
     </div>
   {/if}
 
   <div class="field prefix border small">
-    <i>search</i>
+    <i aria-hidden="true">search</i>
     <input
       type="search"
       placeholder="レイヤーを検索"
@@ -177,8 +189,9 @@
           />
           <span></span>
           <i
+            aria-hidden="true"
             class="small"
-            style={`color: ${item.layer.entry.color ?? item.spec.defaultColor};`}
+            style={`color: ${resolveSafeLayerColor(item.layer.entry.color, item.spec.defaultColor)};`}
             >{item.spec.icon}</i
           >
           <span class="max ank-layer-name">{item.layer.entry.name}</span>
@@ -277,7 +290,7 @@
           </div>
         </div>
         <button type="button" class="small" onclick={applyImageBackground}>
-          <i>check</i>
+          <i aria-hidden="true">check</i>
           <span>境界を適用</span>
         </button>
       {:else if background.kind === "xyz"}
@@ -318,7 +331,7 @@
           </div>
         </div>
         <button type="button" class="small" onclick={applyXyzBackground}>
-          <i>check</i>
+          <i aria-hidden="true">check</i>
           <span>タイル設定を適用</span>
         </button>
       {/if}

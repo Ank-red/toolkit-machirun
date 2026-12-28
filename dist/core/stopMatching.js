@@ -1,4 +1,5 @@
 import { geoToWorld, isPlanarWorldGeoJson } from "./geo.js";
+import { isMapLayerCategory } from "./layers.js";
 export const DEFAULT_STOP_GEO_DELTA_DEG = 1;
 const MIN_WORLD_COORD_SUM_M = 0.01;
 const TRAILING_ROLE_PAREN_RE = /\((発|終|中|往|復)\)$/;
@@ -317,20 +318,7 @@ function extractStopCandidateName(props) {
   return null;
 }
 function resolveFeatureCategory(raw, fallback) {
-  if (
-    raw === "bus-route" ||
-    raw === "bus-stop" ||
-    raw === "road" ||
-    raw === "building" ||
-    raw === "public" ||
-    raw === "tourism" ||
-    raw === "shop" ||
-    raw === "landmark" ||
-    raw === "custom"
-  ) {
-    return raw;
-  }
-  return fallback;
+  return isMapLayerCategory(raw) ? raw : fallback;
 }
 function toWorldPoint(pos, transform) {
   if (transform && Math.abs(pos[0]) <= 180 && Math.abs(pos[1]) <= 90) {

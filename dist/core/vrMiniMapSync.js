@@ -137,11 +137,13 @@ export function shouldRerenderVrMiniMap(prev, next) {
 }
 export function shouldRenderVrMiniMapForState(input) {
   if (input.previewVisible) return true;
-  return (
-    input.status.running &&
-    input.status.steamvrConnected &&
-    (input.placement === "headLocked" || input.status.visible)
-  );
+  if (!input.status.running || !input.status.steamvrConnected) {
+    return false;
+  }
+  if (input.placement === "headLocked") {
+    return true;
+  }
+  return input.status.visible && input.status.isActivePeer;
 }
 export function shouldExecuteVrPreviewRefresh(input) {
   if (!input.previewVisible || input.isRenderingPreview) return false;

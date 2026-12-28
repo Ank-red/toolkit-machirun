@@ -27,7 +27,11 @@ export function validateMapAssetUrl(rawUrl) {
   }
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:") {
+    if (
+      parsed.protocol === "https:" &&
+      parsed.username.length === 0 &&
+      parsed.password.length === 0
+    ) {
       return trimmed;
     }
     return null;

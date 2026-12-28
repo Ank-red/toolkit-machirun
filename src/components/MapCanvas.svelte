@@ -580,6 +580,12 @@
         attributes: true,
         attributeFilter: ["class", "data-theme"],
       });
+      if (document.body) {
+        themeObserver.observe(document.body, {
+          attributes: true,
+          attributeFilter: ["class", "data-theme"],
+        });
+      }
     }
     if (typeof document !== "undefined" && document.fonts?.ready) {
       void document.fonts.ready.then(() => {
@@ -627,6 +633,7 @@
         onclick={toggleOrientationMode}
       >
         <i
+          aria-hidden="true"
           class="ank-compass-needle"
           style={`transform: rotate(${-bearingDeg}deg);`}>explore</i
         >
@@ -644,7 +651,7 @@
           title="現在地へ追従"
           onclick={recenterOnPosition}
         >
-          <i>my_location</i>
+          <i aria-hidden="true">my_location</i>
         </button>
       {/if}
     </nav>

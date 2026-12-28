@@ -16,9 +16,9 @@ pub mod telemetry_coordinator;
 pub use osc::{
     DEFAULT_OSC_HOST, DEFAULT_OSC_RECV_PORT, DEFAULT_UI_EMIT_INTERVAL, OSC_ADDR_CAMERA_POSE,
     OSC_ADDR_USERCAMERA_PREFIX, OscBindMode, OscConfig, OscPosePacket, OscRelayError,
-    OscRelayHandle, OscRelayRole, OscRuntimeInfo, Pose, RELAY_ADDR_ACK, RELAY_ADDR_PREFIX,
-    RELAY_ADDR_SUB, RELAY_ADDR_UNSUB, RELAY_ADDR_YIELD, SharedPoseState, spawn_osc_listener,
-    spawn_osc_listener_with_interval, validate_osc_config,
+    OscRelayHandle, OscRelayRole, OscRuntimeInfo, OscRuntimeManager, Pose, RELAY_ADDR_ACK,
+    RELAY_ADDR_PREFIX, RELAY_ADDR_SUB, RELAY_ADDR_UNSUB, RELAY_ADDR_YIELD, SharedPoseState,
+    spawn_osc_listener, spawn_osc_listener_with_interval, validate_osc_config,
 };
 pub use storage::{
     STATE_DIR_NAME, load_shared_osc_config, now_unix_ms, resolve_state_root_dir,

@@ -19,10 +19,10 @@ use crate::osc::oscquery::{
     build_host_info_json, build_root_tree_json, resolve_oscquery_http_response,
 };
 use crate::{
-    OSC_ADDR_CAMERA_POSE, OscBindMode, OscConfig, OscRelayRole, Pose, SharedPoseState,
-    TELEMETRY_PEER_STALE_MS, TelemetryCoordinator, TelemetryOwnerRole, TelemetryPeerIdentity,
-    load_shared_osc_config, save_shared_osc_config, spawn_osc_listener_with_interval,
-    validate_osc_config,
+    OSC_ADDR_CAMERA_POSE, OscBindMode, OscConfig, OscRelayRole, OscRuntimeManager, Pose,
+    SharedPoseState, TELEMETRY_PEER_STALE_MS, TelemetryCoordinator, TelemetryOwnerRole,
+    TelemetryPeerIdentity, load_shared_osc_config, save_shared_osc_config,
+    spawn_osc_listener_with_interval, validate_osc_config,
 };
 
 fn create_temp_state_dir(label: &str) -> std::path::PathBuf {
@@ -440,6 +440,99 @@ fn telemetry_coordinator_enforces_single_owner_sticky_retention_and_failover() {
     assert_eq!(sa_failover.role, TelemetryOwnerRole::Owner);
     assert_eq!(sa_failover.owner_app_id.as_deref(), Some("app-driver"));
     assert_eq!(sa_failover.active_peer_count, 1);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn osc_runtime_manager_guards_sessions_persists_config_and_tracks_latest_pose() {
+    let dir = create_temp_state_dir("osc_mgr");
+    let dir_str = dir.to_str().unwrap().to_string();
+
+    let probe_a = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port_a = probe_a.local_addr().unwrap().port();
+    drop(probe_a);
+
+    let probe_b = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port_b = probe_b.local_addr().unwrap().port();
+    drop(probe_b);
+
+    let manager = OscRuntimeManager::new("test-beluga", Some(dir_str.clone()));
+    assert_eq!(manager.role(), OscRelayRole::Stopped);
+    assert!(manager.runtime_info().is_none());
+
+    let cfg_a = OscConfig {
+        mode: OscBindMode::Manual,
+        host: "127.0.0.1".to_string(),
+        recv_port: port_a,
+    };
+    let received_count = Arc::new(Mutex::new(0usize));
+    let count_cb = Arc::clone(&received_count);
+    let (role_a, rt_a) = manager
+        .start_with_interval(
+            &cfg_a,
+            true,
+            Duration::from_millis(1),
+            move |_| {
+                *count_cb.lock().unwrap() += 1;
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(role_a, OscRelayRole::Leader);
+    assert_eq!(rt_a.bound_port, port_a);
+    assert_eq!(manager.session_id(), 1);
+    assert_eq!(load_shared_osc_config(Some(&dir_str)).recv_port, port_a);
+
+    // 不正な設定での再起動要求はエラーを返し、既存セッションを破壊しない
+    let bad_cfg = OscConfig {
+        mode: OscBindMode::Manual,
+        host: "0.0.0.0".to_string(),
+        recv_port: port_b,
+    };
+    assert!(manager.start(&bad_cfg, true, |_| {}, |_| {}).await.is_err());
+    assert_eq!(manager.session_id(), 1);
+    assert_eq!(manager.role(), OscRelayRole::Leader);
+
+    // 新しいポートへの再起動で世代番号が進み、新ポートでポーズを受信できる
+    let cfg_b = OscConfig {
+        mode: OscBindMode::Manual,
+        host: "127.0.0.1".to_string(),
+        recv_port: port_b,
+    };
+    let count_cb_b = Arc::clone(&received_count);
+    let (role_b, rt_b) = manager
+        .start_with_interval(
+            &cfg_b,
+            true,
+            Duration::from_millis(1),
+            move |_| {
+                *count_cb_b.lock().unwrap() += 1;
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+    assert_eq!(role_b, OscRelayRole::Leader);
+    assert_eq!(rt_b.bound_port, port_b);
+    assert_eq!(manager.session_id(), 2);
+
+    let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let datagram = encode_pose_datagram(3.5, 1.2, -9.0, 45.0);
+    sender
+        .send_to(&datagram, (Ipv4Addr::LOCALHOST, port_b))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let latest = manager.latest_pose_packet().unwrap();
+    assert!((latest.pose.x - 3.5).abs() < 1e-4);
+    assert_eq!(*received_count.lock().unwrap(), 1);
+
+    manager.stop().await;
+    assert_eq!(manager.role(), OscRelayRole::Stopped);
+    assert!(manager.runtime_info().is_none());
 
     let _ = fs::remove_dir_all(&dir);
 }

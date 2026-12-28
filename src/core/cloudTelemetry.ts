@@ -366,7 +366,11 @@ export class CloudTelemetrySender {
         isStale,
       );
       if (keyResult.state === "stale") {
-        return { status: "disabled", sentBatches, rejectedBatches };
+        return {
+          status: this.#resolveStaleFlushStatus(),
+          sentBatches,
+          rejectedBatches,
+        };
       }
       if (keyResult.state === "server-disabled") {
         return { status: "server-disabled", sentBatches, rejectedBatches };
@@ -374,14 +378,22 @@ export class CloudTelemetrySender {
 
       for (const batch of batches) {
         if (isStale()) {
-          return { status: "disabled", sentBatches, rejectedBatches };
+          return {
+            status: this.#resolveStaleFlushStatus(),
+            sentBatches,
+            rejectedBatches,
+          };
         }
         const bodyJson = await serializePendingTelemetryBatch(
           batch.payload,
           keyResult.recipientKey,
         );
         if (isStale()) {
-          return { status: "disabled", sentBatches, rejectedBatches };
+          return {
+            status: this.#resolveStaleFlushStatus(),
+            sentBatches,
+            rejectedBatches,
+          };
         }
         const outcome = await this.#deliverSerializedBatch({
           safeEndpoint,
@@ -391,7 +403,11 @@ export class CloudTelemetrySender {
           isStale,
         });
         if (outcome === "stale") {
-          return { status: "disabled", sentBatches, rejectedBatches };
+          return {
+            status: this.#resolveStaleFlushStatus(),
+            sentBatches,
+            rejectedBatches,
+          };
         }
         this.#collector.commitBatch(batch.consumedCount, batch.lastSeq);
         this.#emitBufferChange();
@@ -406,7 +422,11 @@ export class CloudTelemetrySender {
       return { status, sentBatches, rejectedBatches };
     } catch (err) {
       if (isStale()) {
-        return { status: "disabled", sentBatches, rejectedBatches };
+        return {
+          status: this.#resolveStaleFlushStatus(),
+          sentBatches,
+          rejectedBatches,
+        };
       }
       this.#onError?.(err);
       return { status: "error", sentBatches, rejectedBatches, error: err };
@@ -465,6 +485,13 @@ export class CloudTelemetrySender {
 
   #emitBufferChange(): void {
     this.#onBufferChange?.(this.#collector.bufferedCount);
+  }
+
+  #resolveStaleFlushStatus(): TelemetryFlushStatus {
+    if (this.#disposed) return "disposed";
+    if (!this.#enabled) return "disabled";
+    if (this.#suspendedByPeer) return "standby";
+    return "disabled";
   }
 
   #resolveTargetUrl(
@@ -606,6 +633,15 @@ function createRequestTimeout(
   };
 }
 
+const DANGEROUS_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function hasOwnDangerousKey(record: Record<string, unknown>): boolean {
+  for (const key of Object.keys(record)) {
+    if (DANGEROUS_JSON_KEYS.has(key)) return true;
+  }
+  return false;
+}
+
 async function defaultFetchPublicKey(
   url: string,
   parentSignal?: AbortSignal,
@@ -620,15 +656,27 @@ async function defaultFetchPublicKey(
       );
     }
     const data = (await response.json()) as unknown;
-    if (!isPlainRecord(data) || typeof data.enabled !== "boolean") {
+    if (
+      !isPlainRecord(data) ||
+      hasOwnDangerousKey(data) ||
+      typeof data.enabled !== "boolean"
+    ) {
       throw new Error("テレメトリ公開鍵レスポンスの形式が不正です。");
+    }
+    const rawKey = data.recipientKey;
+    if (
+      rawKey !== null &&
+      rawKey !== undefined &&
+      (!isPlainRecord(rawKey) || hasOwnDangerousKey(rawKey))
+    ) {
+      throw new Error("テレメトリ受信側公開鍵の形式が不正です。");
     }
     return {
       enabled: data.enabled,
       recipientKey:
-        data.recipientKey === null || data.recipientKey === undefined
+        rawKey === null || rawKey === undefined
           ? null
-          : (data.recipientKey as unknown as TelemetryPublicKeyConfig),
+          : (rawKey as unknown as TelemetryPublicKeyConfig),
     };
   } finally {
     timeout.dispose();

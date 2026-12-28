@@ -1,9 +1,10 @@
-//! ローカル共有ディレクトリ解決・シンボリックリンク防御付きアトミック JSON I/O・共有 OSC 設定管理。
+//! ローカル共有ディレクトリ解決・シンボリックリンク／リパースポイント防御付きアトミック JSON I/O・共有 OSC 設定管理。
 
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -21,6 +22,15 @@ const SHARED_OSC_CONFIG_FILENAME: &str = "osc_config.json";
 
 /// 識別子の最大文字数。
 const MAX_IDENTIFIER_LEN: usize = 64;
+
+/// アトミック置換時の一時ファイル連番。
+static NEXT_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Windows ファイルロック競合に対する `rename` リトライ回数。
+const ATOMIC_RENAME_ATTEMPTS: usize = 4;
+
+/// `rename` リトライ時の待機間隔。
+const ATOMIC_RENAME_RETRY_DELAY: Duration = Duration::from_millis(5);
 
 /// 制限付きファイル読み取りの分類結果。
 pub(crate) enum BoundedRead {
@@ -111,20 +121,42 @@ pub fn save_shared_osc_config(
     fs::create_dir_all(&root).map_err(|err| {
         OscRelayError::Io(format!("共有設定ディレクトリの作成に失敗しました: {err}"))
     })?;
+    if fs::symlink_metadata(&root).is_ok_and(|m| is_symlink_or_reparse_point(&m)) {
+        return Err(OscRelayError::Io(
+            "共有設定ディレクトリにシンボリックリンクまたはジャンクションは指定できません"
+                .to_string(),
+        ));
+    }
     let path = root.join(SHARED_OSC_CONFIG_FILENAME);
     write_json_atomic(&path, &validated)
         .map_err(|err| OscRelayError::Io(format!("共有 OSC 設定の保存に失敗しました: {err}")))?;
     Ok(validated)
 }
 
-/// シンボリックリンク・非通常ファイル・サイズ超過ファイルを拒否して文字列を読み取る。
+/// メタデータがシンボリックリンクまたは Windows リパースポイント（ジャンクション等）かを判定する。
+pub(crate) fn is_symlink_or_reparse_point(meta: &fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// シンボリックリンク・リパースポイント・非通常ファイル・サイズ超過ファイルを拒否して文字列を読み取る。
 pub(crate) fn read_bounded_file(path: &Path) -> BoundedRead {
     let meta = match fs::symlink_metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return BoundedRead::NotFound,
         Err(_) => return BoundedRead::TransientError,
     };
-    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_STATE_FILE_BYTES {
+    if is_symlink_or_reparse_point(&meta) || !meta.is_file() || meta.len() > MAX_STATE_FILE_BYTES {
         return BoundedRead::Skipped;
     }
 
@@ -157,31 +189,51 @@ pub(crate) fn read_json_bounded<T: DeserializeOwned>(path: &Path) -> Option<T> {
     }
 }
 
-/// シンボリックリンクを拒否し、一時ファイル経由で JSON を安全に書き込む。
+/// シンボリックリンク／リパースポイントを拒否し、一意な一時ファイル経由で JSON をアトミックに書き込む。
 pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && fs::symlink_metadata(parent).is_ok_and(|m| is_symlink_or_reparse_point(&m))
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "シンボリックリンクへの書き込みは禁止されています",
+            "親ディレクトリにシンボリックリンクまたはジャンクションが存在します",
+        ));
+    }
+    if fs::symlink_metadata(path).is_ok_and(|m| is_symlink_or_reparse_point(&m)) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "シンボリックリンクまたはジャンクションへの書き込みは禁止されています",
         ));
     }
     let payload = serde_json::to_vec_pretty(value)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
 
     let base_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state");
-    let tmp_path = path.with_file_name(format!(".{base_name}.tmp.{}", std::process::id()));
-    if fs::symlink_metadata(&tmp_path).is_ok_and(|m| m.file_type().is_symlink()) {
+    let seq = NEXT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = path.with_file_name(format!(".{base_name}.tmp.{}.{seq}", std::process::id()));
+    if fs::symlink_metadata(&tmp_path).is_ok_and(|m| is_symlink_or_reparse_point(&m)) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "一時ファイルパスにシンボリックリンクが存在します",
+            "一時ファイルパスにシンボリックリンクまたはジャンクションが存在します",
         ));
     }
 
-    if fs::write(&tmp_path, &payload).is_ok() {
-        if fs::rename(&tmp_path, path).is_ok() {
-            return Ok(());
+    fs::write(&tmp_path, &payload)?;
+
+    let mut last_err = None;
+    for attempt in 0..ATOMIC_RENAME_ATTEMPTS {
+        match fs::rename(&tmp_path, path) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last_err = Some(err);
+                if attempt + 1 < ATOMIC_RENAME_ATTEMPTS {
+                    std::thread::sleep(ATOMIC_RENAME_RETRY_DELAY);
+                }
+            }
         }
-        let _ = fs::remove_file(&tmp_path);
     }
-    fs::write(path, payload)
+
+    let _ = fs::remove_file(&tmp_path);
+    Err(last_err.unwrap_or_else(|| io::Error::other("一時ファイルのアトミック置換に失敗しました")))
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { validateMapAssetUrl } from "../src/core/assetUrl.ts";
 import {
   CloudTelemetrySender,
   extractNamedRouteEndpoints,
@@ -9,6 +10,7 @@ import {
 } from "../src/core/cloud.ts";
 import { projectGeoToScreen } from "../src/core/geo.ts";
 import { hitTestMapFeatures } from "../src/core/geoHitTest.ts";
+import { buildSequentialStopsRoute } from "../src/core/multiStopRoute.ts";
 import { CameraPoseMotionDetector } from "../src/core/poseMotionDetector.ts";
 import {
   DEFAULT_MAX_POSITION_HISTORY,
@@ -33,6 +35,7 @@ import type {
   RoadGraph,
   WorldCoordinateTransform,
 } from "../src/core/types.ts";
+import { shouldRenderVrMiniMapForState } from "../src/core/vrMiniMapSync.ts";
 
 const TEST_TRANSFORM: WorldCoordinateTransform = Object.freeze({
   originX: 0,
@@ -755,5 +758,82 @@ describe("第24次 Stage 1: [B-6] Svelte Props 単一正本 .d.ts 出力検証",
       );
       expect(compDts).toContain("../core/svelteComponentProps.js");
     }
+  });
+
+  test("URL 認証情報拒否・非アクティブピア描画抑止・合成ルートのトンネル属性直接保持が動作する", () => {
+    expect(validateMapAssetUrl("https://user:pass@example.com/a.geojson")).toBe(
+      null,
+    );
+    expect(validateMapAssetUrl("https://user@example.com/a.geojson")).toBe(
+      null,
+    );
+    expect(validateMapAssetUrl("https://example.com/a.geojson")).toBe(
+      "https://example.com/a.geojson",
+    );
+
+    expect(
+      shouldRenderVrMiniMapForState({
+        previewVisible: false,
+        placement: "wrist",
+        status: {
+          running: true,
+          steamvrConnected: true,
+          visible: true,
+          isActivePeer: false,
+        },
+      }),
+    ).toBe(false);
+    expect(
+      shouldRenderVrMiniMapForState({
+        previewVisible: false,
+        placement: "headLocked",
+        status: {
+          running: true,
+          steamvrConnected: true,
+          visible: false,
+          isActivePeer: false,
+        },
+      }),
+    ).toBe(true);
+
+    const tunnelGraph: RoadGraph = {
+      schemaVersion: 1,
+      nodes: [
+        { id: "n0", x: 0, y: 0, z: 0, layerId: "road" },
+        { id: "n1", x: 100, y: 0, z: 0, layerId: "road" },
+      ],
+      edges: [
+        {
+          id: "e-tunnel",
+          from: "n0",
+          to: "n1",
+          lengthM: 100,
+          layerId: "road",
+          structure: "tunnel",
+          isTunnel: true,
+        },
+      ],
+    };
+    const seq = buildSequentialStopsRoute(tunnelGraph, [
+      {
+        index: 0,
+        name: "始発",
+        normalizedName: "始発",
+        point: { x: 0, y: 0, z: 0 },
+        matchSource: "location-world",
+      },
+      {
+        index: 1,
+        name: "終点",
+        normalizedName: "終点",
+        point: { x: 100, y: 0, z: 0 },
+        matchSource: "location-world",
+      },
+    ]);
+    // 構造コピー（Proxy スナップショット相当）で WeakMap 参照が切れてもトンネル区間判定が維持される
+    const clonedPlan = structuredClone(seq.fullRoute!);
+    const progress = evaluateRouteProgress({ x: 50, y: 0, z: 0 }, clonedPlan);
+    expect(progress.isTunnel).toBe(true);
+    expect(progress.edgeId).toBe("e-tunnel");
   });
 });

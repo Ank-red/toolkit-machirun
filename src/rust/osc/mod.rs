@@ -1,5 +1,6 @@
 //! Tauri / OpenVR 非依存のループバック限定 OSC 受信基盤（`OSCQuery` 動的ポート ＋ Leader/Follower 共有リレー）。
 
+mod manager;
 pub(crate) mod mdns;
 pub(crate) mod oscquery;
 mod protocol;
@@ -19,6 +20,7 @@ use tokio::task::JoinHandle;
 
 use crate::storage::sanitize_identifier;
 
+pub use manager::OscRuntimeManager;
 pub use protocol::{
     DEFAULT_UI_EMIT_INTERVAL, OSC_ADDR_CAMERA_POSE, OSC_ADDR_USERCAMERA_PREFIX, RELAY_ADDR_ACK,
     RELAY_ADDR_PREFIX, RELAY_ADDR_SUB, RELAY_ADDR_UNSUB, RELAY_ADDR_YIELD, validate_osc_config,
@@ -234,6 +236,7 @@ where
 {
     let validated = validate_osc_config(config.clone())?;
     if validated.mode == OscBindMode::Auto
+        && validated.host == DEFAULT_OSC_HOST
         && let Ok(prepared) = prepare_oscquery_endpoints(app_id).await
     {
         return Ok(start_prepared_oscquery(
@@ -349,6 +352,7 @@ where
         OscRelayError::InvalidConfig(format!("無効な OSC アドレスです: {bind_str}"))
     })?;
 
+    let (stop_tx, mut stop_rx) = oneshot::channel();
     let (active, initial_role) = match UdpSocket::bind(bind_addr).await {
         Ok(socket) => {
             disable_udp_connreset(&socket);
@@ -361,10 +365,8 @@ where
             )
         }
         Err(err) if err.kind() == ErrorKind::AddrInUse => {
-            let (_dummy_stop_tx, mut dummy_stop_rx) = oneshot::channel::<()>();
             let (socket, session_nonce) =
-                try_subscribe_follower(bind_addr.ip(), bind_addr, app_id, &mut dummy_stop_rx)
-                    .await?;
+                try_subscribe_follower(bind_addr.ip(), bind_addr, app_id, &mut stop_rx).await?;
             (
                 ActiveRelay::Follower {
                     socket,
@@ -382,7 +384,6 @@ where
         }
     };
 
-    let (stop_tx, stop_rx) = oneshot::channel();
     let app_id_owned = app_id.to_string();
     let join_handle = tokio::spawn(run_relay_loop(
         active,

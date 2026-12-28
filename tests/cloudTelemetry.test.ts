@@ -282,4 +282,39 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
     expect(bufferCounts.at(-1)).toBe(0);
     sender.dispose();
   });
+
+  test("送信進行中に setSuspendedByPeer(true) で中断された場合は status: 'standby' を返す", async () => {
+    const gate: { release: (() => void) | null } = { release: null };
+    const sender = new CloudTelemetrySender({
+      endpointUrl: ENDPOINT_URL,
+      publicKeyUrl: PUBKEY_URL,
+      autoFlush: false,
+      requireEncryption: false,
+      fetchPubKeyFn: async () => {
+        await new Promise<void>((resolve) => {
+          gate.release = resolve;
+        });
+        return { enabled: true, recipientKey: null };
+      },
+      postBatchFn: async () => {},
+    });
+
+    sender.setEnabled(true);
+    sender.recordSample({
+      timestampMs: 60_000,
+      x: 1,
+      y: 0,
+      z: 1,
+      source: "osc",
+    });
+
+    const flushPromise = sender.flushWithStatus();
+    await new Promise((r) => setTimeout(r, 10));
+    sender.setSuspendedByPeer(true);
+    gate.release?.();
+
+    const result = await flushPromise;
+    expect(result.status).toBe("standby");
+    sender.dispose();
+  });
 });

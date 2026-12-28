@@ -7,6 +7,7 @@
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import { geoToWorld, isPlanarWorldGeoJson } from "./geo.ts";
+import { isMapLayerCategory } from "./layers.ts";
 // ─── ② 型インポート ─────────────────────────────────────────
 import type {
   GeoPosition,
@@ -527,20 +528,7 @@ function resolveFeatureCategory(
   raw: unknown,
   fallback: MapLayerCategory,
 ): MapLayerCategory {
-  if (
-    raw === "bus-route" ||
-    raw === "bus-stop" ||
-    raw === "road" ||
-    raw === "building" ||
-    raw === "public" ||
-    raw === "tourism" ||
-    raw === "shop" ||
-    raw === "landmark" ||
-    raw === "custom"
-  ) {
-    return raw;
-  }
-  return fallback;
+  return isMapLayerCategory(raw) ? raw : fallback;
 }
 
 function toWorldPoint(

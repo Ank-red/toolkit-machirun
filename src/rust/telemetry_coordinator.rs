@@ -285,6 +285,15 @@ impl TelemetryCoordinator {
         let elected = peers.first()?.clone();
         if elected.instance_id == self.instance_id {
             self.write_owner_record(&elected, now_ms);
+            // 同時起動で別プロセスが先に書き込んだ場合は候補順位が最上位の生存オーナーへ合流する
+            if let OwnerReadOutcome::Found(rec) = self.read_owner_record()
+                && rec.instance_id != self.instance_id
+                && let Some(contender) = peers.iter().find(|p| p.instance_id == rec.instance_id)
+                && (contender.started_at_ms, contender.instance_id.as_str())
+                    < (elected.started_at_ms, elected.instance_id.as_str())
+            {
+                return Some(contender.clone());
+            }
         }
         Some(elected)
     }

@@ -97,8 +97,9 @@ export function composeActiveMultiStopRoute(roadGraph, sequential, options) {
   return segments.length > 0 ? mergeStopRouteSegments(segments, mode) : null;
 }
 function appendPlanPointsToAccumulator(acc, plan) {
-  const planSegEdges = PLAN_SEGMENT_EDGE_IDS.get(plan);
-  const planSegTunnels = PLAN_SEGMENT_IS_TUNNEL.get(plan);
+  const planSegEdges = plan.segmentEdgeIds ?? PLAN_SEGMENT_EDGE_IDS.get(plan);
+  const planSegTunnels =
+    plan.segmentIsTunnel ?? PLAN_SEGMENT_IS_TUNNEL.get(plan);
   for (let i = 0; i < plan.points.length; i += 1) {
     const pt = plan.points[i];
     if (acc.points.length > 0 && i === 0) continue;
@@ -204,6 +205,8 @@ function mergeStopRouteSegments(segments, travelMode) {
     ...(acc.hasDuration ? { estimatedDurationSec: acc.totalDurationSec } : {}),
     travelMode,
     legs: acc.legs,
+    segmentEdgeIds: acc.segmentEdgeIds,
+    segmentIsTunnel: acc.segmentIsTunnel,
   };
   PLAN_SEGMENT_EDGE_IDS.set(merged, acc.segmentEdgeIds);
   PLAN_SEGMENT_IS_TUNNEL.set(merged, acc.segmentIsTunnel);

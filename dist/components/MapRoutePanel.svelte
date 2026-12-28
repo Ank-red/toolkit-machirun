@@ -41,10 +41,27 @@
     "transfer-transit": "transfer_within_a_station",
     arrive: "flag",
   };
+  const SAFE_CSS_COLOR_RE =
+    /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([0-9.,%\s/+-]+\)|[a-zA-Z]{3,24})$/;
+  function sanitizeCssColor(raw) {
+    if (!raw) return;
+    const trimmed = raw.trim();
+    return SAFE_CSS_COLOR_RE.test(trimmed) ? trimmed : undefined;
+  }
   function resolveBadgeStyle(bgColor) {
-    if (!bgColor) return;
-    const textColor = isDarkColor(bgColor) ? "#ffffff" : "#111827";
-    return `background-color: ${bgColor}; color: ${textColor};`;
+    const safeColor = sanitizeCssColor(bgColor);
+    if (!safeColor) return;
+    const textColor = isDarkColor(safeColor) ? "#ffffff" : "#111827";
+    return `background-color: ${safeColor}; color: ${textColor};`;
+  }
+  function resolveLegChipStyle(mode, rawColor) {
+    if (mode !== "transit") return;
+    const safeColor = sanitizeCssColor(rawColor);
+    return safeColor ? `border-color: ${safeColor};` : undefined;
+  }
+  function resolveStepIconStyle(rawColor) {
+    const safeColor = sanitizeCssColor(rawColor);
+    return safeColor ? `color: ${safeColor};` : undefined;
   }
   function selectTravelMode(mode) {
     if (travelMode === mode) return;
@@ -95,7 +112,7 @@
         aria-pressed={travelMode === spec.mode}
         onclick={() => selectTravelMode(spec.mode)}
       >
-        <i>{spec.icon}</i>
+        <i aria-hidden="true">{spec.icon}</i>
         <span>{spec.label}</span>
       </button>
     {/each}
@@ -103,7 +120,7 @@
 
   {#if showFilter}
     <div class="field prefix border small">
-      <i>search</i>
+      <i aria-hidden="true">search</i>
       <input
         type="search"
         placeholder="スポット名で絞り込み"
@@ -133,7 +150,7 @@
       {/if}
     </select>
     <label for={`${uid}-start`}>出発地</label>
-    <i>arrow_drop_down</i>
+    <i aria-hidden="true">arrow_drop_down</i>
   </div>
 
   <div class="field label suffix border small">
@@ -157,7 +174,7 @@
       {/if}
     </select>
     <label for={`${uid}-goal`}>目的地</label>
-    <i>arrow_drop_down</i>
+    <i aria-hidden="true">arrow_drop_down</i>
   </div>
 
   <nav class="row wrap">
@@ -167,12 +184,12 @@
       disabled={!canSearch}
       onclick={() => onFindRoute?.(startId, goalId)}
     >
-      <i>directions</i>
+      <i aria-hidden="true">directions</i>
       <span>経路を検索</span>
     </button>
     {#if routePlan && onClearRoute}
       <button type="button" class="border small" onclick={onClearRoute}>
-        <i>clear</i>
+        <i aria-hidden="true">clear</i>
         <span>クリア</span>
       </button>
     {/if}
@@ -182,23 +199,23 @@
     <div class="space"></div>
     <div class="row wrap ank-chip-row">
       <span class="chip small primary-container ank-summary-chip">
-        <i>straighten</i>
+        <i aria-hidden="true">straighten</i>
         <span>{formatDistanceM(routePlan.totalDistanceM)}</span>
       </span>
       {#if routePlan.estimatedDurationSec !== undefined}
         <span class="chip small border ank-summary-chip">
-          <i>schedule</i>
+          <i aria-hidden="true">schedule</i>
           <span>{formatDurationSec(routePlan.estimatedDurationSec)}</span>
         </span>
       {/if}
       {#if progress?.isOffRoute}
         <span class="chip small error-container ank-summary-chip">
-          <i>warning</i>
+          <i aria-hidden="true">warning</i>
           <span>ルート逸脱 ({formatDistanceM(progress.deviationM)})</span>
         </span>
       {:else if progress?.isArrived}
         <span class="chip small primary-container ank-summary-chip">
-          <i>check_circle</i>
+          <i aria-hidden="true">check_circle</i>
           <span>目的地付近</span>
         </span>
       {:else if progress}
@@ -213,11 +230,9 @@
         {#each routePlan.legs as leg, idx (idx)}
           <span
             class="chip small border ank-summary-chip"
-            style={leg.mode === "transit" && leg.color
-              ? `border-color: ${leg.color};`
-              : undefined}
+            style={resolveLegChipStyle(leg.mode, leg.color)}
           >
-            <i>
+            <i aria-hidden="true">
               {leg.mode === "transit"
                 ? "directions_bus"
                 : leg.mode === "walking"
@@ -245,10 +260,9 @@
           onclick={() => onSelectStep?.(step)}
         >
           <i
+            aria-hidden="true"
             class="small ank-step-icon"
-            style={step.transitColor
-              ? `color: ${step.transitColor};`
-              : undefined}
+            style={resolveStepIconStyle(step.transitColor)}
           >
             {MANEUVER_ICONS[step.maneuver]}
           </i>
