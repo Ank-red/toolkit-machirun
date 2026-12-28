@@ -1,10 +1,10 @@
+import { worldToGeo } from "./geo.js";
 import {
   CameraPoseMotionDetector,
   DEFAULT_POSE_MOTION_MAX_FRAMES,
   DEFAULT_POSE_MOTION_WINDOW_MS,
   DEFAULT_VEHICLE_HYSTERESIS_MS,
 } from "./poseMotionDetector.js";
-import { worldToGeo } from "./geo.js";
 import { computeHeadingDeg } from "./routing.js";
 import { normalizeMotionHint } from "./telemetryCrypto.js";
 

@@ -1,16 +1,13 @@
 /**
  * 道路グラフ入力レイヤーの GeoJSON 解析・座標変換・エッジ追加・2D 線分交差補助モジュール
  *
- * `roadGraph.ts` 内部用。レイヤー単位の平面ワールド座標／CRS84 判定により、
- * 混在入力時でも他レイヤーの座標変換スキップを防止する。
+ * `roadGraph.ts` 内部用。レイヤー単位の平面ワールド座標／CRS84 判定により、 混在入力時でも他レイヤーの座標変換スキップを防止する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import { geoToWorld, isPlanarWorldGeoJson } from "./geo.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   BuildRoadGraphOptions,
   RoadGraphInputLayer,
@@ -174,9 +171,7 @@ function buildRawPolylineItem(
   };
 }
 
-/**
- * 入力レイヤー群から道路・歩道ポリラインを抽出する（鉄道レイヤーは除外）
- */
+/** 入力レイヤー群から道路・歩道ポリラインを抽出する（鉄道レイヤーは除外） */
 export function extractPolylines(
   inputs: readonly RoadGraphInputLayer[],
   options: BuildRoadGraphOptions,
@@ -222,9 +217,7 @@ export interface PushEdgeParams {
   readonly computeLength: (pts: readonly WorldPoint[]) => number;
 }
 
-/**
- * 有効長を持つ道路エッジを配列へ追記する
- */
+/** 有効長を持つ道路エッジを配列へ追記する */
 export function pushEdgeIfValid(params: PushEdgeParams): void {
   const { edges, fromId, toId, points, poly, computeLength } = params;
   if (fromId === toId || points.length < 2) return;
@@ -258,9 +251,7 @@ export function pushEdgeIfValid(params: PushEdgeParams): void {
   });
 }
 
-/**
- * 2D 水平面（X-Z）上の 2 線分交点を算出する
- */
+/** 2D 水平面（X-Z）上の 2 線分交点を算出する */
 export function intersectSegments2D(
   a1: WorldPoint,
   a2: WorldPoint,

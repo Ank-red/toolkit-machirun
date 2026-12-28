@@ -12,9 +12,7 @@ import {
   projectPointToSegment2D,
   ROUTING_EPSILON,
 } from "./roadGraph.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   GeoPosition,
   MapGeometry,
@@ -83,9 +81,7 @@ export interface BuiltLegItem {
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
-/**
- * レイヤー群から停留所（`bus-stop` 点）を抽出する
- */
+/** レイヤー群から停留所（`bus-stop` 点）を抽出する */
 export function extractTransitStops(
   layers: readonly MapLayerSource[],
   transform?: WorldCoordinateTransform,
@@ -126,9 +122,7 @@ export function extractTransitStops(
   return stops;
 }
 
-/**
- * レイヤー群から路線（`bus-route` 線分）を抽出する
- */
+/** レイヤー群から路線（`bus-route` 線分）を抽出する */
 export function extractTransitLines(
   layers: readonly MapLayerSource[],
   transform?: WorldCoordinateTransform,
@@ -183,9 +177,7 @@ export function extractTransitLines(
   return lines;
 }
 
-/**
- * 路線へ停留所を紐付け、累積距離順で重複除去して返す
- */
+/** 路線へ停留所を紐付け、累積距離順で重複除去して返す */
 export function attachStopsToLine(
   line: TransitLine,
   stops: readonly TransitStop[],
@@ -223,9 +215,7 @@ export function attachStopsToLine(
   return deduped;
 }
 
-/**
- * ポリラインを累積距離 `[startM, endM]` で切り出す
- */
+/** ポリラインを累積距離 `[startM, endM]` で切り出す */
 export function slicePolylineByDistance(
   polyline: readonly WorldPoint[],
   startM: number,
@@ -253,9 +243,7 @@ export function slicePolylineByDistance(
   return pts.length >= 2 ? pts : [polyline[0]!, polyline[polyline.length - 1]!];
 }
 
-/**
- * 探索エッジ列を同一手段・同一路線ごとの `RouteLeg` 群へ集約する
- */
+/** 探索エッジ列を同一手段・同一路線ごとの `RouteLeg` 群へ集約する */
 export function buildTransitLegs(
   edges: readonly TransitEdge[],
 ): BuiltLegItem[] {
@@ -328,9 +316,7 @@ export function buildTransitLegs(
   return legs;
 }
 
-/**
- * 集約済み区間列から日本語の乗降・乗換案内ステップ列を生成する
- */
+/** 集約済み区間列から日本語の乗降・乗換案内ステップ列を生成する */
 export function buildTransitSteps(
   builtLegs: readonly BuiltLegItem[],
 ): RouteGuidanceStep[] {

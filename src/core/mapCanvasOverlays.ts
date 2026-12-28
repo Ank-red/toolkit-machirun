@@ -1,19 +1,17 @@
 /**
  * 地図オーバーレイ（マルチモーダル経路・検索ハイライト・現在地マーカー）描画モジュール
  *
- * `mapCanvasRenderer.ts` 内部用。すべての位置投影は `projectGeoToScreen` に一本化し、
- * 現在地の方位矢印のみ `yawDeg - bearingDeg` で画面回転と整合させる。
+ * `mapCanvasRenderer.ts` 内部用。すべての位置投影は `projectGeoToScreen` に一本化し、 現在地の方位矢印のみ
+ * `yawDeg - bearingDeg` で画面回転と整合させる。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import { projectGeoToScreen, worldToGeo } from "./geo.ts";
 import { getBearingDeg } from "./mapCanvasBackground.ts";
-import { LABEL_PRIORITY, MAP_FONT_FAMILY } from "./mapCanvasLabels.ts";
-
-// ─── ② 型インポート ─────────────────────────────────────────
-
 import type { CanvasThemeColors } from "./mapCanvasBackground.ts";
+// ─── ② 型インポート ─────────────────────────────────────────
+import { LABEL_PRIORITY, MAP_FONT_FAMILY } from "./mapCanvasLabels.ts";
 import type { CanvasLabelQueue } from "./mapCanvasLabels.ts";
 import type {
   GeoPoint,
@@ -33,9 +31,7 @@ const DEG_TO_RAD = Math.PI / 180;
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
-/**
- * 検索ハイライトピンを親レイヤー非表示時でも前面へ描画する
- */
+/** 検索ハイライトピンを親レイヤー非表示時でも前面へ描画する */
 /** `drawHighlightedFeaturesOverlay` の描画パラメータ */
 export interface HighlightedFeaturesOverlayParams {
   readonly ctx: CanvasRenderingContext2D;
@@ -92,9 +88,7 @@ export function drawHighlightedFeaturesOverlay(
   }
 }
 
-/**
- * 経路計画（マルチモーダル区間または単一線）を描画する
- */
+/** 経路計画（マルチモーダル区間または単一線）を描画する */
 /** `drawRouteOverlay` の描画パラメータ */
 export interface RouteOverlayParams {
   readonly ctx: CanvasRenderingContext2D;
@@ -144,9 +138,7 @@ export function drawRouteOverlay(params: RouteOverlayParams): void {
   ctx.restore();
 }
 
-/**
- * 現在地ドットと回転整合済みの方位矢印を描画する
- */
+/** 現在地ドットと回転整合済みの方位矢印を描画する */
 /** `drawCurrentPositionOverlay` の描画パラメータ */
 export interface CurrentPositionOverlayParams {
   readonly ctx: CanvasRenderingContext2D;

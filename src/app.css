@@ -1,16 +1,16 @@
 .playground-layout {
   display: grid;
-  gap: 1rem;
   grid-template-columns: minmax(0, 1fr) 22rem;
+  gap: 1rem;
   min-block-size: calc(100dvh - 5rem);
 }
 
 .playground-map-box {
   block-size: 72dvh;
-  border: 1px solid var(--outline-variant);
-  border-radius: 0.75rem;
   min-block-size: 360px;
   overflow: hidden;
+  border: 1px solid var(--outline-variant);
+  border-radius: 0.75rem;
 }
 
 @media (max-width: 960px) {

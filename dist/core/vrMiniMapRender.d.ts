@@ -1,8 +1,8 @@
 /**
  * VR ミニマップ用レイヤー絞り込み・オフスクリーン Canvas 描画モジュール
  *
- * サイズ別キャッシュ付きオフスクリーン Canvas を再利用し、PNG DataURL /
- * 純粋 Base64 文字列 / Raw RGBA ピクセル配列（`toDataURL` 非経由）を出力する。
+ * サイズ別キャッシュ付きオフスクリーン Canvas を再利用し、PNG DataURL / 純粋 Base64 文字列 / Raw RGBA
+ * ピクセル配列（`toDataURL` 非経由）を出力する。
  */
 import type {
   CanvasImageCacheEntry,
@@ -27,7 +27,10 @@ export declare const SELF_POSITION_SCREEN_Y_RATIO = 0.7;
 export declare const METERS_PER_PX_Z0 = 156543.03392;
 /** 既定タイルサイズ（px） */
 export declare const MINIMAP_DEFAULT_TILE_SIZE = 256;
-/** `renderNavigationMiniMapDataUrl` / `renderNavigationMiniMapPngBase64` / `renderNavigationMiniMapRgba` の入力オプション */
+/**
+ * `renderNavigationMiniMapDataUrl` / `renderNavigationMiniMapPngBase64` /
+ * `renderNavigationMiniMapRgba` の入力オプション
+ */
 export interface RenderNavigationMiniMapOptions {
   /** 描画に使用するビューポート */
   readonly viewport: MapViewport;
@@ -71,7 +74,8 @@ export interface NavigationMiniMapRgbaResult {
  * 店舗・停留所等の高密度 POI レイヤーを除外して描画負荷を抑える。
  *
  * @param layers 入力レイヤー一覧
- * @returns `category` が `"building"` / `"plaza"` / `"road"` / `"railway"` のレイヤーのみを含む新配列
+ * @returns `category` が `"building"` / `"plaza"` / `"road"` / `"railway"`
+ *   のレイヤーのみを含む新配列
  */
 export declare function filterMiniMapLayers(
   layers: readonly MapLayerSource[],
@@ -88,8 +92,7 @@ export declare function renderNavigationMiniMapDataUrl(
   options: RenderNavigationMiniMapOptions,
 ): string | null;
 /**
- * オフスクリーン Canvas へ VR 向け高コントラストミニマップを描画し
- * DataURL 接頭辞を除いた純粋 PNG Base64 文字列を返す
+ * オフスクリーン Canvas へ VR 向け高コントラストミニマップを描画し DataURL 接頭辞を除いた純粋 PNG Base64 文字列を返す
  *
  * @param options ビューポート・レイヤー・経路・現在地・背景設定
  * @returns 純粋 PNG Base64 文字列（DOM 非存在時・描画不能時は `null`）
@@ -98,8 +101,7 @@ export declare function renderNavigationMiniMapPngBase64(
   options: RenderNavigationMiniMapOptions,
 ): string | null;
 /**
- * オフスクリーン Canvas へ VR 向け高コントラストミニマップを描画し
- * PNG エンコードを経ずに Raw RGBA8888 ピクセル配列を返す
+ * オフスクリーン Canvas へ VR 向け高コントラストミニマップを描画し PNG エンコードを経ずに Raw RGBA8888 ピクセル配列を返す
  *
  * 返却される `rgba` は内部キャッシュ Canvas の再利用で上書きされない独立コピーとなる。
  *
@@ -109,9 +111,7 @@ export declare function renderNavigationMiniMapPngBase64(
 export declare function renderNavigationMiniMapRgba(
   options: RenderNavigationMiniMapOptions,
 ): NavigationMiniMapRgbaResult | null;
-/**
- * 内部でキャッシュしているサイズ別オフスクリーン Canvas を破棄する
- */
+/** 内部でキャッシュしているサイズ別オフスクリーン Canvas を破棄する */
 export declare function clearMiniMapCanvasCache(): void;
 /**
  * ズームレベルと緯度から 1px あたりの水平メートル数を算出する

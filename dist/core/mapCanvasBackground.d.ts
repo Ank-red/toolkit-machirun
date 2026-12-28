@@ -1,8 +1,7 @@
 /**
  * 地図背景（グリッド／画像／XYZ タイル）およびスケールバー描画モジュール
  *
- * `mapCanvasRenderer.ts` 内部用。回転時は画像・タイル・グリッド層のみ
- * 単一回転変換を適用し、ベクター層との二重回転を防ぐ。
+ * `mapCanvasRenderer.ts` 内部用。回転時は画像・タイル・グリッド層のみ 単一回転変換を適用し、ベクター層との二重回転を防ぐ。
  */
 import type { TileCoord } from "./geo.js";
 import type { MapBackgroundConfig, MapViewport } from "./types.js";
@@ -78,19 +77,13 @@ export declare function computeOverzoomTileCrop(
   sourceWidthPx: number,
   sourceHeightPx?: number,
 ): OverzoomTileCropRect | null;
-/**
- * ビューポートから正規化済みの回転角（度）を取り出す
- */
+/** ビューポートから正規化済みの回転角（度）を取り出す */
 export declare function getBearingDeg(vp: MapViewport): number;
-/**
- * 背景層（グリッド／単一画像／XYZ タイル）を単一回転変換下で描画する
- */
+/** 背景層（グリッド／単一画像／XYZ タイル）を単一回転変換下で描画する */
 export declare function drawMapBackground(
   params: CanvasBackgroundDrawParams,
 ): void;
-/**
- * 左下に縮尺スケールバーをスクリーン水平で描画する
- */
+/** 左下に縮尺スケールバーをスクリーン水平で描画する */
 export declare function drawMapScaleBar(
   ctx: CanvasRenderingContext2D,
   vp: MapViewport,

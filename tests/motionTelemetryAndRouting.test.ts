@@ -10,17 +10,17 @@ import {
   snapPositionToRoadGraph,
 } from "../src/core/routing.ts";
 import { generateTelemetryKeyPair } from "../src/core/telemetry.ts";
-import {
-  createVrMiniMapRenderSnapshot,
-  createMiniMapStreamer,
-  shouldRerenderVrMiniMap,
-} from "../src/core/vrMiniMapSync.ts";
 import type {
   MapLayerSource,
   RoadGraph,
   RoutePlan,
   WorldCoordinateTransform,
 } from "../src/core/types.ts";
+import {
+  createMiniMapStreamer,
+  createVrMiniMapRenderSnapshot,
+  shouldRerenderVrMiniMap,
+} from "../src/core/vrMiniMapSync.ts";
 
 const TEST_TRANSFORM: WorldCoordinateTransform = {
   originX: 0,

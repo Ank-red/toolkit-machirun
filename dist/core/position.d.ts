@@ -1,9 +1,8 @@
 /**
  * 位置追跡・平滑化・進行方向自動方位補正モジュール
  *
- * 外部 OSC / 手動 / GPS / シミュレータ由来の座標入力を受け、
- * 指数移動平均（EMA）による速度・進行方位推定、進行方向ベクトルに基づく
- * 円周 EMA 自動方位補正、および購読通知を提供する。
+ * 外部 OSC / 手動 / GPS / シミュレータ由来の座標入力を受け、 指数移動平均（EMA）による速度・進行方位推定、進行方向ベクトルに基づく 円周
+ * EMA 自動方位補正、および購読通知を提供する。
  */
 import {
   CameraPoseMotionDetector,
@@ -79,16 +78,12 @@ export interface PositionTrackerOptions {
 }
 /** 位置更新購読コールバック */
 export type PositionListener = (snapshot: PositionSnapshot | null) => void;
-/**
- * 外部座標サンプルを平滑化・自動方位補正・配信する軽量トラッカー
- */
+/** 外部座標サンプルを平滑化・自動方位補正・配信する軽量トラッカー */
 export declare class PositionTracker {
   #private;
   constructor(options?: PositionTrackerOptions);
   pushSample(sample: PositionSample): PositionSnapshot;
-  /**
-   * 現在の最新スナップショットを取得する（未受信時は `null`）
-   */
+  /** 現在の最新スナップショットを取得する（未受信時は `null`） */
   getSnapshot(): PositionSnapshot | null;
   /**
    * 位置スナップショット変更の購読を開始する
@@ -98,8 +93,6 @@ export declare class PositionTracker {
    * @returns 購読解除関数
    */
   subscribe(listener: PositionListener, emitImmediately?: boolean): () => void;
-  /**
-   * 内部スナップショット・履歴・較正バイアスを破棄し、購読者へ `null` を通知する
-   */
+  /** 内部スナップショット・履歴・較正バイアスを破棄し、購読者へ `null` を通知する */
   reset(): void;
 }

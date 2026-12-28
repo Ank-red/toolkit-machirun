@@ -1,15 +1,11 @@
-/**
- * 汎用バイナリ最小ヒープ（A* 経路探索のオープン集合高速化用）
- */
+/** 汎用バイナリ最小ヒープ（A* 経路探索のオープン集合高速化用） */
 
 interface HeapEntry<T> {
   readonly value: T;
   readonly priority: number;
 }
 
-/**
- * 優先度が最小の要素を $O(\log n)$ で取り出す最小ヒープ
- */
+/** 優先度が最小の要素を $O(\log n)$ で取り出す最小ヒープ */
 export class MinHeap<T> {
   readonly #items: HeapEntry<T>[] = [];
 

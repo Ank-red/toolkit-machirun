@@ -1,8 +1,7 @@
 /**
  * 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール
  *
- * プロトタイプ汚染キーや危険なアセット URL を入り口で遮断し、
- * v1 / v2 マニフェストを統一された `MapManifestV2` へ正規化する。
+ * プロトタイプ汚染キーや危険なアセット URL を入り口で遮断し、 v1 / v2 マニフェストを統一された `MapManifestV2` へ正規化する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
@@ -23,9 +22,7 @@ import {
   findNearestPlaceAtScreenPointWithResolver,
   searchMapFeaturesWithResolver,
 } from "./search.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   FindNearestPlaceOptions,
   SearchMapFeaturesOptions,
@@ -265,7 +262,7 @@ export function parseSafeGeoJson(
 }
 
 /**
- * v1 / v2 形式の地図マニフェストを統一 `MapManifestV2` へ正規化する
+ * V1 / v2 形式の地図マニフェストを統一 `MapManifestV2` へ正規化する
  *
  * @param raw 入力マニフェスト（JSON 文字列またはオブジェクト）
  * @param options レガシー v1 補完オプション

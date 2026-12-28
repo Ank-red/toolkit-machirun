@@ -10,9 +10,7 @@ const DEFAULT_CELL_SIZE_M = 32;
 
 // ─── ⑤ 公開クラス ───────────────────────────────────────────
 
-/**
- * 2D 水平面（X-Z）上の軸並行境界ボックスを均一グリッドへ登録・近傍検索するインデックス
- */
+/** 2D 水平面（X-Z）上の軸並行境界ボックスを均一グリッドへ登録・近傍検索するインデックス */
 export class SpatialBoxGrid {
   readonly #cellSize: number;
   readonly #cells = new Map<string, number[]>();
@@ -24,9 +22,7 @@ export class SpatialBoxGrid {
         : DEFAULT_CELL_SIZE_M;
   }
 
-  /**
-   * 任意 ID の境界ボックスをグリッドへ登録する
-   */
+  /** 任意 ID の境界ボックスをグリッドへ登録する */
   insert(
     id: number,
     bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
@@ -46,9 +42,7 @@ export class SpatialBoxGrid {
     }
   }
 
-  /**
-   * 指定矩形と重なり得る登録 ID の重複なし配列を返す
-   */
+  /** 指定矩形と重なり得る登録 ID の重複なし配列を返す */
   query(minX: number, maxX: number, minZ: number, maxZ: number): number[] {
     const x0 = Math.floor(minX / this.#cellSize);
     const x1 = Math.floor(maxX / this.#cellSize);

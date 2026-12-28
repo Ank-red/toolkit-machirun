@@ -1,6 +1,4 @@
-/**
- * テレメトリ・位置サンプル共通型定義（`types.ts` から再エクスポート）
- */
+/** テレメトリ・位置サンプル共通型定義（`types.ts` から再エクスポート） */
 /** 位置サンプルの入力元種別 */
 export type PositionSampleSource = "osc" | "manual" | "gps" | "simulator";
 /** テレメトリサンプルの移動手段ヒント（車両または徒歩） */

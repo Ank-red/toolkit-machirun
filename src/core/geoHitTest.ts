@@ -12,9 +12,7 @@ import {
   projectGeoToScreen,
   unprojectScreenToGeo,
 } from "./geo.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   GeoBounds,
   GeoPosition,

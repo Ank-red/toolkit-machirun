@@ -1,8 +1,8 @@
 /**
  * 連続停留所ルートキャッシュ構築・動的マルチストップ合成モジュール
  *
- * 解決済み停留所列間の静的区間を事前探索・キャッシュし、現在地から目標停留所までの
- * 動的アプローチ区間と残余キャッシュ区間を高速結合して単一の `RoutePlan` を返す。
+ * 解決済み停留所列間の静的区間を事前探索・キャッシュし、現在地から目標停留所までの 動的アプローチ区間と残余キャッシュ区間を高速結合して単一の
+ * `RoutePlan` を返す。
  */
 import type { ResolvedStopWorldPoint } from "./stopMatching.js";
 import type { RoadGraph, RoutePlan, TravelMode, WorldPoint } from "./types.js";
@@ -55,8 +55,7 @@ export declare function buildSequentialStopsRoute(
   options?: BuildSequentialStopsRouteOptions,
 ): SequentialStopsRoute;
 /**
- * 現在地から目標停留所までの動的区間と、残余キャッシュ区間を高速結合して
- * 単一の `RoutePlan`（各停留所の到着案内ステップ付き）を合成する
+ * 現在地から目標停留所までの動的区間と、残余キャッシュ区間を高速結合して 単一の `RoutePlan`（各停留所の到着案内ステップ付き）を合成する
  *
  * @param roadGraph 探索対象の道路グラフ
  * @param sequential 事前構築済みの静的区間キャッシュ

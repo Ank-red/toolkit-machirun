@@ -2,7 +2,9 @@
  * オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール
  *
  * 設計方針:
- * - **Fail-Closed**: 既定 `optedIn = false`。未同意時は `recordSample()` も `flush()` も完全 No-Op。
+ *
+ * - **Fail-Closed**: 既定 `optedIn = false`。未同意時は `recordSample()` も `flush()` も完全
+ *   No-Op。
  * - **最小収集**: プレイヤー名・ワールド ID を保持せず、揮発ランダムセッション ID と丸め時刻のみ保持。
  * - **WebCrypto 標準のみ**: Ephemeral ECDH P-256 → HKDF-SHA256 → AES-256-GCM で封筒化する。
  */
@@ -27,9 +29,7 @@ import {
   TELEMETRY_HKDF_INFO,
   toArrayBuffer,
 } from "./telemetryCrypto.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type { BufferedTelemetrySample } from "./telemetryCrypto.ts";
 import type {
   EncryptedTelemetryEnvelope,
@@ -313,8 +313,8 @@ export async function decryptTelemetryBatch(
 /**
  * オプトイン式テレメトリ収集器（既定 `optedIn = false` の Fail-Closed 設計）
  *
- * プレイヤー名やワールド ID を保持せず、最小移動距離で間引いた位置サンプルのみを
- * 時刻丸め・揮発セッション ID 付きでバッファリングし、`flush()` 時に E2EE 封筒化する。
+ * プレイヤー名やワールド ID を保持せず、最小移動距離で間引いた位置サンプルのみを 時刻丸め・揮発セッション ID
+ * 付きでバッファリングし、`flush()` 時に E2EE 封筒化する。
  */
 export class TelemetryCollector {
   #optedIn: boolean;
@@ -374,9 +374,7 @@ export class TelemetryCollector {
     return this.#buffer.length;
   }
 
-  /**
-   * 同意状態を切り替える。`false` に戻した時点で未送信バッファとセッション ID を即破棄する
-   */
+  /** 同意状態を切り替える。`false` に戻した時点で未送信バッファとセッション ID を即破棄する */
   setOptedIn(enabled: boolean): void {
     this.#optedIn = enabled === true;
     if (!this.#optedIn) {
@@ -384,16 +382,12 @@ export class TelemetryCollector {
     }
   }
 
-  /**
-   * 受信側公開鍵設定を更新する
-   */
+  /** 受信側公開鍵設定を更新する */
   setRecipientKey(key: TelemetryPublicKeyConfig | undefined): void {
     this.#recipientKey = key;
   }
 
-  /**
-   * 記録許可 3D 空間境界を動的に更新する（境界変更時は連続アンカーを切断する）
-   */
+  /** 記録許可 3D 空間境界を動的に更新する（境界変更時は連続アンカーを切断する） */
   setValidBounds(bounds: WorldBounds3D | null): void {
     this.#validBounds = normalizeWorldBounds3D(bounds);
     this.#lastRecorded = null;
@@ -471,9 +465,8 @@ export class TelemetryCollector {
   /**
    * 内部バッファを `bucketDurationMs` 境界ごとの送信待ちバッチ列として非破壊取得する
    *
-   * 各バッチは `0 <= offsetMs < bucketDurationMs` を厳密に満たし、
-   * `bucketStartMs` はそのバケットの実サンプルから算出される。
-   * 直前バケット（または送信確定済み最終サンプル）から連続走行している場合は
+   * 各バッチは `0 <= offsetMs < bucketDurationMs` を厳密に満たし、 `bucketStartMs`
+   * はそのバケットの実サンプルから算出される。 直前バケット（または送信確定済み最終サンプル）から連続走行している場合は
    * 先頭アンカー点を複製付与し、フラッシュ境界での途切れを防ぐ。
    *
    * @returns バッチと実消費件数 `consumedCount` の配列（未同意または空時は空配列）
@@ -545,10 +538,11 @@ export class TelemetryCollector {
   /**
    * 送信成功したバッチの実サンプル件数をバッファ先頭から確定削除し、境界アンカー元を更新する
    *
-   * `upToSeq` 指定時は `seq <= upToSeq` のサンプルのみ削除し、非同期送信中の
-   * `shift()` 競合による未送信サンプルの誤削除を防ぐ。
+   * `upToSeq` 指定時は `seq <= upToSeq` のサンプルのみ削除し、非同期送信中の `shift()`
+   * 競合による未送信サンプルの誤削除を防ぐ。
    *
-   * @param consumedCount `peekPendingBatches()` が返した `consumedCount`（アンカー複製分を除く）
+   * @param consumedCount `peekPendingBatches()` が返した
+   *   `consumedCount`（アンカー複製分を除く）
    * @param upToSeq 削除上限シーケンス番号（省略時は件数基準削除）
    */
   commitBatch(consumedCount: number, upToSeq?: number): void {
@@ -572,8 +566,7 @@ export class TelemetryCollector {
   /**
    * バッファ内の未送信バッチを取り出して内部バッファを空にする（既存互換 API）
    *
-   * 未同意・バッファ空の場合は完全 No-Op として `null` を返す。
-   * 消費後の最終実サンプルは境界アンカー連続性のため記憶される。
+   * 未同意・バッファ空の場合は完全 No-Op として `null` を返す。 消費後の最終実サンプルは境界アンカー連続性のため記憶される。
    */
   drainPayload(): TelemetryBatchPayload | null {
     if (
@@ -607,8 +600,8 @@ export class TelemetryCollector {
   /**
    * バッファ内のサンプルをバケットごとに暗号化封筒化して非破壊送信する
    *
-   * `onFlush` が失敗・例外送出したバッチ以降はバッファから削除せず次回リトライに保持する。
-   * 未同意・バッファ空・公開鍵未設定の場合は完全 No-Op として `null` を返す。
+   * `onFlush` が失敗・例外送出したバッチ以降はバッファから削除せず次回リトライに保持する。 未同意・バッファ空・公開鍵未設定の場合は完全
+   * No-Op として `null` を返す。
    */
   async flush(): Promise<EncryptedTelemetryEnvelope | null> {
     if (!this.#optedIn || !this.#recipientKey) {
@@ -646,9 +639,7 @@ export class TelemetryCollector {
     return lastEnvelope;
   }
 
-  /**
-   * バッファ・前回座標・確定済み境界アンカー・揮発セッション ID を即時破棄する
-   */
+  /** バッファ・前回座標・確定済み境界アンカー・揮発セッション ID を即時破棄する */
   clear(): void {
     this.#buffer = [];
     this.#lastRecorded = null;

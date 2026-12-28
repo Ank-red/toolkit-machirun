@@ -15,14 +15,13 @@ import {
   ROAD_LABEL_MIN_SAME_TEXT_DISTANCE_PX,
 } from "../src/core/mapCanvasLabels.ts";
 import { renderMapCanvasFrame } from "../src/core/mapCanvasRenderer.ts";
-import { DEFAULT_VR_MINIMAP_THEME } from "../src/core/vrMiniMap.ts";
-
 import type {
   MapFeature,
   MapFeatureCollection,
   MapLayerSource,
   MapViewport,
 } from "../src/core/types.ts";
+import { DEFAULT_VR_MINIMAP_THEME } from "../src/core/vrMiniMap.ts";
 
 function createCountingCanvasContext(): {
   ctx: CanvasRenderingContext2D;

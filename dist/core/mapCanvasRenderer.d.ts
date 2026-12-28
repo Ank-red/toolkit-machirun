@@ -51,9 +51,7 @@ export interface MapCanvasRenderParams {
   /** 新規通信を起こさずキャッシュ済みタイルのみ確認する関数（省略可） */
   readonly peekTileImage?: (url: string) => CanvasImageCacheEntry | null;
 }
-/**
- * 地図フレーム全体を 2D Canvas へ描画する
- */
+/** 地図フレーム全体を 2D Canvas へ描画する */
 export declare function renderMapCanvasFrame(
   params: MapCanvasRenderParams,
 ): void;

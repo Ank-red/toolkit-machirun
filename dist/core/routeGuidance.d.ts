@@ -62,30 +62,22 @@ export declare function evaluateRouteProgress(
   plan: RoutePlan,
   options?: EvaluateRouteProgressOptions,
 ): RouteProgress;
-/**
- * 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する
- */
+/** 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する */
 export declare function computeHeadingDeg(
   from: WorldPoint,
   to: WorldPoint,
 ): number;
-/**
- * 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する
- */
+/** 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する */
 export declare function classifyTurnManeuver(
   turnAngleDeg: number,
 ): RouteGuidanceManeuver;
-/**
- * 経路ホップ列からターンバイターン案内ステップ（マイクロステップ統合済み）を生成する
- */
+/** 経路ホップ列からターンバイターン案内ステップ（マイクロステップ統合済み）を生成する */
 export declare function buildGuidanceStepsFromHops(
   hops: readonly GuidanceHop[],
   nodeMap: Map<string, RoadNode>,
   mode: TravelMode,
 ): RouteGuidanceStep[];
-/**
- * 2 つの角度の最短符号付き差分（-180 〜 180）を返す
- */
+/** 2 つの角度の最短符号付き差分（-180 〜 180）を返す */
 export declare function shortestAngleDiffDeg(
   fromDeg: number,
   toDeg: number,

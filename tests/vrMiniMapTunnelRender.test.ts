@@ -5,6 +5,13 @@ import {
   worldToGeo,
 } from "../src/core/geo.ts";
 import { hitTestMapFeatures } from "../src/core/geoHitTest.ts";
+import { isDarkColor } from "../src/core/mapCanvasRenderer.ts";
+import type {
+  MapLayerSource,
+  RoadGraph,
+  RoutePlan,
+  WorldCoordinateTransform,
+} from "../src/core/types.ts";
 import {
   clearMiniMapCanvasCache,
   computeAutoZoomMiniMapViewport,
@@ -12,14 +19,6 @@ import {
   renderMapCanvasFrame,
   renderNavigationMiniMapDataUrl,
 } from "../src/vr-minimap/index.ts";
-import { isDarkColor } from "../src/core/mapCanvasRenderer.ts";
-
-import type {
-  MapLayerSource,
-  RoadGraph,
-  RoutePlan,
-  WorldCoordinateTransform,
-} from "../src/core/types.ts";
 
 const SYNTHETIC_TRANSFORM: WorldCoordinateTransform = {
   originX: 0,

@@ -43,9 +43,8 @@ export declare function searchMapFeaturesWithResolver(
 /**
  * スクリーンクリック位置の最寄り施設を解決する（建物ポリゴン→非表示 POI 逆引き対応）
  *
- * 可視レイヤーに一致が無い場合や可視の建物ポリゴンのみにヒットした場合、
- * `includeHiddenPois` が有効なら建物内部またはクリック近傍にある非表示 POI の
- * `Point` 地物を逆引きして返す。
+ * 可視レイヤーに一致が無い場合や可視の建物ポリゴンのみにヒットした場合、 `includeHiddenPois`
+ * が有効なら建物内部またはクリック近傍にある非表示 POI の `Point` 地物を逆引きして返す。
  *
  * @param pointPx クリックされたスクリーン座標
  * @param layers 全レイヤー配列（可視・非表示混在可）

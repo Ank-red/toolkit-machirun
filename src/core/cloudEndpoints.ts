@@ -10,9 +10,7 @@ import { geoToWorld, isPlanarWorldGeoJson } from "./geo.ts";
 import { isMapLayerCategory } from "./layers.ts";
 import { getEdgePoints, projectPointToSegment2D } from "./roadGraph.ts";
 import { SpatialBoxGrid } from "./roadGraphSpatial.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   GeoPosition,
   MapFeature,
@@ -195,9 +193,7 @@ export function extractNamedRouteEndpoints(
     .map((entry) => entry.option);
 }
 
-/**
- * 指定地物の代表座標から道路グラフ上の最適接続アンカー（エッジ投影点・参照ノード）を解決する
- */
+/** 指定地物の代表座標から道路グラフ上の最適接続アンカー（エッジ投影点・参照ノード）を解決する */
 export function resolveFeatureRouteAnchor(
   feature: MapFeature,
   roadGraph: RoadGraph,
@@ -232,9 +228,7 @@ export function resolveFeatureRouteAnchor(
   });
 }
 
-/**
- * 指定地物の代表座標をワールド空間へ変換し、最寄りの道路ノード ID を返す（後方互換ラッパー）
- */
+/** 指定地物の代表座標をワールド空間へ変換し、最寄りの道路ノード ID を返す（後方互換ラッパー） */
 export function resolveFeatureNearestRoadNodeId(
   feature: MapFeature,
   roadGraph: RoadGraph,

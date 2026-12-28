@@ -1,13 +1,13 @@
 /**
  * 地図アセット・マニフェスト相対 URL の安全検証・解決モジュール（`./layers.ts` から再エクスポート）
  *
- * 危険スキーム・制御文字・バックスラッシュ・プロトコル相対 URL・
- * オリジン外／ルート外脱出を拒否する。
+ * 危険スキーム・制御文字・バックスラッシュ・プロトコル相対 URL・ オリジン外／ルート外脱出を拒否する。
  */
 /**
  * 地図アセット・タイル・GeoJSON の URL を安全検証する
  *
  * 許可スキーム:
+ *
  * - `https:`（完全 URL）
  * - 同一オリジン相対パス（先頭 `/`、ただしプロトコル相対 `//` は拒否）
  * - `blob:`
@@ -20,8 +20,8 @@ export declare function validateMapAssetUrl(rawUrl: string): string | null;
 /**
  * マニフェスト内のアセット URL を安全に検証・解決する
  *
- * 既に `validateMapAssetUrl` を通過する URL はそのまま返し、相対パスの場合は
- * `manifestUrl` を基準に同一オリジン（`https:`）または POSIX 絶対パス（`/` 始まり）へ
+ * 既に `validateMapAssetUrl` を通過する URL はそのまま返し、相対パスの場合は `manifestUrl`
+ * を基準に同一オリジン（`https:`）または POSIX 絶対パス（`/` 始まり）へ
  * 解決した上で再検証する。制御文字・バックスラッシュ・スキーム混入・ルート外脱出を拒否する。
  *
  * @param rawUrl マニフェスト内の URL または相対パス
@@ -32,9 +32,7 @@ export declare function resolveManifestAssetUrl(
   rawUrl: string,
   manifestUrl?: string,
 ): string | null;
-/**
- * URL を解決・検証し、不正な場合はラベル付きの例外を送出する
- */
+/** URL を解決・検証し、不正な場合はラベル付きの例外を送出する */
 export declare function assertSafeMapAssetUrl(
   rawUrl: string,
   label: string,

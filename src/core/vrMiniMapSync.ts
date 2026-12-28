@@ -1,8 +1,7 @@
 /**
  * VR ミニマップ再描画制御・Raw RGBA パック・最新 1 件合流送信スケジューラ
  *
- * 速度バケット量子化、静止ヒステリシス、可視ゲート、参照 ID ベースの地物更新検知、
- * および非同期送信の最新 1 件コアレシングを一括提供する。
+ * 速度バケット量子化、静止ヒステリシス、可視ゲート、参照 ID ベースの地物更新検知、 および非同期送信の最新 1 件コアレシングを一括提供する。
  */
 
 // ─── ② 型インポート ─────────────────────────────────────────
@@ -143,9 +142,7 @@ function getObjectRefId(obj: object): number {
   return id;
 }
 
-/**
- * 速度（m/s）を自動ズーム用の離散バケット値（`0` / `6` / `13` / `22`）へ量子化する
- */
+/** 速度（m/s）を自動ズーム用の離散バケット値（`0` / `6` / `13` / `22`）へ量子化する */
 export function bucketMiniMapSpeedMps(speedMps: number | undefined): number {
   if (speedMps === undefined || !Number.isFinite(speedMps) || speedMps < 6) {
     return 0;
@@ -155,9 +152,7 @@ export function bucketMiniMapSpeedMps(speedMps: number | undefined): number {
   return 22;
 }
 
-/**
- * パネル配置方式と共存ピア数に対応するミニマップ描画サイズ（px）を返す
- */
+/** パネル配置方式と共存ピア数に対応するミニマップ描画サイズ（px）を返す */
 export function resolveVrMiniMapSize(
   placement: "wrist" | "headLocked",
   peerCount: number = 0,
@@ -207,9 +202,7 @@ export function buildVrMiniMapContextKey(
   return `${input.placement}|${input.orientationMode}|${input.size.widthPx}x${input.size.heightPx}|s:${speedBucket}|${routeSig}|${layerSig}|${transformSig}`;
 }
 
-/**
- * ミニマップ再描画の要否判定に使うキャッシュキーを生成する
- */
+/** ミニマップ再描画の要否判定に使うキャッシュキーを生成する */
 export function buildVrMiniMapRenderKey(
   input: VrMiniMapRenderKeyInput,
 ): string {
@@ -220,9 +213,7 @@ export function buildVrMiniMapRenderKey(
   return `${contextKey}|${posSig}`;
 }
 
-/**
- * ヒステリシス判定用の現在ミニマップ描画スナップショットを生成する
- */
+/** ヒステリシス判定用の現在ミニマップ描画スナップショットを生成する */
 export function createVrMiniMapRenderSnapshot(
   input: VrMiniMapRenderKeyInput,
 ): VrMiniMapRenderSnapshot {
@@ -258,17 +249,13 @@ export function createVrMiniMapRenderSnapshot(
   };
 }
 
-/**
- * 2 つの角度（度）の最小差（0〜180°）を計算する
- */
+/** 2 つの角度（度）の最小差（0〜180°）を計算する */
 export function computeAngularDiffDeg(a: number, b: number): number {
   const diff = Math.abs((((a - b) % 360) + 360) % 360);
   return diff > 180 ? 360 - diff : diff;
 }
 
-/**
- * 前回描画スナップショットからの変化に基づきミニマップを再描画すべきか判定する
- */
+/** 前回描画スナップショットからの変化に基づきミニマップを再描画すべきか判定する */
 export function shouldRerenderVrMiniMap(
   prev: VrMiniMapRenderSnapshot | null,
   next: VrMiniMapRenderSnapshot,
@@ -307,9 +294,7 @@ export function shouldRerenderVrMiniMap(
   return Math.hypot(eastM, northM) >= VR_MINIMAP_MOVE_THRESHOLD_M;
 }
 
-/**
- * 可視状態に基づきミニマップ描画を実行すべきか判定する
- */
+/** 可視状態に基づきミニマップ描画を実行すべきか判定する */
 export function shouldRenderVrMiniMapForState(
   input: VrMiniMapVisibilityGateInput,
 ): boolean {
@@ -321,9 +306,7 @@ export function shouldRenderVrMiniMapForState(
   );
 }
 
-/**
- * 可視状態と前回更新時刻からプレビュー更新を実行すべきか判定する
- */
+/** 可視状態と前回更新時刻からプレビュー更新を実行すべきか判定する */
 export function shouldExecuteVrPreviewRefresh(input: {
   readonly previewVisible: boolean;
   readonly isRenderingPreview: boolean;
@@ -371,9 +354,7 @@ export function packMiniMapRawFrame(frame: {
   return payload;
 }
 
-/**
- * 非同期送信中に溜まった要求を最新 1 件へ合流させるミニマップ送信ストリーマを生成する
- */
+/** 非同期送信中に溜まった要求を最新 1 件へ合流させるミニマップ送信ストリーマを生成する */
 export function createMiniMapStreamer<TPayload>(
   options: MiniMapStreamerOptions<TPayload>,
 ): MiniMapStreamer<TPayload> {
@@ -436,9 +417,7 @@ export function createMiniMapStreamer<TPayload>(
   };
 }
 
-/**
- * 静止ヒステリシス・可視ゲート・スロットルを保持するミニマップ同期スケジューラ
- */
+/** 静止ヒステリシス・可視ゲート・スロットルを保持するミニマップ同期スケジューラ */
 export class VrMiniMapSyncScheduler {
   readonly #minIntervalMs: number;
   #lastSnapshot: VrMiniMapRenderSnapshot | null = null;
@@ -453,9 +432,7 @@ export class VrMiniMapSyncScheduler {
     return this.#minIntervalMs >= 0 && shouldRenderVrMiniMapForState(gate);
   }
 
-  /**
-   * 描画が必要であれば `render()` を呼び出し Raw フレームを返す（不要時は `null`）
-   */
+  /** 描画が必要であれば `render()` を呼び出し Raw フレームを返す（不要時は `null`） */
   renderPackedFrameIfNeeded(
     input: VrMiniMapRenderKeyInput,
     render: () => {

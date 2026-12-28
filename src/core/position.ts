@@ -1,30 +1,27 @@
 /**
  * 位置追跡・平滑化・進行方向自動方位補正モジュール
  *
- * 外部 OSC / 手動 / GPS / シミュレータ由来の座標入力を受け、
- * 指数移動平均（EMA）による速度・進行方位推定、進行方向ベクトルに基づく
- * 円周 EMA 自動方位補正、および購読通知を提供する。
+ * 外部 OSC / 手動 / GPS / シミュレータ由来の座標入力を受け、 指数移動平均（EMA）による速度・進行方位推定、進行方向ベクトルに基づく 円周
+ * EMA 自動方位補正、および購読通知を提供する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
+import { worldToGeo } from "./geo.ts";
 import {
   CameraPoseMotionDetector,
   DEFAULT_POSE_MOTION_MAX_FRAMES,
   DEFAULT_POSE_MOTION_WINDOW_MS,
   DEFAULT_VEHICLE_HYSTERESIS_MS,
 } from "./poseMotionDetector.ts";
-import { worldToGeo } from "./geo.ts";
-import { computeHeadingDeg } from "./routing.ts";
-import { normalizeMotionHint } from "./telemetryCrypto.ts";
-
-// ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   CameraPoseMotionDetectorOptions,
   PoseMotionAssessment,
   RawCameraPoseInput,
 } from "./poseMotionDetector.ts";
+import { computeHeadingDeg } from "./routing.ts";
+// ─── ② 型インポート ─────────────────────────────────────────
+import { normalizeMotionHint } from "./telemetryCrypto.ts";
 import type {
   PositionSample,
   PositionSnapshot,
@@ -144,9 +141,7 @@ interface HistoryEntry {
 
 // ─── ⑤ 公開クラス ───────────────────────────────────────────
 
-/**
- * 外部座標サンプルを平滑化・自動方位補正・配信する軽量トラッカー
- */
+/** 外部座標サンプルを平滑化・自動方位補正・配信する軽量トラッカー */
 export class PositionTracker {
   readonly #speedAlpha: number;
   readonly #headingAlpha: number;
@@ -535,9 +530,7 @@ export class PositionTracker {
     return next;
   }
 
-  /**
-   * 現在の最新スナップショットを取得する（未受信時は `null`）
-   */
+  /** 現在の最新スナップショットを取得する（未受信時は `null`） */
   getSnapshot(): PositionSnapshot | null {
     return this.#snapshot;
   }
@@ -559,9 +552,7 @@ export class PositionTracker {
     };
   }
 
-  /**
-   * 内部スナップショット・履歴・較正バイアスを破棄し、購読者へ `null` を通知する
-   */
+  /** 内部スナップショット・履歴・較正バイアスを破棄し、購読者へ `null` を通知する */
   reset(): void {
     this.#history = [];
     this.#biasCos = 0;

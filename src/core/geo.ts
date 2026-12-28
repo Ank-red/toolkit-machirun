@@ -355,8 +355,7 @@ function computeClippedViewportBounds(
 /**
  * 現在のビューポートに表示される XYZ タイル一覧を算出する
  *
- * 過剰なタイル要求を防ぐため、`maxTiles` 上限を超える場合は自動的に
- * ズームレベルを下げて安全範囲内へ収める。
+ * 過剰なタイル要求を防ぐため、`maxTiles` 上限を超える場合は自動的に ズームレベルを下げて安全範囲内へ収める。
  *
  * @param viewport 現在のビューポート
  * @param config タイルソースおよび安全上限設定

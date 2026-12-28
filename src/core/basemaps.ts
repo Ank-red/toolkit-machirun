@@ -1,16 +1,14 @@
 /**
  * 地図背景レイヤー定義（`MapBasemapEntry`）の検証・正規化・変換モジュール
  *
- * `{z}/{x}/{y}`・`{-y}` タイルテンプレート検証、`.avif` / `.webp` / `.png` /
- * `.jpg` / `.jpeg` 画像拡張子チェック、危険スキーム遮断を一元管理する。
+ * `{z}/{x}/{y}`・`{-y}` タイルテンプレート検証、`.avif` / `.webp` / `.png` / `.jpg` /
+ * `.jpeg` 画像拡張子チェック、危険スキーム遮断を一元管理する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import { assertSafeMapAssetUrl } from "./assetUrl.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   GeoBounds,
   MapBackgroundConfig,
@@ -239,9 +237,7 @@ export function basemapToBackgroundConfig(
   };
 }
 
-/**
- * `GeoBounds` が有限かつ逆転していないか検証する
- */
+/** `GeoBounds` が有限かつ逆転していないか検証する */
 export function isValidBasemapGeoBounds(raw: unknown): raw is GeoBounds {
   if (!isPlainRecord(raw)) return false;
   return (

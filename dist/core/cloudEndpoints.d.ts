@@ -44,18 +44,14 @@ export declare function extractNamedRouteEndpoints(
   transform: WorldCoordinateTransform,
   maxSnapDistanceM?: number,
 ): RouteEndpointOption[];
-/**
- * 指定地物の代表座標から道路グラフ上の最適接続アンカー（エッジ投影点・参照ノード）を解決する
- */
+/** 指定地物の代表座標から道路グラフ上の最適接続アンカー（エッジ投影点・参照ノード）を解決する */
 export declare function resolveFeatureRouteAnchor(
   feature: MapFeature,
   roadGraph: RoadGraph,
   transform: WorldCoordinateTransform,
   optionsOrMaxDist?: number | ResolveEndpointOptions,
 ): ResolvedFeatureRouteAnchor | null;
-/**
- * 指定地物の代表座標をワールド空間へ変換し、最寄りの道路ノード ID を返す（後方互換ラッパー）
- */
+/** 指定地物の代表座標をワールド空間へ変換し、最寄りの道路ノード ID を返す（後方互換ラッパー） */
 export declare function resolveFeatureNearestRoadNodeId(
   feature: MapFeature,
   roadGraph: RoadGraph,

@@ -1,8 +1,7 @@
 /**
  * オプトイン式クラウドテレメトリ送信アダプタ（`./cloud.ts` から再エクスポート）
  *
- * `enabled === false`（既定）の間はサンプル記録も通信も一切行わず、
- * 無効化・破棄時に定期タイマー停止と未送信バッファ破棄を即時実施する。
+ * `enabled === false`（既定）の間はサンプル記録も通信も一切行わず、 無効化・破棄時に定期タイマー停止と未送信バッファ破棄を即時実施する。
  * プレイヤー名・ワールド ID は保持・送信しない。
  */
 import type { TelemetryCollectorOptions } from "./telemetry.js";
@@ -77,9 +76,8 @@ export interface CloudTelemetrySenderOptions {
 /**
  * オプトイン式クラウドテレメトリ送信クラス（既定無効・Fail-Closed）
  *
- * `enabled === false` の間はサンプル収集も通信も一切行わず、
- * `setEnabled(false)` 時点で定期タイマー停止と未送信バッファ破棄を即時実施する。
- * プレイヤー名およびワールド ID は一切保持・送信しない。
+ * `enabled === false` の間はサンプル収集も通信も一切行わず、 `setEnabled(false)`
+ * 時点で定期タイマー停止と未送信バッファ破棄を即時実施する。 プレイヤー名およびワールド ID は一切保持・送信しない。
  */
 export declare class CloudTelemetrySender {
   #private;
@@ -90,40 +88,30 @@ export declare class CloudTelemetrySender {
   get suspendedByPeer(): boolean;
   /** 未送信バッファに保持されているサンプル数 */
   get bufferedCount(): number;
-  /**
-   * 送信の有効／無効を切り替える。無効化時はタイマー停止とバッファ即時破棄を行う
-   */
+  /** 送信の有効／無効を切り替える。無効化時はタイマー停止とバッファ即時破棄を行う */
   setEnabled(enabled: boolean): void;
   /**
    * 他の同時起動アプリが送信オーナーである間の重複収集・送信休止状態を切り替える
    *
-   * `true` 時はユーザーのオプトイン状態（`enabled`）を維持したまま未送信バッファをクリアして
-   * 記録と定期送信を休止し、`false` に戻った時点で自動的に収集・送信を再開する。
+   * `true` 時はユーザーのオプトイン状態（`enabled`）を維持したまま未送信バッファをクリアして 記録と定期送信を休止し、`false`
+   * に戻った時点で自動的に収集・送信を再開する。
    */
   setSuspendedByPeer(suspended: boolean): void;
-  /**
-   * 記録許可 3D ワールド空間境界を動的に更新する
-   */
+  /** 記録許可 3D ワールド空間境界を動的に更新する */
   setValidBounds(bounds: WorldBounds3D | null): void;
-  /**
-   * 位置サンプルを記録する。無効時または他アプリ送信待機時は完全 No-Op として `false` を返す
-   */
+  /** 位置サンプルを記録する。無効時または他アプリ送信待機時は完全 No-Op として `false` を返す */
   recordSample(sample: PositionSample): boolean;
   /**
    * 未送信バッファを理由付き結果で非破壊送信する
    *
-   * 無効化・待機遷移・破棄で世代番号が進んだ進行中リクエストの送信および `commitBatch` は即座に中断する。
-   * 恒久的な HTTP 4xx（`408` / `429` を除く）は毒バッチとして隔離破棄し、後続詰まりを防ぐ。
+   * 無効化・待機遷移・破棄で世代番号が進んだ進行中リクエストの送信および `commitBatch` は即座に中断する。 恒久的な HTTP
+   * 4xx（`408` / `429` を除く）は毒バッチとして隔離破棄し、後続詰まりを防ぐ。
    */
   flushWithStatus(options?: {
     readonly keepalive?: boolean;
   }): Promise<TelemetryFlushResult>;
-  /**
-   * 未送信バッファを送信する互換 API（1 件以上送信完了時 `true`）
-   */
+  /** 未送信バッファを送信する互換 API（1 件以上送信完了時 `true`） */
   flush(): Promise<boolean>;
-  /**
-   * 定期タイマーを解除し、未送信バッファを即時破棄して送信器を終了する
-   */
+  /** 定期タイマーを解除し、未送信バッファを即時破棄して送信器を終了する */
   dispose(): void;
 }

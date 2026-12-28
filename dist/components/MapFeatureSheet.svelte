@@ -153,8 +153,8 @@
 <style>
   .ank-feature-sheet {
     box-sizing: border-box;
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-sheet-header {
@@ -168,20 +168,20 @@
   }
 
   .ank-sheet-title {
-    line-height: 1.35;
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+    line-height: 1.35;
     white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .ank-sheet-chips {
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-sheet-chip {
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-chip-text {
@@ -202,12 +202,12 @@
 
   .ank-sheet-table th {
     inline-size: 38%;
-    overflow-wrap: anywhere;
     vertical-align: top;
+    overflow-wrap: anywhere;
   }
 
   .ank-sheet-value {
-    overflow-wrap: anywhere;
     vertical-align: top;
+    overflow-wrap: anywhere;
   }
 </style>

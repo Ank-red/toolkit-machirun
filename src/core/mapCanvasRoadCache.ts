@@ -1,9 +1,8 @@
 /**
  * 道路レイヤーのセグメント分解・種別ソート結果キャッシュ（`mapCanvasRenderer.ts` 内部用）
  *
- * `MapFeatureCollection` 参照ごとに道路セグメントのトンネル／地上分類と
- * 道路種別昇順ソート結果を `WeakMap` へ保持し、毎フレームの配列再生成・全件ソートを廃止する。
- * レイヤー色・選択状態・ビューポート可視判定は描画時に動的に解決する。
+ * `MapFeatureCollection` 参照ごとに道路セグメントのトンネル／地上分類と 道路種別昇順ソート結果を `WeakMap`
+ * へ保持し、毎フレームの配列再生成・全件ソートを廃止する。 レイヤー色・選択状態・ビューポート可視判定は描画時に動的に解決する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
@@ -11,9 +10,7 @@
 import { computeViewportMetersPerPixel } from "./geo.ts";
 import { FOOTWAY_MIN_ZOOM } from "./geoHitTest.ts";
 import { getFeatureGeoBounds, intersectsGeoBounds } from "./mapCanvasBounds.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   GeoBounds,
   GeoPosition,

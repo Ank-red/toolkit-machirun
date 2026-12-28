@@ -1,6 +1,4 @@
-/**
- * 道路グラフへの位置スナップ・立体交差／トンネル分離判定モジュール（`routing.ts` 内部・再エクスポート用）
- */
+/** 道路グラフへの位置スナップ・立体交差／トンネル分離判定モジュール（`routing.ts` 内部・再エクスポート用） */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
@@ -13,9 +11,7 @@ import {
   ROUTING_EPSILON,
 } from "./roadGraph.ts";
 import { computeHeadingDeg, shortestAngleDiffDeg } from "./routeGuidance.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   RoadEdge,
   RoadGraph,
@@ -73,16 +69,12 @@ export interface SnapToRoadOptions {
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
-/**
- * エッジがトンネル区間かどうかを判定する
- */
+/** エッジがトンネル区間かどうかを判定する */
 export function isEdgeTunnel(edge: RoadEdge): boolean {
   return edge.isTunnel === true || edge.structure === "tunnel";
 }
 
-/**
- * 指定移動手段でエッジが通行可能かを判定する
- */
+/** 指定移動手段でエッジが通行可能かを判定する */
 export function isEdgeAllowedForMode(
   edge: RoadEdge,
   mode: TravelMode,
@@ -95,9 +87,7 @@ export function isEdgeAllowedForMode(
   return true;
 }
 
-/**
- * 現在地 `(x, y, z)` と進行角から道路グラフ上の最適エッジスナップ点を求める
- */
+/** 現在地 `(x, y, z)` と進行角から道路グラフ上の最適エッジスナップ点を求める */
 export function snapPositionToRoadGraph(
   position: WorldPoint,
   graph: RoadGraph,

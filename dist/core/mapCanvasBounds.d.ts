@@ -2,8 +2,7 @@
  * 地図キャンバスの空間カリング用地理境界（AABB）計算・キャッシュモジュール
  *
  * `MapFeature` ごとの地理境界を `WeakMap` に保持し、ビューポート四隅の
- * 回転付き逆投影（`unprojectScreenToGeo`）と交差判定することで、画面外地物の
- * 座標投影と描画を事前に排除する。
+ * 回転付き逆投影（`unprojectScreenToGeo`）と交差判定することで、画面外地物の 座標投影と描画を事前に排除する。
  */
 import type { GeoBounds, GeoPoint, MapFeature, MapViewport } from "./types.js";
 /** ビューポート逆投影境界の既定余白（CSS px） */
@@ -14,8 +13,8 @@ export type { GeoBounds };
 /**
  * 地物の地理 AABB を算出し、`WeakMap` にキャッシュして返す
  *
- * `Point` / `MultiPoint` / `LineString` / `MultiLineString` / `Polygon` / `MultiPolygon` に対応。
- * 有効座標がない場合は `null` を返す（`null` もキャッシュ対象）。
+ * `Point` / `MultiPoint` / `LineString` / `MultiLineString` / `Polygon` /
+ * `MultiPolygon` に対応。 有効座標がない場合は `null` を返す（`null` もキャッシュ対象）。
  *
  * @param feature 対象の地物（参照同一性でキャッシュ）
  * @returns 包含する地理境界（有効座標がない場合は `null`）

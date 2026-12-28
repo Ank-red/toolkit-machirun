@@ -1,8 +1,7 @@
 /**
  * `@ankred/toolkit-machirun` ルート公開エントリ
  *
- * Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・
- * E2EE テレメトリの公開 API と型定義を再エクスポートする。
+ * Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・ E2EE テレメトリの公開 API と型定義を再エクスポートする。
  */
 export {
   CloudTelemetrySender,

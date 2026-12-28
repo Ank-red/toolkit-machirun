@@ -1,9 +1,8 @@
 /**
  * 生 6DoF カメラポーズ（`/usercamera/Pose`）からの車両／徒歩リアルタイム推定器
  *
- * 間引き・座標丸め前の高頻度（10〜30Hz）ポーズをスライディングウィンドウで評価し、
- * 非ホロノミック拘束（横滑り不在・旋回曲率・慣性加減速）と 6DoF 姿勢応答
- * （ロール・勾配ピッチ・上下微振動）を組み合わせて `motionHint` を算出する。
+ * 間引き・座標丸め前の高頻度（10〜30Hz）ポーズをスライディングウィンドウで評価し、 非ホロノミック拘束（横滑り不在・旋回曲率・慣性加減速）と 6DoF
+ * 姿勢応答 （ロール・勾配ピッチ・上下微振動）を組み合わせて `motionHint` を算出する。
  */
 
 // ─── ② 型インポート ─────────────────────────────────────────
@@ -107,9 +106,7 @@ interface PoseWindowMetrics {
 
 // ─── ⑤ 公開クラス ───────────────────────────────────────────
 
-/**
- * 連続 `/usercamera/Pose` フレームから車両運転／徒歩を推定する軽量ステートフル検出器
- */
+/** 連続 `/usercamera/Pose` フレームから車両運転／徒歩を推定する軽量ステートフル検出器 */
 export class CameraPoseMotionDetector {
   readonly #windowMs: number;
   readonly #maxFrames: number;
@@ -132,9 +129,7 @@ export class CameraPoseMotionDetector {
     );
   }
 
-  /**
-   * 1 フレーム分の生 6DoF ポーズを投入し、現在の車両／徒歩推定を返す
-   */
+  /** 1 フレーム分の生 6DoF ポーズを投入し、現在の車両／徒歩推定を返す */
   pushPose(input: RawCameraPoseInput): PoseMotionAssessment {
     if (
       !Number.isFinite(input.timestampMs) ||
@@ -206,9 +201,7 @@ export class CameraPoseMotionDetector {
     }
   }
 
-  /**
-   * 保持バッファおよびヒステリシス状態を破棄する
-   */
+  /** 保持バッファおよびヒステリシス状態を破棄する */
   reset(): void {
     this.#frames = [];
     this.#lastVehicleTimestampMs = null;

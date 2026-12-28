@@ -14,6 +14,10 @@ import {
   resolveCategorySpec,
 } from "./layers.ts";
 import { drawMapBackground, drawMapScaleBar } from "./mapCanvasBackground.ts";
+import type {
+  CanvasImageCacheEntry,
+  CanvasThemeColors,
+} from "./mapCanvasBackground.ts";
 import {
   computeViewportGeoBounds,
   getFeatureGeoBounds,
@@ -31,19 +35,13 @@ import {
   drawHighlightedFeaturesOverlay,
   drawRouteOverlay,
 } from "./mapCanvasOverlays.ts";
+// ─── ② 型インポート ─────────────────────────────────────────
 import {
   getCachedRoadLayerData,
   isRailwayFeature,
   isSameFeature,
   resolveVisibleRoadSegments,
 } from "./mapCanvasRoadCache.ts";
-
-// ─── ② 型インポート ─────────────────────────────────────────
-
-import type {
-  CanvasImageCacheEntry,
-  CanvasThemeColors,
-} from "./mapCanvasBackground.ts";
 import type { RoadSegmentDrawItem } from "./mapCanvasRoadCache.ts";
 import type {
   CategoryVisualSpec,
@@ -108,9 +106,7 @@ export interface MapCanvasRenderParams {
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
-/**
- * 地図フレーム全体を 2D Canvas へ描画する
- */
+/** 地図フレーム全体を 2D Canvas へ描画する */
 export function renderMapCanvasFrame(params: MapCanvasRenderParams): void {
   const { ctx, viewport, theme } = params;
   ctx.fillStyle = theme.bgSurface;

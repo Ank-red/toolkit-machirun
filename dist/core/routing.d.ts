@@ -2,16 +2,20 @@
  * 道路グラフスナップ・マルチモーダル時間最適 A* 経路探索モジュール
  *
  * 道路グラフ構築 API（`buildRoadGraphFromGeoJson` 等）、スナップ API
- * （`snapPositionToRoadGraph` 等）、および案内・進捗 API
- * （`evaluateRouteProgress` 等）を再エクスポートし、`@ankred/toolkit-machirun/routing`
- * サブパスの単一窓口を提供する。
+ * （`snapPositionToRoadGraph` 等）、および案内・進捗 API （`evaluateRouteProgress`
+ * 等）を再エクスポートし、`@ankred/toolkit-machirun/routing` サブパスの単一窓口を提供する。
  */
 import {
   buildRoadGraphFromGeoJson,
   DEFAULT_GRADE_SEPARATION_M,
   DEFAULT_SNAP_TOLERANCE_M,
 } from "./roadGraph.js";
+import type {
+  BuildRoadGraphOptions,
+  RoadGraphInputLayer,
+} from "./roadGraph.js";
 import { snapPositionToRoadGraph } from "./roadSnap.js";
+import type { RoadSnapResult, SnapToRoadOptions } from "./roadSnap.js";
 import {
   classifyTurnManeuver,
   computeHeadingDeg,
@@ -19,11 +23,6 @@ import {
   DEFAULT_OFF_ROUTE_THRESHOLD_M,
   evaluateRouteProgress,
 } from "./routeGuidance.js";
-import type {
-  BuildRoadGraphOptions,
-  RoadGraphInputLayer,
-} from "./roadGraph.js";
-import type { RoadSnapResult, SnapToRoadOptions } from "./roadSnap.js";
 import type { EvaluateRouteProgressOptions } from "./routeGuidance.js";
 import type {
   MapLayerSource,

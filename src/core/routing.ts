@@ -2,9 +2,8 @@
  * 道路グラフスナップ・マルチモーダル時間最適 A* 経路探索モジュール
  *
  * 道路グラフ構築 API（`buildRoadGraphFromGeoJson` 等）、スナップ API
- * （`snapPositionToRoadGraph` 等）、および案内・進捗 API
- * （`evaluateRouteProgress` 等）を再エクスポートし、`@ankred/toolkit-machirun/routing`
- * サブパスの単一窓口を提供する。
+ * （`snapPositionToRoadGraph` 等）、および案内・進捗 API （`evaluateRouteProgress`
+ * 等）を再エクスポートし、`@ankred/toolkit-machirun/routing` サブパスの単一窓口を提供する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
@@ -20,12 +19,18 @@ import {
   nodeToPoint,
   ROUTING_EPSILON,
 } from "./roadGraph.ts";
+import type {
+  BuildRoadGraphOptions,
+  RoadGraphInputLayer,
+} from "./roadGraph.ts";
 import {
   DEFAULT_STRICT_ELEVATION_DIFF_M,
   isEdgeAllowedForMode,
   isEdgeTunnel,
   snapPositionToRoadGraph,
 } from "./roadSnap.ts";
+import type { RoadSnapResult, SnapToRoadOptions } from "./roadSnap.ts";
+// ─── ② 型インポート ─────────────────────────────────────────
 import {
   buildGuidanceStepsFromHops,
   classifyTurnManeuver,
@@ -38,23 +43,15 @@ import {
   PLAN_SEGMENT_IS_TUNNEL,
   shortestAngleDiffDeg,
 } from "./routeGuidance.ts";
+import type {
+  EvaluateRouteProgressOptions,
+  GuidanceHop,
+} from "./routeGuidance.ts";
 import {
   findTransitRoute,
   TRANSIT_LINE_SPEED_MPS,
   TRANSIT_WALKING_SPEED_MPS,
 } from "./transitRouting.ts";
-
-// ─── ② 型インポート ─────────────────────────────────────────
-
-import type {
-  BuildRoadGraphOptions,
-  RoadGraphInputLayer,
-} from "./roadGraph.ts";
-import type { RoadSnapResult, SnapToRoadOptions } from "./roadSnap.ts";
-import type {
-  EvaluateRouteProgressOptions,
-  GuidanceHop,
-} from "./routeGuidance.ts";
 import type {
   MapLayerSource,
   RoadEdge,
@@ -132,10 +129,7 @@ interface WorkingGraphState {
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
-/**
- * バイナリ最小ヒープを用いた時間最適 A* アルゴリズムで経路を探索し、
- * ターンバイターンまたは乗降案内を生成する
- */
+/** バイナリ最小ヒープを用いた時間最適 A* アルゴリズムで経路を探索し、 ターンバイターンまたは乗降案内を生成する */
 function createSinglePointRoutePlan(
   startNodeId: string,
   pt: WorldPoint,

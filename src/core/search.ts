@@ -8,9 +8,7 @@
 
 import { projectGeoToScreen } from "./geo.ts";
 import { DEFAULT_HIT_THRESHOLD_PX, hitTestMapFeatures } from "./geoHitTest.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   CategoryVisualSpec,
   GeoPosition,
@@ -88,8 +86,8 @@ type CategoryResolver = (
 /**
  * 表示・非表示を問わず全レイヤー横断で地図地物を検索する
  *
- * 施設名・`RouteName`・`BusStopName`・レイヤー名・カテゴリラベルに対して
- * 完全一致 > 前方一致 > 部分一致でスコアリングし、同点時は基準点距離昇順で整列する。
+ * 施設名・`RouteName`・`BusStopName`・レイヤー名・カテゴリラベルに対して 完全一致 > 前方一致 >
+ * 部分一致でスコアリングし、同点時は基準点距離昇順で整列する。
  *
  * @param layers 検索対象の全レイヤー配列
  * @param resolveCategory カテゴリ仕様解決関数
@@ -224,9 +222,8 @@ export function searchMapFeaturesWithResolver(
 /**
  * スクリーンクリック位置の最寄り施設を解決する（建物ポリゴン→非表示 POI 逆引き対応）
  *
- * 可視レイヤーに一致が無い場合や可視の建物ポリゴンのみにヒットした場合、
- * `includeHiddenPois` が有効なら建物内部またはクリック近傍にある非表示 POI の
- * `Point` 地物を逆引きして返す。
+ * 可視レイヤーに一致が無い場合や可視の建物ポリゴンのみにヒットした場合、 `includeHiddenPois`
+ * が有効なら建物内部またはクリック近傍にある非表示 POI の `Point` 地物を逆引きして返す。
  *
  * @param pointPx クリックされたスクリーン座標
  * @param layers 全レイヤー配列（可視・非表示混在可）
@@ -415,9 +412,7 @@ function extractFeatureCenter(feature: MapFeature): GeoPosition | null {
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
 
-/**
- * 検索クエリ・対象文字列を NFKC・小文字・ひらがな統一・連続空白圧縮で正規化する
- */
+/** 検索クエリ・対象文字列を NFKC・小文字・ひらがな統一・連続空白圧縮で正規化する */
 function normalizeSearchText(value: string): string {
   const nfkc = value.normalize("NFKC").toLowerCase();
   let out = "";

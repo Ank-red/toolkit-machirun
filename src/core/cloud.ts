@@ -1,9 +1,9 @@
 /**
  * クラウド地図カタログ・バンドル取得モジュール
  *
- * ブラウザ／Bun 両対応の純粋 TypeScript で構成し、外部依存を持たない。
- * テレメトリ送信器（`CloudTelemetrySender` 等）は `./cloudTelemetry.ts` から
- * 再エクスポートし、`@ankred/toolkit-machirun/cloud` の単一窓口を提供する。
+ * ブラウザ／Bun 両対応の純粋 TypeScript で構成し、外部依存を持たない。 テレメトリ送信器（`CloudTelemetrySender`
+ * 等）は `./cloudTelemetry.ts` から 再エクスポートし、`@ankred/toolkit-machirun/cloud`
+ * の単一窓口を提供する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
@@ -13,13 +13,24 @@ import {
   resolveFeatureNearestRoadNodeId,
   resolveFeatureRouteAnchor,
 } from "./cloudEndpoints.ts";
+import type {
+  ResolvedFeatureRouteAnchor,
+  ResolveEndpointOptions,
+} from "./cloudEndpoints.ts";
 import { CloudTelemetrySender } from "./cloudTelemetry.ts";
+import type {
+  CloudTelemetrySenderOptions,
+  TelemetryFlushResult,
+  TelemetryFlushStatus,
+  TelemetryPostOptions,
+} from "./cloudTelemetry.ts";
 import {
   computeGeoBoundsFromFeatures,
   convertWorldGeoJsonToCrs84,
   DEFAULT_WORLD_COORDINATE_TRANSFORM,
   isPlanarWorldGeoJson,
 } from "./geo.ts";
+// ─── ② 型インポート ─────────────────────────────────────────
 import {
   normalizeMapManifest,
   parseSafeGeoJson,
@@ -28,19 +39,6 @@ import {
   validateMapAssetUrl,
 } from "./layers.ts";
 import { buildRoadGraphFromGeoJson } from "./routing.ts";
-
-// ─── ② 型インポート ─────────────────────────────────────────
-
-import type {
-  ResolvedFeatureRouteAnchor,
-  ResolveEndpointOptions,
-} from "./cloudEndpoints.ts";
-import type {
-  CloudTelemetrySenderOptions,
-  TelemetryFlushResult,
-  TelemetryFlushStatus,
-  TelemetryPostOptions,
-} from "./cloudTelemetry.ts";
 import type {
   GeoBounds,
   GeoPoint,
@@ -132,8 +130,7 @@ export interface CloudMapBundle {
 /**
  * クラウド地図カタログ JSON を Fail-Closed で検証・正規化する
  *
- * プロトタイプ汚染キー・重複ワールド ID・不正な `manifestUrl`・
- * 未存在の `defaultWorldId` を拒否する。
+ * プロトタイプ汚染キー・重複ワールド ID・不正な `manifestUrl`・ 未存在の `defaultWorldId` を拒否する。
  *
  * @param raw カタログ JSON 文字列またはオブジェクト
  * @param catalogUrl 相対 `manifestUrl` 解決の基準 URL（省略可）
@@ -207,9 +204,8 @@ export function normalizeMapCatalog(
  * クラウド地図カタログ／マニフェスト・全レイヤー・道路グラフを一括取得・正規化する
  *
  * 通常時は `manifest.dataVersion` または `manifest.generatedAt` を `v` クエリとして
- * 道路グラフ・各レイヤー URL に自動付与し、マニフェスト更新直後の古いキャッシュ参照を防ぐ。
- * `bustCache: true` 指定時は全リクエストに `cache: "no-store"` と `_cb` クエリを付与する
- * （カスタム HTTP ヘッダーは追加せず CORS プリフライトを増やさない）。
+ * 道路グラフ・各レイヤー URL に自動付与し、マニフェスト更新直後の古いキャッシュ参照を防ぐ。 `bustCache: true` 指定時は全リクエストに
+ * `cache: "no-store"` と `_cb` クエリを付与する （カスタム HTTP ヘッダーは追加せず CORS プリフライトを増やさない）。
  * `roadGraphUrl` が未設定または取得・検証に失敗した場合は、`road` レイヤーから道路グラフを自動構築する。
  *
  * @param options 取得先 URL・対象ワールド・`fetch` 差し替え等のオプション

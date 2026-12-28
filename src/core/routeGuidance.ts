@@ -13,9 +13,7 @@ import {
   projectPointToSegment2D,
   ROUTING_EPSILON,
 } from "./roadGraph.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   RoadEdge,
   RoadNode,
@@ -254,17 +252,13 @@ export function evaluateRouteProgress(
   };
 }
 
-/**
- * 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する
- */
+/** 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する */
 export function computeHeadingDeg(from: WorldPoint, to: WorldPoint): number {
   const deg = Math.atan2(to.x - from.x, to.z - from.z) * RAD_TO_DEG;
   return ((deg % 360) + 360) % 360;
 }
 
-/**
- * 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する
- */
+/** 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する */
 export function classifyTurnManeuver(
   turnAngleDeg: number,
 ): RouteGuidanceManeuver {
@@ -313,9 +307,7 @@ function shouldMergeGuidanceStep(params: {
   );
 }
 
-/**
- * 経路ホップ列からターンバイターン案内ステップ（マイクロステップ統合済み）を生成する
- */
+/** 経路ホップ列からターンバイターン案内ステップ（マイクロステップ統合済み）を生成する */
 export function buildGuidanceStepsFromHops(
   hops: readonly GuidanceHop[],
   nodeMap: Map<string, RoadNode>,
@@ -402,9 +394,7 @@ export function buildGuidanceStepsFromHops(
   return steps;
 }
 
-/**
- * 2 つの角度の最短符号付き差分（-180 〜 180）を返す
- */
+/** 2 つの角度の最短符号付き差分（-180 〜 180）を返す */
 export function shortestAngleDiffDeg(fromDeg: number, toDeg: number): number {
   return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
 }
