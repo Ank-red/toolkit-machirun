@@ -137,3 +137,30 @@ export interface CloudTelemetryPublicKeyResponse {
   /** 暗号化に用いる受信側公開鍵設定（平文受付時または無効時は `null`） */
   readonly recipientKey: TelemetryPublicKeyConfig | null;
 }
+/** ローカル OSC 受信ポートの解決方式 */
+export type OscBindMode = "auto" | "manual";
+/** ローカル OSC 受信ランタイムの動作ロール */
+export type OscListenerRole =
+  "stopped" | "oscquery" | "leader" | "follower" | "conflict";
+/** 複数アプリ間で共有可能なローカル OSC 受信設定 */
+export interface SharedOscConfig {
+  /** ポート解決モード（`"auto"`: OSCQuery 動的空きポート、`"manual"`: 指定固定ポート共有リレー） */
+  readonly mode: OscBindMode;
+  /** 待受ループバックホスト（`"127.0.0.1"` / `"::1"`） */
+  readonly host: string;
+  /** `manual` モードまたはフォールバック時に用いる UDP 受信ポート（1〜65535、既定 `9001`） */
+  readonly recvPort: number;
+}
+/** 複数アプリ同時起動時のテレメトリ単一送信オーナー調停ロール */
+export type TelemetryOwnerRole = "disabled" | "owner" | "standby";
+/** プロセス間テレメトリ単一送信オーナー調停の現在状態 */
+export interface TelemetryOwnershipStatus {
+  /** 自アプリの送信ロール（`"owner"` のみ実際にクラウド送信を行い、`"standby"` は重複送信を休止する） */
+  readonly role: TelemetryOwnerRole;
+  /** 現在送信オーナーを担当しているアプリの識別子（不在時は `null`） */
+  readonly ownerAppId: string | null;
+  /** 現在送信オーナーを担当しているアプリの表示名（不在時は `null`） */
+  readonly ownerDisplayName: string | null;
+  /** 同時にテレメトリ有効で稼働中の対応アプリ数 */
+  readonly activePeerCount: number;
+}

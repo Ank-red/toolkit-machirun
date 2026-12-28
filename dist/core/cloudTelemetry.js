@@ -17,6 +17,7 @@ export class CloudTelemetrySender {
   #onBufferChange;
   #onError;
   #enabled = false;
+  #suspendedByPeer = false;
   #disposed = false;
   #generation = 0;
   #activeFlushPromise = null;
@@ -53,6 +54,9 @@ export class CloudTelemetrySender {
   get enabled() {
     return this.#enabled;
   }
+  get suspendedByPeer() {
+    return this.#suspendedByPeer;
+  }
   get bufferedCount() {
     return this.#collector.bufferedCount;
   }
@@ -62,7 +66,7 @@ export class CloudTelemetrySender {
       if (this.#enabled) return;
       this.#enabled = true;
       this.#collector.setOptedIn(true);
-      if (this.#autoFlush) {
+      if (this.#autoFlush && !this.#suspendedByPeer) {
         this.#startTimer();
       }
       return;
@@ -77,11 +81,30 @@ export class CloudTelemetrySender {
     this.#collector.clear();
     this.#emitBufferChange();
   }
+  setSuspendedByPeer(suspended) {
+    if (this.#disposed) return;
+    const next = suspended === true;
+    if (this.#suspendedByPeer === next) return;
+    this.#suspendedByPeer = next;
+    if (next) {
+      this.#generation += 1;
+      this.#activeAbort?.abort();
+      this.#activeAbort = null;
+      this.#activeFlushPromise = null;
+      this.#stopTimer();
+      this.#collector.clear();
+      this.#emitBufferChange();
+      return;
+    }
+    if (this.#enabled && this.#autoFlush) {
+      this.#startTimer();
+    }
+  }
   setValidBounds(bounds) {
     this.#collector.setValidBounds(bounds);
   }
   recordSample(sample) {
-    if (!this.#enabled || this.#disposed) {
+    if (!this.#enabled || this.#suspendedByPeer || this.#disposed) {
       return false;
     }
     const recorded = this.#collector.recordSample(sample);
@@ -96,6 +119,9 @@ export class CloudTelemetrySender {
     }
     if (!this.#enabled) {
       return { status: "disabled", sentBatches: 0, rejectedBatches: 0 };
+    }
+    if (this.#suspendedByPeer) {
+      return { status: "standby", sentBatches: 0, rejectedBatches: 0 };
     }
     if (this.#activeFlushPromise !== null) {
       return { status: "busy", sentBatches: 0, rejectedBatches: 0 };
@@ -123,7 +149,10 @@ export class CloudTelemetrySender {
     const abortController = new AbortController();
     this.#activeAbort = abortController;
     const isStale = () =>
-      this.#disposed || !this.#enabled || gen !== this.#generation;
+      this.#disposed ||
+      !this.#enabled ||
+      this.#suspendedByPeer ||
+      gen !== this.#generation;
     const task = this.#executeFlushTask({
       safeEndpoint,
       safePubKeyUrl,

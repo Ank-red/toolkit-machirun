@@ -34,6 +34,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 export type TelemetryFlushStatus =
   | "sent"
   | "disabled"
+  | "standby"
   | "disposed"
   | "busy"
   | "empty"
@@ -127,6 +128,7 @@ export class CloudTelemetrySender {
   readonly #onError: ((err: unknown) => void) | undefined;
 
   #enabled = false;
+  #suspendedByPeer = false;
   #disposed = false;
   #generation = 0;
   #activeFlushPromise: Promise<TelemetryFlushResult> | null = null;
@@ -167,6 +169,11 @@ export class CloudTelemetrySender {
     return this.#enabled;
   }
 
+  /** 他アプリが送信オーナーを担当中のため重複送信を自動休止しているか */
+  get suspendedByPeer(): boolean {
+    return this.#suspendedByPeer;
+  }
+
   /** 未送信バッファに保持されているサンプル数 */
   get bufferedCount(): number {
     return this.#collector.bufferedCount;
@@ -181,7 +188,7 @@ export class CloudTelemetrySender {
       if (this.#enabled) return;
       this.#enabled = true;
       this.#collector.setOptedIn(true);
-      if (this.#autoFlush) {
+      if (this.#autoFlush && !this.#suspendedByPeer) {
         this.#startTimer();
       }
       return;
@@ -198,6 +205,32 @@ export class CloudTelemetrySender {
   }
 
   /**
+   * 他の同時起動アプリが送信オーナーである間の重複収集・送信休止状態を切り替える
+   *
+   * `true` 時はユーザーのオプトイン状態（`enabled`）を維持したまま未送信バッファをクリアして
+   * 記録と定期送信を休止し、`false` に戻った時点で自動的に収集・送信を再開する。
+   */
+  setSuspendedByPeer(suspended: boolean): void {
+    if (this.#disposed) return;
+    const next = suspended === true;
+    if (this.#suspendedByPeer === next) return;
+    this.#suspendedByPeer = next;
+    if (next) {
+      this.#generation += 1;
+      this.#activeAbort?.abort();
+      this.#activeAbort = null;
+      this.#activeFlushPromise = null;
+      this.#stopTimer();
+      this.#collector.clear();
+      this.#emitBufferChange();
+      return;
+    }
+    if (this.#enabled && this.#autoFlush) {
+      this.#startTimer();
+    }
+  }
+
+  /**
    * 記録許可 3D ワールド空間境界を動的に更新する
    */
   setValidBounds(bounds: WorldBounds3D | null): void {
@@ -205,10 +238,10 @@ export class CloudTelemetrySender {
   }
 
   /**
-   * 位置サンプルを記録する。無効時は完全 No-Op として `false` を返す
+   * 位置サンプルを記録する。無効時または他アプリ送信待機時は完全 No-Op として `false` を返す
    */
   recordSample(sample: PositionSample): boolean {
-    if (!this.#enabled || this.#disposed) {
+    if (!this.#enabled || this.#suspendedByPeer || this.#disposed) {
       return false;
     }
     const recorded = this.#collector.recordSample(sample);
@@ -221,7 +254,7 @@ export class CloudTelemetrySender {
   /**
    * 未送信バッファを理由付き結果で非破壊送信する
    *
-   * 無効化・破棄で世代番号が進んだ進行中リクエストの送信および `commitBatch` は即座に中断する。
+   * 無効化・待機遷移・破棄で世代番号が進んだ進行中リクエストの送信および `commitBatch` は即座に中断する。
    * 恒久的な HTTP 4xx（`408` / `429` を除く）は毒バッチとして隔離破棄し、後続詰まりを防ぐ。
    */
   async flushWithStatus(
@@ -234,6 +267,9 @@ export class CloudTelemetrySender {
     }
     if (!this.#enabled) {
       return { status: "disabled", sentBatches: 0, rejectedBatches: 0 };
+    }
+    if (this.#suspendedByPeer) {
+      return { status: "standby", sentBatches: 0, rejectedBatches: 0 };
     }
     if (this.#activeFlushPromise !== null) {
       return { status: "busy", sentBatches: 0, rejectedBatches: 0 };
@@ -264,7 +300,10 @@ export class CloudTelemetrySender {
     const abortController = new AbortController();
     this.#activeAbort = abortController;
     const isStale = (): boolean =>
-      this.#disposed || !this.#enabled || gen !== this.#generation;
+      this.#disposed ||
+      !this.#enabled ||
+      this.#suspendedByPeer ||
+      gen !== this.#generation;
 
     const task = this.#executeFlushTask({
       safeEndpoint,
