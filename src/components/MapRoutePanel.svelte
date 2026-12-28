@@ -301,29 +301,29 @@
 <style>
   .ank-route-panel {
     box-sizing: border-box;
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-route-panel :global(.field),
   .ank-route-panel select,
   .ank-step-list {
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-travel-modes {
     gap: 0.25rem;
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-mode-btn {
     flex: 1 1 0;
-    gap: 0.25rem;
     justify-content: center;
-    margin: 0;
+    gap: 0.25rem;
     min-inline-size: 0;
+    margin: 0;
     padding-inline: 0.4rem;
     white-space: nowrap;
   }
@@ -341,13 +341,13 @@
   }
 
   .ank-chip-row {
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-summary-chip {
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-summary-chip > i {
@@ -363,17 +363,17 @@
 
   .ank-step-btn {
     align-items: flex-start;
-    block-size: auto;
-    border-radius: 0;
     gap: 0.5rem;
     inline-size: 100%;
-    margin: 0;
-    min-block-size: 2.5rem;
     min-inline-size: 0;
+    block-size: auto;
+    min-block-size: 2.5rem;
+    margin: 0;
     padding-block: 0.55rem;
     padding-inline: 0.75rem;
     text-align: start;
     white-space: normal;
+    border-radius: 0;
   }
 
   .ank-step-icon {
@@ -384,10 +384,10 @@
 
   .ank-step-text {
     flex: 1 1 auto;
-    line-height: 1.4;
     min-inline-size: 0;
-    overflow-wrap: anywhere;
+    line-height: 1.4;
     white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .ank-step-dist {
@@ -397,18 +397,18 @@
   }
 
   .ank-line-badge {
-    background-color: var(--primary);
-    border-radius: 0.25rem;
-    color: var(--on-primary, #ffffff);
     display: inline-block;
+    max-inline-size: min(100%, 10rem);
+    margin-inline-end: 0.35rem;
+    padding: 0.05rem 0.35rem;
+    overflow: hidden;
     font-size: 0.72rem;
     font-weight: 600;
-    margin-inline-end: 0.35rem;
-    max-inline-size: min(100%, 10rem);
-    overflow: hidden;
-    padding: 0.05rem 0.35rem;
     text-overflow: ellipsis;
     vertical-align: middle;
     white-space: nowrap;
+    color: var(--on-primary, #ffffff);
+    background-color: var(--primary);
+    border-radius: 0.25rem;
   }
 </style>

@@ -54,44 +54,32 @@ export interface BuiltLegItem {
   readonly leg: RouteLeg;
   readonly firstEdgeId: string;
 }
-/**
- * レイヤー群から停留所（`bus-stop` 点）を抽出する
- */
+/** レイヤー群から停留所（`bus-stop` 点）を抽出する */
 export declare function extractTransitStops(
   layers: readonly MapLayerSource[],
   transform?: WorldCoordinateTransform,
 ): TransitStop[];
-/**
- * レイヤー群から路線（`bus-route` 線分）を抽出する
- */
+/** レイヤー群から路線（`bus-route` 線分）を抽出する */
 export declare function extractTransitLines(
   layers: readonly MapLayerSource[],
   transform?: WorldCoordinateTransform,
 ): TransitLine[];
-/**
- * 路線へ停留所を紐付け、累積距離順で重複除去して返す
- */
+/** 路線へ停留所を紐付け、累積距離順で重複除去して返す */
 export declare function attachStopsToLine(
   line: TransitLine,
   stops: readonly TransitStop[],
 ): AttachedStop[];
-/**
- * ポリラインを累積距離 `[startM, endM]` で切り出す
- */
+/** ポリラインを累積距離 `[startM, endM]` で切り出す */
 export declare function slicePolylineByDistance(
   polyline: readonly WorldPoint[],
   startM: number,
   endM: number,
 ): WorldPoint[];
-/**
- * 探索エッジ列を同一手段・同一路線ごとの `RouteLeg` 群へ集約する
- */
+/** 探索エッジ列を同一手段・同一路線ごとの `RouteLeg` 群へ集約する */
 export declare function buildTransitLegs(
   edges: readonly TransitEdge[],
 ): BuiltLegItem[];
-/**
- * 集約済み区間列から日本語の乗降・乗換案内ステップ列を生成する
- */
+/** 集約済み区間列から日本語の乗降・乗換案内ステップ列を生成する */
 export declare function buildTransitSteps(
   builtLegs: readonly BuiltLegItem[],
 ): RouteGuidanceStep[];

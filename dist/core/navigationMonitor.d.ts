@@ -1,6 +1,4 @@
-/**
- * ライブナビゲーションの逸脱監視（時間基準自動再探索判定）および表示フォーマット補助
- */
+/** ライブナビゲーションの逸脱監視（時間基準自動再探索判定）および表示フォーマット補助 */
 import type { RoutePlan, RouteProgress } from "./types.js";
 /** 自動再探索を発動する経路逸脱距離しきい値（メートル） */
 export declare const AUTO_REROUTE_DEVIATION_THRESHOLD_M = 35;

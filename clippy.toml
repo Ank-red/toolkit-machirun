@@ -1,0 +1,18 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+doc-valid-idents = [
+  "GeoJSON",
+  "GitHub",
+  "JavaScript",
+  "Mercator",
+  "OpenVR",
+  "OSCQuery",
+  "SteamVR",
+  "Tauri",
+  "TypeScript",
+  "VRChat",
+  "WebCrypto",
+  "WebView",
+  "WebView2",
+  "..",
+]

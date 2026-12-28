@@ -1,22 +1,20 @@
 /**
  * 地図背景（グリッド／画像／XYZ タイル）およびスケールバー描画モジュール
  *
- * `mapCanvasRenderer.ts` 内部用。回転時は画像・タイル・グリッド層のみ
- * 単一回転変換を適用し、ベクター層との二重回転を防ぐ。
+ * `mapCanvasRenderer.ts` 内部用。回転時は画像・タイル・グリッド層のみ 単一回転変換を適用し、ベクター層との二重回転を防ぐ。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import {
+  computeViewportMetersPerPixel,
   computeVisibleXyzTiles,
   expandTileUrlTemplate,
   projectGeoToScreen,
 } from "./geo.ts";
-import { MAP_FONT_FAMILY } from "./mapCanvasLabels.ts";
-
-// ─── ② 型インポート ─────────────────────────────────────────
-
 import type { TileCoord } from "./geo.ts";
+// ─── ② 型インポート ─────────────────────────────────────────
+import { MAP_FONT_FAMILY } from "./mapCanvasLabels.ts";
 import type { GeoBounds, MapBackgroundConfig, MapViewport } from "./types.ts";
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
@@ -152,18 +150,14 @@ export function computeOverzoomTileCrop(
   };
 }
 
-/**
- * ビューポートから正規化済みの回転角（度）を取り出す
- */
+/** ビューポートから正規化済みの回転角（度）を取り出す */
 export function getBearingDeg(vp: MapViewport): number {
   return vp.bearingDeg !== undefined && Number.isFinite(vp.bearingDeg)
     ? vp.bearingDeg
     : 0;
 }
 
-/**
- * 背景層（グリッド／単一画像／XYZ タイル）を単一回転変換下で描画する
- */
+/** 背景層（グリッド／単一画像／XYZ タイル）を単一回転変換下で描画する */
 export function drawMapBackground(params: CanvasBackgroundDrawParams): void {
   const { ctx, viewport, background, theme } = params;
   if (background.kind === "none") {
@@ -295,19 +289,14 @@ export function drawMapBackground(params: CanvasBackgroundDrawParams): void {
   });
 }
 
-/**
- * 左下に縮尺スケールバーをスクリーン水平で描画する
- */
+/** 左下に縮尺スケールバーをスクリーン水平で描画する */
 export function drawMapScaleBar(
   ctx: CanvasRenderingContext2D,
   vp: MapViewport,
   theme: CanvasThemeColors,
 ): void {
   if (vp.widthPx < 180 || vp.heightPx < 120) return;
-  const tileSize = vp.tileSize ?? 256;
-  const cosLat = Math.max(0.05, Math.cos((vp.center.lat * Math.PI) / 180));
-  const metersPerPx =
-    ((156543.03392 * cosLat) / 2 ** vp.zoom) * (256 / tileSize);
+  const metersPerPx = computeViewportMetersPerPixel(vp);
   if (!Number.isFinite(metersPerPx) || metersPerPx <= 0) return;
 
   let chosenM: number = SCALE_BAR_CANDIDATES_M[0];
@@ -553,6 +542,16 @@ interface TileCropDrawParams {
   readonly alpha: number;
 }
 
+function resolvePositiveDimension(
+  primary: number,
+  secondary: number,
+  fallback: number,
+): number {
+  if (primary > 0) return primary;
+  if (secondary > 0) return secondary;
+  return fallback;
+}
+
 function drawTileWithCrop(params: TileCropDrawParams): void {
   const {
     ctx,
@@ -566,18 +565,16 @@ function drawTileWithCrop(params: TileCropDrawParams): void {
   ctx.save();
   ctx.globalAlpha = alpha;
   if (sourceCoord.z < targetCoord.z) {
-    const imgW =
-      image.naturalWidth > 0
-        ? image.naturalWidth
-        : image.width > 0
-          ? image.width
-          : fallbackTileSize;
-    const imgH =
-      image.naturalHeight > 0
-        ? image.naturalHeight
-        : image.height > 0
-          ? image.height
-          : fallbackTileSize;
+    const imgW = resolvePositiveDimension(
+      image.naturalWidth,
+      image.width,
+      fallbackTileSize,
+    );
+    const imgH = resolvePositiveDimension(
+      image.naturalHeight,
+      image.height,
+      fallbackTileSize,
+    );
     const crop = computeOverzoomTileCrop(targetCoord, sourceCoord, imgW, imgH);
     if (crop) {
       ctx.drawImage(

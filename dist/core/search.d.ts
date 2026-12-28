@@ -35,17 +35,6 @@ export interface FindNearestPlaceOptions {
 type CategoryResolver = (
   category: MapLayerCategory | (string & {}) | undefined,
 ) => CategoryVisualSpec;
-/**
- * 表示・非表示を問わず全レイヤー横断で地図地物を検索する
- *
- * 施設名・`RouteName`・`BusStopName`・レイヤー名・カテゴリラベルに対して
- * 完全一致 > 前方一致 > 部分一致でスコアリングし、同点時は基準点距離昇順で整列する。
- *
- * @param layers 検索対象の全レイヤー配列
- * @param resolveCategory カテゴリ仕様解決関数
- * @param options 検索クエリ・カテゴリ・基準座標・上限件数
- * @returns スコア降順の `MapSearchResult` 配列
- */
 export declare function searchMapFeaturesWithResolver(
   layers: readonly MapLayerSource[],
   resolveCategory: CategoryResolver,
@@ -54,9 +43,8 @@ export declare function searchMapFeaturesWithResolver(
 /**
  * スクリーンクリック位置の最寄り施設を解決する（建物ポリゴン→非表示 POI 逆引き対応）
  *
- * 可視レイヤーに一致が無い場合や可視の建物ポリゴンのみにヒットした場合、
- * `includeHiddenPois` が有効なら建物内部またはクリック近傍にある非表示 POI の
- * `Point` 地物を逆引きして返す。
+ * 可視レイヤーに一致が無い場合や可視の建物ポリゴンのみにヒットした場合、 `includeHiddenPois`
+ * が有効なら建物内部またはクリック近傍にある非表示 POI の `Point` 地物を逆引きして返す。
  *
  * @param pointPx クリックされたスクリーン座標
  * @param layers 全レイヤー配列（可視・非表示混在可）

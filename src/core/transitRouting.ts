@@ -1,9 +1,8 @@
 /**
  * 公共交通（`transit`）動的マルチモーダル経路探索モジュール（`routing.ts` 内部用）
  *
- * `bus-route` 線分レイヤーと `bus-stop` 点レイヤーから動的に停留所・路線エッジを
- * 構築し、道路グラフ上の徒歩区間（`1.35 m/s`）およびバス乗車区間（`8.5 m/s`、
- * 初回乗車ペナルティ `75s`・乗換ペナルティ `90s`）を組み合わせた時間最適経路を返す。
+ * `bus-route` 線分レイヤーと `bus-stop` 点レイヤーから動的に停留所・路線エッジを 構築し、道路グラフ上の徒歩区間（`1.35
+ * m/s`）およびバス乗車区間（`8.5 m/s`、 初回乗車ペナルティ `75s`・乗換ペナルティ `90s`）を組み合わせた時間最適経路を返す。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
@@ -24,9 +23,7 @@ import {
   extractTransitStops,
   slicePolylineByDistance,
 } from "./transitGraphData.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type { TransitEdge, TransitStop } from "./transitGraphData.ts";
 import type {
   MapLayerSource,
@@ -84,8 +81,7 @@ export interface TransitRouteBuildResult {
 /**
  * 道路グラフ＋バス路線／停留所レイヤーから時間最適マルチモーダル経路を探索する
  *
- * バス路線または停留所が 1 本の乗車エッジも形成できない場合は `null` を返し、
- * 呼び出し元の道路徒歩フォールバックへ委ねる。
+ * バス路線または停留所が 1 本の乗車エッジも形成できない場合は `null` を返し、 呼び出し元の道路徒歩フォールバックへ委ねる。
  *
  * @param graph 道路グラフ（起終点仮想ノード分割済み）
  * @param startNodeId 出発ノード ID

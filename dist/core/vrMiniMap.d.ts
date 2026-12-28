@@ -1,20 +1,11 @@
 /**
  * VR ミニマップ用自動ズームビューポート算出・オフスクリーン描画モジュール
  *
- * 進行方向上（Heading-Up）の前方バイアス中心計算、道なり巡航／交差点接近の
- * 滑らかな自動ズーム補間、およびサイズ別キャッシュ付きオフスクリーン Canvas による
- * 高コントラスト PNG DataURL / Base64 出力を提供する。
+ * 進行方向上（Heading-Up）の前方バイアス中心計算、道なり巡航／交差点接近の 滑らかな自動ズーム補間、およびサイズ別キャッシュ付きオフスクリーン
+ * Canvas による 高コントラスト PNG DataURL / Base64 出力を提供する。
  */
-import { renderMapCanvasFrame } from "./mapCanvasRenderer.js";
-import {
-  clearMiniMapCanvasCache,
-  DEFAULT_VR_MINIMAP_THEME,
-  filterMiniMapLayers,
-  renderNavigationMiniMapDataUrl,
-  renderNavigationMiniMapPngBase64,
-  renderNavigationMiniMapRgba,
-} from "./vrMiniMapRender.js";
 import type { CanvasThemeColors } from "./mapCanvasBackground.js";
+import { renderMapCanvasFrame } from "./mapCanvasRenderer.js";
 import type { MapCanvasRenderParams } from "./mapCanvasRenderer.js";
 import type {
   MapViewport,
@@ -23,6 +14,14 @@ import type {
   RouteProgress,
   WorldCoordinateTransform,
 } from "./types.js";
+import {
+  clearMiniMapCanvasCache,
+  DEFAULT_VR_MINIMAP_THEME,
+  filterMiniMapLayers,
+  renderNavigationMiniMapDataUrl,
+  renderNavigationMiniMapPngBase64,
+  renderNavigationMiniMapRgba,
+} from "./vrMiniMapRender.js";
 import type {
   NavigationMiniMapRgbaResult,
   RenderNavigationMiniMapOptions,
@@ -89,14 +88,12 @@ export interface AutoZoomMiniMapViewportOptions {
   readonly tileSize?: number;
 }
 /**
- * 進行方向上（Heading-Up）の前方バイアス中心と交差点接近対応の自動ズームを持つ
- * VR ミニマップ用 `MapViewport` を算出する
+ * 進行方向上（Heading-Up）の前方バイアス中心と交差点接近対応の自動ズームを持つ VR ミニマップ用 `MapViewport` を算出する
  *
  * - 回転角 `bearingDeg` は `headingUp === false` のとき `0`、それ以外は
  *   `position.yawDeg`（有効時）→ 経路進行方向接線角 → `0` の優先順で決定する。
- * - 道なり巡航時は前方可視距離 `130m` を基準に拡大し、次交差点まで `250m` 以内に
- *   接近すると `250m → 190m` の遷移帯で滑らかに交差点＋旋回先 `30m` 地点が
- *   画面内へ収まる距離へ補間する。
+ * - 道なり巡航時は前方可視距離 `130m` を基準に拡大し、次交差点まで `250m` 以内に 接近すると `250m → 190m`
+ *   の遷移帯で滑らかに交差点＋旋回先 `30m` 地点が 画面内へ収まる距離へ補間する。
  * - `previousZoom` 指定時は指数平滑（既定係数 `0.35`）を適用し、`[15.2, 18.6]` へクランプする。
  * - 現在地がミニマップ上から約 `70%` の位置に来るよう、中心を前方へ `0.20 * visibleHeightM` シフトする。
  *

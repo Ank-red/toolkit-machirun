@@ -1,4 +1,6 @@
 node_modules/
+/target
+Cargo.lock
 dist-playground/
 .worktrees/
 *.local.json

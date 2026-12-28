@@ -1,13 +1,13 @@
 {
   "name": "@ankred/toolkit-machirun",
-  "appTitle": "ANKRED Toolkit Machirun",
+  "version": "1.1.2-pre.1",
   "private": false,
-  "publishConfig": {
-    "access": "public"
-  },
-  "version": "1.1.1",
-  "type": "module",
   "description": "ANKRED Machirun 共通地図・経路探索・位置追跡・E2EE テレメトリ基盤",
+  "homepage": "https://github.com/Ank-red/toolkit-machirun",
+  "bugs": {
+    "url": "https://github.com/Ank-red/toolkit-machirun/issues"
+  },
+  "license": "MPL-2.0",
   "author": {
     "name": "ANKRED",
     "url": "https://ank.red",
@@ -16,21 +16,17 @@
       "misskey": "https://misskey.io/@Ankred"
     }
   },
-  "homepage": "https://github.com/Ank-red/toolkit-machirun",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Ank-red/toolkit-machirun.git"
   },
-  "bugs": {
-    "url": "https://github.com/Ank-red/toolkit-machirun/issues"
-  },
-  "license": "MPL-2.0",
-  "sideEffects": false,
   "files": [
     "dist",
     "LICENSE",
     "README.md"
   ],
+  "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -78,6 +74,9 @@
       "default": "./dist/svelte.js"
     }
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "dev": "bun --bun vite",
     "build": "bun --bun vite build",
@@ -90,10 +89,17 @@
     "changelog": "ank-changelog",
     "release": "ank-release"
   },
-  "toolkitDev": {
-    "release": {
-      "changelogFile": "README/CHANGELOG.md"
-    }
+  "devDependencies": {
+    "@ankred/toolkit-dev": "^1.5.1",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/bun": "^1.5.0",
+    "beercss": "^5.0.4",
+    "knip": "^6.58.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6"
   },
   "peerDependencies": {
     "beercss": "^5.0.0",
@@ -107,16 +113,10 @@
       "optional": true
     }
   },
-  "devDependencies": {
-    "@ankred/toolkit-dev": "^1.5.0",
-    "@sveltejs/vite-plugin-svelte": "^7.4.0",
-    "@tsconfig/svelte": "^5.0.9",
-    "@types/bun": "^1.5.0",
-    "beercss": "^5.0.4",
-    "knip": "^6.58.0",
-    "svelte": "^5.63.0",
-    "svelte-check": "^4.8.2",
-    "typescript": "^6.0.3",
-    "vite": "^8.4.6"
+  "appTitle": "ANKRED Toolkit Machirun",
+  "toolkitDev": {
+    "release": {
+      "changelogFile": "README/CHANGELOG.md"
+    }
   }
 }

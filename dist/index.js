@@ -9,6 +9,7 @@ export {
 export {
   boundsIntersect,
   computeGeoBoundsFromFeatures,
+  computeViewportMetersPerPixel,
   computeVisibleXyzTiles,
   convertWorldGeoJsonToCrs84,
   DEFAULT_MAX_XYZ_TILES,

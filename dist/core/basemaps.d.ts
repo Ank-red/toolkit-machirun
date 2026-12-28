@@ -1,8 +1,8 @@
 /**
  * 地図背景レイヤー定義（`MapBasemapEntry`）の検証・正規化・変換モジュール
  *
- * `{z}/{x}/{y}`・`{-y}` タイルテンプレート検証、`.avif` / `.webp` / `.png` /
- * `.jpg` / `.jpeg` 画像拡張子チェック、危険スキーム遮断を一元管理する。
+ * `{z}/{x}/{y}`・`{-y}` タイルテンプレート検証、`.avif` / `.webp` / `.png` / `.jpg` /
+ * `.jpeg` 画像拡張子チェック、危険スキーム遮断を一元管理する。
  */
 import type {
   GeoBounds,
@@ -57,7 +57,5 @@ export declare function resolveActiveBasemapId(
 export declare function basemapToBackgroundConfig(
   entry: MapBasemapEntry | undefined | null,
 ): MapBackgroundConfig;
-/**
- * `GeoBounds` が有限かつ逆転していないか検証する
- */
+/** `GeoBounds` が有限かつ逆転していないか検証する */
 export declare function isValidBasemapGeoBounds(raw: unknown): raw is GeoBounds;

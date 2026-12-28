@@ -1,16 +1,13 @@
 /**
  * 地図ラベルキュー・2D AABB 衝突回避モジュール（`mapCanvasRenderer.ts` 内部用）
  *
- * 回転時もスクリーン水平を維持したまま優先度順で計測・配置し、
- * 重なり合う下位優先度ラベルを自動的に省略する。
+ * 回転時もスクリーン水平を維持したまま優先度順で計測・配置し、 重なり合う下位優先度ラベルを自動的に省略する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import { projectGeoToScreen } from "./geo.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   GeoPosition,
   MapFeatureProperties,
@@ -175,8 +172,7 @@ interface PlacedLabelRecord {
 /**
  * 施設カテゴリと属性からズーム連動ラベル表示ティアを解決する
  *
- * 駅・市役所・病院・港等のランドマークや鉄道拠点は低〜中倍率から表示し、
- * 商業施設・一般店舗は中倍率、バス停・入口・詳細ラベルは高倍率から表示する。
+ * 駅・市役所・病院・港等のランドマークや鉄道拠点は低〜中倍率から表示し、 商業施設・一般店舗は中倍率、バス停・入口・詳細ラベルは高倍率から表示する。
  *
  * @param category 解決済みレイヤーカテゴリ
  * @param properties 地物属性辞書
@@ -265,9 +261,7 @@ function computeLabelAabb(
   };
 }
 
-/**
- * 優先度順・2D AABB 衝突回避付きの水平ラベル描画キュー
- */
+/** 優先度順・2D AABB 衝突回避付きの水平ラベル描画キュー */
 export class CanvasLabelQueue {
   readonly #candidates: CanvasLabelCandidate[] = [];
   readonly #viewportWidthPx: number | undefined;
@@ -294,9 +288,7 @@ export class CanvasLabelQueue {
         : undefined;
   }
 
-  /**
-   * 描画候補ラベルをキューへ追加する（画面寸法指定時は余白 `140px` 外を事前除外する）
-   */
+  /** 描画候補ラベルをキューへ追加する（画面寸法指定時は余白 `140px` 外を事前除外する） */
   add(candidate: CanvasLabelCandidate): void {
     const text = candidate.text.trim();
     if (text.length === 0) return;
@@ -413,8 +405,8 @@ export class CanvasLabelQueue {
 /**
  * 折れ線の画面投影弧長 50% 位置へ線ラベル候補を追加する
  *
- * 画面上の累積長が `MIN_LINE_LABEL_LENGTH_PX` 未満（かつ未選択）の短線分は抑制する。
- * 道路ラベルは `dedupeGroup: "road"` と `minSameTextDistancePx: 220` で同名重複を抑える
+ * 画面上の累積長が `MIN_LINE_LABEL_LENGTH_PX` 未満（かつ未選択）の短線分は抑制する。 道路ラベルは `dedupeGroup:
+ * "road"` と `minSameTextDistancePx: 220` で同名重複を抑える
  * （選択中の道路ラベルは距離免除しつつ配置記録へ残して周囲の重複を抑止する）。
  */
 /** `enqueueLineLabel` の入力パラメータ */

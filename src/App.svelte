@@ -1,4 +1,15 @@
 <script lang="ts">
+  import type {
+    GeoPoint,
+    MapBackgroundConfig,
+    MapFeatureCollection,
+    MapFeatureHit,
+    MapLayerSource,
+    PositionSample,
+    RouteEndpointOption,
+    RoutePlan,
+    WorldCoordinateTransform,
+  } from "./core/types.ts";
   import {
     buildRoadGraphFromGeoJson,
     evaluateRouteProgress,
@@ -11,17 +22,6 @@
     MapLayerPanel,
     MapRoutePanel,
   } from "./svelte.ts";
-  import type {
-    GeoPoint,
-    MapBackgroundConfig,
-    MapFeatureCollection,
-    MapFeatureHit,
-    MapLayerSource,
-    PositionSample,
-    RouteEndpointOption,
-    RoutePlan,
-    WorldCoordinateTransform,
-  } from "./core/types.ts";
 
   const SAMPLE_TRANSFORM: WorldCoordinateTransform = {
     originX: 0,

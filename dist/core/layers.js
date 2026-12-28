@@ -273,10 +273,7 @@ function parseProperties(raw, index) {
     }
     clean[key] = raw[key];
   }
-  const safeObj = {};
-  for (const key of Object.keys(clean)) {
-    safeObj[key] = clean[key];
-  }
+  const safeObj = { ...clean };
   return safeObj;
 }
 function parseGeometry(raw, index, enforceLonLatBounds) {
@@ -411,50 +408,67 @@ function normalizeManifestV2(raw, manifestUrl) {
   };
   return result;
 }
+function parseLegacyManifestLayerItem(item, idx) {
+  if (typeof item === "string") {
+    return { id: item };
+  }
+  if (isPlainRecord(item) && typeof item.id === "string") {
+    return item;
+  }
+  throw new Error(`v1 マニフェストの layers[${idx}] が不正です。`);
+}
+function resolveLegacyLayerCategory(legacyCategory, metaCategory) {
+  if (isMapLayerCategory(legacyCategory)) return legacyCategory;
+  if (isMapLayerCategory(metaCategory)) return metaCategory;
+  return "custom";
+}
+function resolveLegacyLayerUrl(params) {
+  const { legacy, metaUrl, idx, baseUrl, options } = params;
+  const encodedId = encodeURIComponent(legacy.id);
+  const fallbackUrl =
+    options.legacyBaseUrl === undefined && options.manifestUrl
+      ? `./${encodedId}.geojson`
+      : `${baseUrl.replace(/\/$/, "")}/${encodedId}.geojson`;
+  const candidateUrl = legacy.url ?? legacy.file ?? metaUrl ?? fallbackUrl;
+  return assertSafeMapAssetUrl(
+    candidateUrl,
+    `layers[${idx}].url`,
+    options.manifestUrl,
+  );
+}
+function convertLegacyLayerEntry(item, idx, baseUrl, options) {
+  const legacy = parseLegacyManifestLayerItem(item, idx);
+  const meta = options.resolveLegacyLayerMeta?.(legacy.id);
+  const category = resolveLegacyLayerCategory(legacy.category, meta?.category);
+  const spec = MAP_CATEGORY_SPECS[category];
+  const url = resolveLegacyLayerUrl({
+    legacy,
+    metaUrl: meta?.url,
+    idx,
+    baseUrl,
+    options,
+  });
+  return {
+    id: legacy.id,
+    name: legacy.name ?? meta?.name ?? legacy.id,
+    category,
+    url,
+    defaultVisible:
+      legacy.visible ?? meta?.defaultVisible ?? spec.defaultVisible,
+    color: legacy.color ?? meta?.color ?? spec.defaultColor,
+    zIndex: meta?.zIndex ?? spec.zIndex,
+    ...(meta?.description ? { description: meta.description } : {}),
+    ...(meta?.featureCount !== undefined
+      ? { featureCount: meta.featureCount }
+      : {}),
+  };
+}
 function normalizeManifestV1(raw, options) {
   const baseUrl = options.legacyBaseUrl ?? "/";
   const layersRaw = raw.layers;
-  const layers = layersRaw.map((item, idx) => {
-    const legacy =
-      typeof item === "string"
-        ? { id: item }
-        : isPlainRecord(item) && typeof item.id === "string"
-          ? item
-          : (() => {
-              throw new Error(`v1 マニフェストの layers[${idx}] が不正です。`);
-            })();
-    const meta = options.resolveLegacyLayerMeta?.(legacy.id);
-    const category = isMapLayerCategory(legacy.category)
-      ? legacy.category
-      : isMapLayerCategory(meta?.category)
-        ? meta.category
-        : "custom";
-    const spec = MAP_CATEGORY_SPECS[category];
-    const fallbackUrl =
-      options.legacyBaseUrl === undefined && options.manifestUrl
-        ? `./${encodeURIComponent(legacy.id)}.geojson`
-        : `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(legacy.id)}.geojson`;
-    const candidateUrl = legacy.url ?? legacy.file ?? meta?.url ?? fallbackUrl;
-    const url = assertSafeMapAssetUrl(
-      candidateUrl,
-      `layers[${idx}].url`,
-      options.manifestUrl,
-    );
-    return {
-      id: legacy.id,
-      name: legacy.name ?? meta?.name ?? legacy.id,
-      category,
-      url,
-      defaultVisible:
-        legacy.visible ?? meta?.defaultVisible ?? spec.defaultVisible,
-      color: legacy.color ?? meta?.color ?? spec.defaultColor,
-      zIndex: meta?.zIndex ?? spec.zIndex,
-      ...(meta?.description ? { description: meta.description } : {}),
-      ...(meta?.featureCount !== undefined
-        ? { featureCount: meta.featureCount }
-        : {}),
-    };
-  });
+  const layers = layersRaw.map((item, idx) =>
+    convertLegacyLayerEntry(item, idx, baseUrl, options),
+  );
   return {
     schemaVersion: 2,
     generatedAt:

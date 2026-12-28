@@ -57,45 +57,27 @@ export interface GuidanceHop {
   /** 所要時間（秒） */
   readonly durationSec: number;
 }
-/**
- * 現在位置から経路計画上の進捗（残り距離・次案内距離・スナップ先 `edgeId`・逸脱判定）を評価する
- *
- * 標高差を考慮して最寄りポリラインセグメントを選定し、該当セグメントの実際の `edgeId` を返す。
- *
- * @param position 現在位置（ワールド座標）
- * @param plan 追従中の経路計画
- * @param options 逸脱・到着閾値
- * @returns 進捗評価結果
- */
 export declare function evaluateRouteProgress(
   position: WorldPoint,
   plan: RoutePlan,
   options?: EvaluateRouteProgressOptions,
 ): RouteProgress;
-/**
- * 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する
- */
+/** 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する */
 export declare function computeHeadingDeg(
   from: WorldPoint,
   to: WorldPoint,
 ): number;
-/**
- * 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する
- */
+/** 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する */
 export declare function classifyTurnManeuver(
   turnAngleDeg: number,
 ): RouteGuidanceManeuver;
-/**
- * 経路ホップ列からターンバイターン案内ステップ（マイクロステップ統合済み）を生成する
- */
+/** 経路ホップ列からターンバイターン案内ステップ（マイクロステップ統合済み）を生成する */
 export declare function buildGuidanceStepsFromHops(
   hops: readonly GuidanceHop[],
   nodeMap: Map<string, RoadNode>,
   mode: TravelMode,
 ): RouteGuidanceStep[];
-/**
- * 2 つの角度の最短符号付き差分（-180 〜 180）を返す
- */
+/** 2 つの角度の最短符号付き差分（-180 〜 180）を返す */
 export declare function shortestAngleDiffDeg(
   fromDeg: number,
   toDeg: number,

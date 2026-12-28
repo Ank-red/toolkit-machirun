@@ -1,15 +1,24 @@
-# ANKRED Toolkit Machirun (`@ankred/toolkit-machirun`)
+# ANKRED Toolkit Machirun (`@ankred/toolkit-machirun` / `toolkit-machirun`)
 
-複数アプリケーション間で共通利用できる **地図描画・座標変換・GeoJSON 検証・経路探索・位置追跡・E2EE テレメトリ** 基盤ライブラリです。特定ワールドや路線に依存しない汎用 API と BeerCSS v5 + Svelte 5 コンポーネントを提供します。
+複数アプリケーション間で共通利用できる **地図描画・座標変換・GeoJSON 検証・経路探索・位置追跡・E2EE テレメトリ・ローカル OSC 受信（OSCQuery 動的ポート＋共有リレー）・テレメトリ単一送信オーナー調停** 基盤ライブラリです。特定ワールドや路線に依存しない汎用 API と BeerCSS v5 + Svelte 5 コンポーネント、およびデスクトップ（Tauri / Rust）バックエンド向けクレートを提供します。
 
 ## インストール
+
+### TypeScript / Svelte (`@ankred/toolkit-machirun`)
 
 ```json
 {
   "dependencies": {
-    "@ankred/toolkit-machirun": "^1.0.0-pre.1"
+    "@ankred/toolkit-machirun": "^1.1.1"
   }
 }
+```
+
+### Rust (`toolkit-machirun`)
+
+```toml
+[dependencies]
+toolkit-machirun = "1.1"
 ```
 
 ## サブパス一覧

@@ -1,5 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { projectGeoToScreen, worldToGeo } from "../src/core/geo.ts";
+import {
+  computeViewportMetersPerPixel,
+  projectGeoToScreen,
+  worldToGeo,
+} from "../src/core/geo.ts";
+import { hitTestMapFeatures } from "../src/core/geoHitTest.ts";
+import { isDarkColor } from "../src/core/mapCanvasRenderer.ts";
+import type {
+  MapLayerSource,
+  RoadGraph,
+  RoutePlan,
+  WorldCoordinateTransform,
+} from "../src/core/types.ts";
 import {
   clearMiniMapCanvasCache,
   computeAutoZoomMiniMapViewport,
@@ -7,14 +19,6 @@ import {
   renderMapCanvasFrame,
   renderNavigationMiniMapDataUrl,
 } from "../src/vr-minimap/index.ts";
-import { isDarkColor } from "../src/core/mapCanvasRenderer.ts";
-
-import type {
-  MapLayerSource,
-  RoadGraph,
-  RoutePlan,
-  WorldCoordinateTransform,
-} from "../src/core/types.ts";
 
 const SYNTHETIC_TRANSFORM: WorldCoordinateTransform = {
   originX: 0,
@@ -638,5 +642,150 @@ describe("mapCanvasRenderer: トンネル下層・長破線・透過描画", () 
       },
     });
     expect(vpLap2.zoom).toBeLessThan(vpLap1Ref.zoom);
+  });
+
+  test("widthM 指定道路はズーム連動のワールド実寸幅で描画・当たり判定され、太幅トンネルでも破線隙間を維持する", () => {
+    const wideLayer: MapLayerSource = {
+      entry: {
+        id: "roads",
+        name: "道路",
+        category: "road",
+        url: "/roads.geojson",
+      },
+      visible: true,
+      collection: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            id: "wide-boulevard",
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [136.0, 36.0],
+                [136.001, 36.0],
+              ],
+            },
+            properties: {
+              roadClass: "arterial",
+              structure: "surface",
+              widthM: 18,
+              color: "#44aaff",
+            },
+          },
+          {
+            type: "Feature",
+            id: "narrow-alley",
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [136.0, 36.0004],
+                [136.001, 36.0004],
+              ],
+            },
+            properties: {
+              roadClass: "street",
+              structure: "surface",
+              widthM: 4,
+              color: "#88ccff",
+            },
+          },
+          {
+            type: "Feature",
+            id: "wide-tunnel",
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [136.0, 35.9996],
+                [136.001, 35.9996],
+              ],
+            },
+            properties: {
+              roadClass: "arterial",
+              structure: "tunnel",
+              widthM: 14,
+              color: "#ff8844",
+            },
+          },
+        ],
+      },
+    };
+
+    const highZoomVp = {
+      center: { lon: 136.0005, lat: 36.0 },
+      zoom: 17.5,
+      widthPx: 600,
+      heightPx: 600,
+    };
+    const mPerPxHigh = computeViewportMetersPerPixel(highZoomVp);
+    const highRec = createRecordingCanvasContext(1);
+    renderMapCanvasFrame({
+      ctx: highRec.ctx,
+      viewport: highZoomVp,
+      theme: DEFAULT_VR_MINIMAP_THEME,
+      background: { kind: "none" },
+      layers: [wideLayer],
+      selectedFeature: null,
+      routePlan: null,
+      position: null,
+      getBackgroundImage: () => null,
+      getTileImage: () => null,
+    });
+
+    const boulevardCore = highRec.strokes.find(
+      (s) => s.strokeStyle === "#44aaff",
+    );
+    const alleyCore = highRec.strokes.find((s) => s.strokeStyle === "#88ccff");
+    const tunnelCore = highRec.strokes.find((s) => s.strokeStyle === "#ff8844");
+    expect(boulevardCore).toBeDefined();
+    expect(alleyCore).toBeDefined();
+    expect(tunnelCore).toBeDefined();
+    expect(boulevardCore!.lineWidth).toBeCloseTo(18 / mPerPxHigh, 2);
+    expect(alleyCore!.lineWidth).toBeCloseTo(4 / mPerPxHigh, 2);
+    expect(boulevardCore!.lineWidth).toBeGreaterThan(alleyCore!.lineWidth * 4);
+    // 丸キャップ（両側計 lineWidth 分）でも隙間が潰れないよう gap > lineWidth を満たす
+    expect(tunnelCore!.lineDash[1]!).toBeGreaterThan(tunnelCore!.lineWidth);
+
+    // 18m 大通り（zoom 17.5 で半幅約 13.2px）の中心から 15px 離れた路面端クリックでもヒットし、遠方 22px は外れる
+    const centerScreen = projectGeoToScreen(
+      { lon: 136.0005, lat: 36.0 },
+      highZoomVp,
+    );
+    const edgeHit = hitTestMapFeatures(
+      { x: centerScreen.x, y: centerScreen.y + 15 },
+      [wideLayer],
+      highZoomVp,
+      { thresholdPx: 12 },
+    );
+    expect(edgeHit?.feature.id).toBe("wide-boulevard");
+    const outsideHit = hitTestMapFeatures(
+      { x: centerScreen.x, y: centerScreen.y + 22 },
+      [wideLayer],
+      highZoomVp,
+      { thresholdPx: 12 },
+    );
+    expect(outsideHit).toBeNull();
+
+    // 広域低ズーム時は極細にならず種別最小視認幅へクランプされる
+    const lowZoomVp = { ...highZoomVp, zoom: 11 };
+    const lowRec = createRecordingCanvasContext(1);
+    renderMapCanvasFrame({
+      ctx: lowRec.ctx,
+      viewport: lowZoomVp,
+      theme: DEFAULT_VR_MINIMAP_THEME,
+      background: { kind: "none" },
+      layers: [wideLayer],
+      selectedFeature: null,
+      routePlan: null,
+      position: null,
+      getBackgroundImage: () => null,
+      getTileImage: () => null,
+    });
+    const lowBoulevard = lowRec.strokes.find(
+      (s) => s.strokeStyle === "#44aaff",
+    );
+    const lowAlley = lowRec.strokes.find((s) => s.strokeStyle === "#88ccff");
+    expect(lowBoulevard?.lineWidth).toBeCloseTo(3.6, 3);
+    expect(lowAlley?.lineWidth).toBeCloseTo(2.4, 3);
   });
 });

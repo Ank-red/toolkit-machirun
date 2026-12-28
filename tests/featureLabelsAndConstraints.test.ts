@@ -1,6 +1,6 @@
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, test } from "bun:test";
 import { searchMapFeatures } from "../src/core/layers.ts";
 import {
   clampCenterToMaxBounds,
@@ -14,8 +14,8 @@ import {
 } from "../src/core/mapCanvasLabels.ts";
 import { renderMapCanvasFrame } from "../src/core/mapCanvasRenderer.ts";
 import { buildRoadGraphFromGeoJson } from "../src/core/routing.ts";
-import { DEFAULT_VR_MINIMAP_THEME } from "../src/core/vrMiniMap.ts";
 import type { GeoBounds, MapLayerSource } from "../src/core/types.ts";
+import { DEFAULT_VR_MINIMAP_THEME } from "../src/core/vrMiniMap.ts";
 
 const ROOT_DIR = path.resolve(import.meta.dir, "..");
 

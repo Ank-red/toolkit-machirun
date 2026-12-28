@@ -12,11 +12,10 @@ import {
   projectPointToSegment2D,
   ROUTING_EPSILON,
 } from "./roadGraph.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   GeoPosition,
+  MapGeometry,
   MapLayerSource,
   RouteGuidanceStep,
   RouteLeg,
@@ -82,9 +81,7 @@ export interface BuiltLegItem {
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
-/**
- * レイヤー群から停留所（`bus-stop` 点）を抽出する
- */
+/** レイヤー群から停留所（`bus-stop` 点）を抽出する */
 export function extractTransitStops(
   layers: readonly MapLayerSource[],
   transform?: WorldCoordinateTransform,
@@ -125,9 +122,7 @@ export function extractTransitStops(
   return stops;
 }
 
-/**
- * レイヤー群から路線（`bus-route` 線分）を抽出する
- */
+/** レイヤー群から路線（`bus-route` 線分）を抽出する */
 export function extractTransitLines(
   layers: readonly MapLayerSource[],
   transform?: WorldCoordinateTransform,
@@ -163,12 +158,7 @@ export function extractTransitLines(
         "#1565c0";
       const oneWay = props.oneWay === true;
 
-      const rawLines =
-        feature.geometry.type === "LineString"
-          ? [feature.geometry.coordinates]
-          : feature.geometry.type === "MultiLineString"
-            ? feature.geometry.coordinates
-            : [];
+      const rawLines = extractTransitGeometryLines(feature.geometry);
 
       rawLines.forEach((coords, partIdx) => {
         if (coords.length < 2) return;
@@ -187,9 +177,7 @@ export function extractTransitLines(
   return lines;
 }
 
-/**
- * 路線へ停留所を紐付け、累積距離順で重複除去して返す
- */
+/** 路線へ停留所を紐付け、累積距離順で重複除去して返す */
 export function attachStopsToLine(
   line: TransitLine,
   stops: readonly TransitStop[],
@@ -227,9 +215,7 @@ export function attachStopsToLine(
   return deduped;
 }
 
-/**
- * ポリラインを累積距離 `[startM, endM]` で切り出す
- */
+/** ポリラインを累積距離 `[startM, endM]` で切り出す */
 export function slicePolylineByDistance(
   polyline: readonly WorldPoint[],
   startM: number,
@@ -257,9 +243,7 @@ export function slicePolylineByDistance(
   return pts.length >= 2 ? pts : [polyline[0]!, polyline[polyline.length - 1]!];
 }
 
-/**
- * 探索エッジ列を同一手段・同一路線ごとの `RouteLeg` 群へ集約する
- */
+/** 探索エッジ列を同一手段・同一路線ごとの `RouteLeg` 群へ集約する */
 export function buildTransitLegs(
   edges: readonly TransitEdge[],
 ): BuiltLegItem[] {
@@ -332,9 +316,7 @@ export function buildTransitLegs(
   return legs;
 }
 
-/**
- * 集約済み区間列から日本語の乗降・乗換案内ステップ列を生成する
- */
+/** 集約済み区間列から日本語の乗降・乗換案内ステップ列を生成する */
 export function buildTransitSteps(
   builtLegs: readonly BuiltLegItem[],
 ): RouteGuidanceStep[] {
@@ -347,12 +329,7 @@ export function buildTransitSteps(
     const endPt = leg.points[leg.points.length - 1]!;
     if (leg.mode === "walking") {
       const nextLeg = builtLegs[i + 1]?.leg;
-      const instruction =
-        nextLeg?.mode === "transit" && nextLeg.departureStopName
-          ? `「${nextLeg.departureStopName}」まで歩きます`
-          : i === 0
-            ? "出発します"
-            : "目的地まで歩きます";
+      const instruction = formatTransitWalkingInstruction(nextLeg, i);
       steps.push({
         index: steps.length,
         maneuver: i === 0 ? "depart" : "straight",
@@ -423,6 +400,24 @@ export function buildTransitSteps(
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function extractTransitGeometryLines(
+  geometry: MapGeometry,
+): readonly (readonly GeoPosition[])[] {
+  if (geometry.type === "LineString") return [geometry.coordinates];
+  if (geometry.type === "MultiLineString") return geometry.coordinates;
+  return [];
+}
+
+function formatTransitWalkingInstruction(
+  nextLeg: RouteLeg | undefined,
+  stepIndex: number,
+): string {
+  if (nextLeg?.mode === "transit" && nextLeg.departureStopName) {
+    return `「${nextLeg.departureStopName}」まで歩きます`;
+  }
+  return stepIndex === 0 ? "出発します" : "目的地まで歩きます";
+}
 
 function projectPointOntoPolyline(
   point: WorldPoint,

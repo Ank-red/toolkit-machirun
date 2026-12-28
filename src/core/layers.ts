@@ -1,8 +1,7 @@
 /**
  * 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール
  *
- * プロトタイプ汚染キーや危険なアセット URL を入り口で遮断し、
- * v1 / v2 マニフェストを統一された `MapManifestV2` へ正規化する。
+ * プロトタイプ汚染キーや危険なアセット URL を入り口で遮断し、 v1 / v2 マニフェストを統一された `MapManifestV2` へ正規化する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
@@ -23,9 +22,7 @@ import {
   findNearestPlaceAtScreenPointWithResolver,
   searchMapFeaturesWithResolver,
 } from "./search.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   FindNearestPlaceOptions,
   SearchMapFeaturesOptions,
@@ -265,7 +262,7 @@ export function parseSafeGeoJson(
 }
 
 /**
- * v1 / v2 形式の地図マニフェストを統一 `MapManifestV2` へ正規化する
+ * V1 / v2 形式の地図マニフェストを統一 `MapManifestV2` へ正規化する
  *
  * @param raw 入力マニフェスト（JSON 文字列またはオブジェクト）
  * @param options レガシー v1 補完オプション
@@ -421,11 +418,8 @@ function parseProperties(raw: unknown, index: number): MapFeatureProperties {
     }
     clean[key] = raw[key];
   }
-  const safeObj: Record<string, unknown> = {};
-  for (const key of Object.keys(clean)) {
-    safeObj[key] = clean[key];
-  }
-  return safeObj as MapFeatureProperties;
+  const safeObj: MapFeatureProperties = { ...clean };
+  return safeObj;
 }
 
 function parseGeometry(
@@ -579,55 +573,92 @@ function normalizeManifestV2(
   return result;
 }
 
+function parseLegacyManifestLayerItem(
+  item: unknown,
+  idx: number,
+): LegacyMapLayerEntry {
+  if (typeof item === "string") {
+    return { id: item };
+  }
+  if (isPlainRecord(item) && typeof item.id === "string") {
+    return item as unknown as LegacyMapLayerEntry;
+  }
+  throw new Error(`v1 マニフェストの layers[${idx}] が不正です。`);
+}
+
+function resolveLegacyLayerCategory(
+  legacyCategory: unknown,
+  metaCategory: unknown,
+): MapLayerCategory {
+  if (isMapLayerCategory(legacyCategory)) return legacyCategory;
+  if (isMapLayerCategory(metaCategory)) return metaCategory;
+  return "custom";
+}
+
+function resolveLegacyLayerUrl(params: {
+  readonly legacy: LegacyMapLayerEntry;
+  readonly metaUrl: string | undefined;
+  readonly idx: number;
+  readonly baseUrl: string;
+  readonly options: NormalizeManifestOptions;
+}): string {
+  const { legacy, metaUrl, idx, baseUrl, options } = params;
+  const encodedId = encodeURIComponent(legacy.id);
+  const fallbackUrl =
+    options.legacyBaseUrl === undefined && options.manifestUrl
+      ? `./${encodedId}.geojson`
+      : `${baseUrl.replace(/\/$/, "")}/${encodedId}.geojson`;
+  const candidateUrl = legacy.url ?? legacy.file ?? metaUrl ?? fallbackUrl;
+  return assertSafeMapAssetUrl(
+    candidateUrl,
+    `layers[${idx}].url`,
+    options.manifestUrl,
+  );
+}
+
+function convertLegacyLayerEntry(
+  item: unknown,
+  idx: number,
+  baseUrl: string,
+  options: NormalizeManifestOptions,
+): MapLayerManifestEntry {
+  const legacy = parseLegacyManifestLayerItem(item, idx);
+  const meta = options.resolveLegacyLayerMeta?.(legacy.id);
+  const category = resolveLegacyLayerCategory(legacy.category, meta?.category);
+  const spec = MAP_CATEGORY_SPECS[category];
+  const url = resolveLegacyLayerUrl({
+    legacy,
+    metaUrl: meta?.url,
+    idx,
+    baseUrl,
+    options,
+  });
+
+  return {
+    id: legacy.id,
+    name: legacy.name ?? meta?.name ?? legacy.id,
+    category,
+    url,
+    defaultVisible:
+      legacy.visible ?? meta?.defaultVisible ?? spec.defaultVisible,
+    color: legacy.color ?? meta?.color ?? spec.defaultColor,
+    zIndex: meta?.zIndex ?? spec.zIndex,
+    ...(meta?.description ? { description: meta.description } : {}),
+    ...(meta?.featureCount !== undefined
+      ? { featureCount: meta.featureCount }
+      : {}),
+  };
+}
+
 function normalizeManifestV1(
   raw: Record<string, unknown>,
   options: NormalizeManifestOptions,
 ): MapManifestV2 {
   const baseUrl = options.legacyBaseUrl ?? "/";
   const layersRaw = raw.layers as unknown[];
-  const layers: MapLayerManifestEntry[] = layersRaw.map((item, idx) => {
-    const legacy: LegacyMapLayerEntry =
-      typeof item === "string"
-        ? { id: item }
-        : isPlainRecord(item) && typeof item.id === "string"
-          ? (item as unknown as LegacyMapLayerEntry)
-          : (() => {
-              throw new Error(`v1 マニフェストの layers[${idx}] が不正です。`);
-            })();
-
-    const meta = options.resolveLegacyLayerMeta?.(legacy.id);
-    const category = isMapLayerCategory(legacy.category)
-      ? legacy.category
-      : isMapLayerCategory(meta?.category)
-        ? meta.category
-        : "custom";
-    const spec = MAP_CATEGORY_SPECS[category];
-    const fallbackUrl =
-      options.legacyBaseUrl === undefined && options.manifestUrl
-        ? `./${encodeURIComponent(legacy.id)}.geojson`
-        : `${baseUrl.replace(/\/$/, "")}/${encodeURIComponent(legacy.id)}.geojson`;
-    const candidateUrl = legacy.url ?? legacy.file ?? meta?.url ?? fallbackUrl;
-    const url = assertSafeMapAssetUrl(
-      candidateUrl,
-      `layers[${idx}].url`,
-      options.manifestUrl,
-    );
-
-    return {
-      id: legacy.id,
-      name: legacy.name ?? meta?.name ?? legacy.id,
-      category,
-      url,
-      defaultVisible:
-        legacy.visible ?? meta?.defaultVisible ?? spec.defaultVisible,
-      color: legacy.color ?? meta?.color ?? spec.defaultColor,
-      zIndex: meta?.zIndex ?? spec.zIndex,
-      ...(meta?.description ? { description: meta.description } : {}),
-      ...(meta?.featureCount !== undefined
-        ? { featureCount: meta.featureCount }
-        : {}),
-    };
-  });
+  const layers = layersRaw.map((item, idx) =>
+    convertLegacyLayerEntry(item, idx, baseUrl, options),
+  );
 
   return {
     schemaVersion: 2,

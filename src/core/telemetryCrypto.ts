@@ -1,6 +1,4 @@
-/**
- * テレメトリ検証・丸め・WebCrypto 変換補助モジュール（`telemetry.ts` 内部用）
- */
+/** テレメトリ検証・丸め・WebCrypto 変換補助モジュール（`telemetry.ts` 内部用） */
 
 // ─── ② 型インポート ─────────────────────────────────────────
 
@@ -42,9 +40,7 @@ export interface BufferedTelemetrySample {
   readonly motionHint?: TelemetryMotionHint;
 }
 
-/**
- * 角度を `-180..180` へ正規化し `0.1°` 単位へ丸める（非有限値は `undefined`）
- */
+/** 角度を `-180..180` へ正規化し `0.1°` 単位へ丸める（非有限値は `undefined`） */
 export function normalizeTiltAngleDeg(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   const wrapped = (((value % 360) + 540) % 360) - 180;
@@ -52,9 +48,7 @@ export function normalizeTiltAngleDeg(value: unknown): number | undefined {
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
-/**
- * 座標 `(x, y, z)` が有効な 3D 空間境界ボックス内にあるか検証する
- */
+/** 座標 `(x, y, z)` が有効な 3D 空間境界ボックス内にあるか検証する */
 export function isWithinWorldBounds3D(
   x: number,
   y: number,
@@ -86,9 +80,7 @@ export function isWithinWorldBounds3D(
   return true;
 }
 
-/**
- * `WorldBounds3D` の各値が有限かつ `min <= max` か検証する
- */
+/** `WorldBounds3D` の各値が有限かつ `min <= max` か検証する */
 export function normalizeWorldBounds3D(
   bounds: WorldBounds3D | null | undefined,
 ): WorldBounds3D | null {
@@ -103,9 +95,15 @@ export function normalizeWorldBounds3D(
   ) {
     return null;
   }
-  const hasMinY = bounds.minY !== undefined && Number.isFinite(bounds.minY);
-  const hasMaxY = bounds.maxY !== undefined && Number.isFinite(bounds.maxY);
-  if (hasMinY && hasMaxY && bounds.minY! > bounds.maxY!) {
+  const minY =
+    typeof bounds.minY === "number" && Number.isFinite(bounds.minY)
+      ? bounds.minY
+      : undefined;
+  const maxY =
+    typeof bounds.maxY === "number" && Number.isFinite(bounds.maxY)
+      ? bounds.maxY
+      : undefined;
+  if (minY !== undefined && maxY !== undefined && minY > maxY) {
     return null;
   }
   return {
@@ -113,25 +111,21 @@ export function normalizeWorldBounds3D(
     maxX: bounds.maxX,
     minZ: bounds.minZ,
     maxZ: bounds.maxZ,
-    ...(hasMinY ? { minY: bounds.minY! } : {}),
-    ...(hasMaxY ? { maxY: bounds.maxY! } : {}),
+    ...(minY !== undefined ? { minY } : {}),
+    ...(maxY !== undefined ? { maxY } : {}),
   };
 }
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
-/**
- * 移動手段ヒントが有効な `"vehicle"` / `"foot"` のときのみ返す
- */
+/** 移動手段ヒントが有効な `"vehicle"` / `"foot"` のときのみ返す */
 export function normalizeMotionHint(
   value: unknown,
 ): TelemetryMotionHint | undefined {
   return value === "vehicle" || value === "foot" ? value : undefined;
 }
 
-/**
- * 2 つのサンプルが連続走行区間に属するか判定する
- */
+/** 2 つのサンプルが連続走行区間に属するか判定する */
 export function isContinuousSample(
   prev: BufferedTelemetrySample,
   next: BufferedTelemetrySample,
@@ -144,9 +138,7 @@ export function isContinuousSample(
   return dist <= MAX_CONTINUITY_DISTANCE_M;
 }
 
-/**
- * WebCrypto の `SubtleCrypto` インスタンスを取得する
- */
+/** WebCrypto の `SubtleCrypto` インスタンスを取得する */
 export function getSubtleCrypto(): SubtleCrypto {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) {
@@ -155,18 +147,14 @@ export function getSubtleCrypto(): SubtleCrypto {
   return subtle;
 }
 
-/**
- * テレメトリ鍵 ID が空でないことを検証する
- */
+/** テレメトリ鍵 ID が空でないことを検証する */
 export function assertNonEmptyKeyId(keyId: string): void {
   if (typeof keyId !== "string" || keyId.trim().length === 0) {
     throw new Error("テレメトリ鍵 ID が空です。");
   }
 }
 
-/**
- * P-256 公開鍵が 65 バイト非圧縮形式（先頭 `0x04`）か検証する
- */
+/** P-256 公開鍵が 65 バイト非圧縮形式（先頭 `0x04`）か検証する */
 export function assertUncompressedP256PublicKey(bytes: Uint8Array): void {
   if (bytes.byteLength !== P256_RAW_PUBLIC_KEY_BYTES || bytes[0] !== 0x04) {
     throw new Error(
@@ -175,9 +163,7 @@ export function assertUncompressedP256PublicKey(bytes: Uint8Array): void {
   }
 }
 
-/**
- * ECDH 共有秘密から HKDF-SHA256 で AES-256-GCM 鍵を導出する
- */
+/** ECDH 共有秘密から HKDF-SHA256 で AES-256-GCM 鍵を導出する */
 export async function deriveAesGcmKey(
   cryptoApi: SubtleCrypto,
   sharedBits: ArrayBuffer,
@@ -201,27 +187,21 @@ export async function deriveAesGcmKey(
   );
 }
 
-/**
- * 揮発性のランダムセッション ID（16 バイト Base64URL）を生成する
- */
+/** 揮発性のランダムセッション ID（16 バイト Base64URL）を生成する */
 export function createRandomSessionId(): string {
   const bytes = new Uint8Array(16);
   globalThis.crypto.getRandomValues(bytes);
   return bytesToBase64Url(bytes);
 }
 
-/**
- * `Uint8Array` の内容を独立した `ArrayBuffer` へコピーする
- */
+/** `Uint8Array` の内容を独立した `ArrayBuffer` へコピーする */
 export function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(copy).set(bytes);
   return copy;
 }
 
-/**
- * バイト列をパディングなし Base64URL 文字列へ変換する
- */
+/** バイト列をパディングなし Base64URL 文字列へ変換する */
 export function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.byteLength; i += 1) {
@@ -233,9 +213,7 @@ export function bytesToBase64Url(bytes: Uint8Array): string {
     .replace(/=+$/, "");
 }
 
-/**
- * Base64URL 文字列をバイト列へデコードする
- */
+/** Base64URL 文字列をバイト列へデコードする */
 export function base64UrlToBytes(input: string): Uint8Array {
   if (typeof input !== "string" || !/^[A-Za-z0-9_-]*$/.test(input)) {
     throw new Error("不正な Base64URL 文字列です。");

@@ -1,16 +1,14 @@
 /**
  * 地図背景レイヤー定義（`MapBasemapEntry`）の検証・正規化・変換モジュール
  *
- * `{z}/{x}/{y}`・`{-y}` タイルテンプレート検証、`.avif` / `.webp` / `.png` /
- * `.jpg` / `.jpeg` 画像拡張子チェック、危険スキーム遮断を一元管理する。
+ * `{z}/{x}/{y}`・`{-y}` タイルテンプレート検証、`.avif` / `.webp` / `.png` / `.jpg` /
+ * `.jpeg` 画像拡張子チェック、危険スキーム遮断を一元管理する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import { assertSafeMapAssetUrl } from "./assetUrl.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   GeoBounds,
   MapBackgroundConfig,
@@ -65,6 +63,89 @@ export function resolveSafeTileUrlTemplate(
   return resolved;
 }
 
+function parseOptionalBasemapMetadata(
+  item: Record<string, unknown>,
+): Omit<MapBasemapEntry, "id" | "label" | "kind" | "url" | "bounds"> {
+  const minZoom = clampOptionalZoom(item.minZoom);
+  const rawMaxZoom = clampOptionalZoom(item.maxZoom);
+  const maxZoom =
+    rawMaxZoom !== undefined && minZoom !== undefined
+      ? Math.max(minZoom, rawMaxZoom)
+      : rawMaxZoom;
+  const maxNativeZoom = clampOptionalZoom(item.maxNativeZoom);
+  const tileSize =
+    typeof item.tileSize === "number" &&
+    Number.isFinite(item.tileSize) &&
+    item.tileSize > 0
+      ? item.tileSize
+      : undefined;
+  const opacity =
+    typeof item.opacity === "number" && Number.isFinite(item.opacity)
+      ? Math.max(0, Math.min(1, item.opacity))
+      : undefined;
+  const attribution =
+    typeof item.attribution === "string" && item.attribution.trim().length > 0
+      ? item.attribution.trim()
+      : undefined;
+
+  return {
+    ...(minZoom !== undefined ? { minZoom } : {}),
+    ...(maxZoom !== undefined ? { maxZoom } : {}),
+    ...(maxNativeZoom !== undefined ? { maxNativeZoom } : {}),
+    ...(tileSize !== undefined ? { tileSize } : {}),
+    ...(opacity !== undefined ? { opacity } : {}),
+    ...(attribution !== undefined ? { attribution } : {}),
+    ...(typeof item.isDefault === "boolean"
+      ? { isDefault: item.isDefault }
+      : {}),
+  };
+}
+
+function parseSingleBasemapEntry(
+  item: unknown,
+  idx: number,
+  seenIds: Set<string>,
+  manifestUrl?: string,
+): MapBasemapEntry | null {
+  if (!isPlainRecord(item)) {
+    throw new Error(`basemaps[${idx}] がオブジェクトではありません。`);
+  }
+  if (typeof item.id !== "string" || item.id.trim().length === 0) {
+    throw new Error(`basemaps[${idx}].id が不正です。`);
+  }
+  const id = item.id.trim();
+  if (seenIds.has(id)) {
+    throw new Error(`basemaps に重複する ID "${id}" が含まれています。`);
+  }
+  seenIds.add(id);
+
+  if (typeof item.label !== "string" || item.label.trim().length === 0) {
+    throw new Error(`basemaps[${idx}].label が不正です。`);
+  }
+  if (
+    typeof item.kind !== "string" ||
+    !BASEMAP_KINDS.has(item.kind as MapBasemapKind)
+  ) {
+    throw new Error(`basemaps[${idx}].kind が不正です。`);
+  }
+  const kind = item.kind as MapBasemapKind;
+  const url = parseBasemapUrl(item.url, kind, idx, manifestUrl);
+  const bounds = isValidBasemapGeoBounds(item.bounds) ? item.bounds : undefined;
+  // 単一画像背景は有効な bounds が必須（Fail-Closed: 全世界範囲を当てず除外）
+  if (kind === "image" && !bounds) {
+    return null;
+  }
+
+  return {
+    id,
+    label: item.label.trim(),
+    kind,
+    ...(url !== undefined ? { url } : {}),
+    ...(bounds ? { bounds } : {}),
+    ...parseOptionalBasemapMetadata(item),
+  };
+}
+
 /**
  * マニフェストの `basemaps` 配列を安全に検証・正規化する
  *
@@ -80,74 +161,15 @@ export function parseBasemapEntries(
   const seenIds = new Set<string>();
   const entries: MapBasemapEntry[] = [];
   for (let idx = 0; idx < rawBasemaps.length; idx += 1) {
-    const item = rawBasemaps[idx];
-    if (!isPlainRecord(item)) {
-      throw new Error(`basemaps[${idx}] がオブジェクトではありません。`);
+    const entry = parseSingleBasemapEntry(
+      rawBasemaps[idx],
+      idx,
+      seenIds,
+      manifestUrl,
+    );
+    if (entry) {
+      entries.push(entry);
     }
-    if (typeof item.id !== "string" || item.id.trim().length === 0) {
-      throw new Error(`basemaps[${idx}].id が不正です。`);
-    }
-    const id = item.id.trim();
-    if (seenIds.has(id)) {
-      throw new Error(`basemaps に重複する ID "${id}" が含まれています。`);
-    }
-    seenIds.add(id);
-
-    if (typeof item.label !== "string" || item.label.trim().length === 0) {
-      throw new Error(`basemaps[${idx}].label が不正です。`);
-    }
-    if (
-      typeof item.kind !== "string" ||
-      !BASEMAP_KINDS.has(item.kind as MapBasemapKind)
-    ) {
-      throw new Error(`basemaps[${idx}].kind が不正です。`);
-    }
-    const kind = item.kind as MapBasemapKind;
-    const url = parseBasemapUrl(item.url, kind, idx, manifestUrl);
-    const bounds = isValidBasemapGeoBounds(item.bounds)
-      ? item.bounds
-      : undefined;
-    // 単一画像背景は有効な bounds が必須（Fail-Closed: 全世界範囲を当てず除外）
-    if (kind === "image" && !bounds) {
-      continue;
-    }
-    const minZoom = clampOptionalZoom(item.minZoom);
-    const rawMaxZoom = clampOptionalZoom(item.maxZoom);
-    const maxZoom =
-      rawMaxZoom !== undefined && minZoom !== undefined
-        ? Math.max(minZoom, rawMaxZoom)
-        : rawMaxZoom;
-    const maxNativeZoom = clampOptionalZoom(item.maxNativeZoom);
-    const tileSize =
-      typeof item.tileSize === "number" &&
-      Number.isFinite(item.tileSize) &&
-      item.tileSize > 0
-        ? item.tileSize
-        : undefined;
-    const opacity =
-      typeof item.opacity === "number" && Number.isFinite(item.opacity)
-        ? Math.max(0, Math.min(1, item.opacity))
-        : undefined;
-
-    entries.push({
-      id,
-      label: item.label.trim(),
-      kind,
-      ...(url !== undefined ? { url } : {}),
-      ...(bounds ? { bounds } : {}),
-      ...(minZoom !== undefined ? { minZoom } : {}),
-      ...(maxZoom !== undefined ? { maxZoom } : {}),
-      ...(maxNativeZoom !== undefined ? { maxNativeZoom } : {}),
-      ...(tileSize !== undefined ? { tileSize } : {}),
-      ...(opacity !== undefined ? { opacity } : {}),
-      ...(typeof item.attribution === "string" &&
-      item.attribution.trim().length > 0
-        ? { attribution: item.attribution.trim() }
-        : {}),
-      ...(typeof item.isDefault === "boolean"
-        ? { isDefault: item.isDefault }
-        : {}),
-    });
   }
   return entries;
 }
@@ -215,9 +237,7 @@ export function basemapToBackgroundConfig(
   };
 }
 
-/**
- * `GeoBounds` が有限かつ逆転していないか検証する
- */
+/** `GeoBounds` が有限かつ逆転していないか検証する */
 export function isValidBasemapGeoBounds(raw: unknown): raw is GeoBounds {
   if (!isPlainRecord(raw)) return false;
   return (

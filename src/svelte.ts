@@ -1,8 +1,8 @@
 /**
  * `@ankred/toolkit-machirun/svelte` サブパス公開エントリ
  *
- * BeerCSS v5 + Svelte 5 ベースの地図・パネル・詳細シートコンポーネントと
- * 関連 Props 型（単一正本 `core/svelteComponentProps.ts`）を再エクスポートする。
+ * BeerCSS v5 + Svelte 5 ベースの地図・パネル・詳細シートコンポーネントと 関連 Props 型（単一正本
+ * `core/svelteComponentProps.ts`）を再エクスポートする。
  */
 
 export type {

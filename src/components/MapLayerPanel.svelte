@@ -329,16 +329,16 @@
 <style>
   .ank-layer-panel {
     box-sizing: border-box;
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-layer-panel :global(.list),
   .ank-layer-panel :global(.field),
   .ank-layer-panel select,
   .ank-layer-panel :global(label.row) {
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-layer-panel :global(.field > label) {
@@ -362,21 +362,21 @@
 
   .ank-bg-fieldset {
     box-sizing: border-box;
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-bg-group {
     inline-size: 100%;
-    max-inline-size: 100%;
     min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   .ank-bg-group > button {
     flex: 1 1 0;
     min-inline-size: 0;
-    overflow: hidden;
     padding-inline: 0.4rem;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

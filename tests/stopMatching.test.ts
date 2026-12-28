@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { worldToGeo } from "../src/core/geo.ts";
+import type {
+  MapLayerSource,
+  WorldCoordinateTransform,
+  WorldPoint,
+} from "../src/core/types.ts";
 import {
   buildRoadGraphFromGeoJson,
   buildSequentialStopsRoute,
@@ -8,12 +13,6 @@ import {
   normalizeStopNameForMatch,
   resolveStopSequenceWorldPoints,
 } from "../src/routing/index.ts";
-
-import type {
-  MapLayerSource,
-  WorldCoordinateTransform,
-  WorldPoint,
-} from "../src/core/types.ts";
 
 const SYNTHETIC_TRANSFORM: WorldCoordinateTransform = {
   originX: 0,

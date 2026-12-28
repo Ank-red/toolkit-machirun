@@ -26,6 +26,76 @@ const CATEGORY_SEARCH_BOOST = {
 const MAJOR_FACILITY_SUFFIX_PATTERN =
   /(?:駅|市役所|区役所|町役場|村役場|庁舎|病院|総合病院|診療所|空港|港|ターミナル|操車場|車両基地|車庫|消防署|警察署|図書館|博物館|美術館|大学)$/;
 const MAJOR_FACILITY_BOOST = 25;
+function compareMapSearchResults(a, b) {
+  if (b.score !== a.score) return b.score - a.score;
+  if (a.distanceM !== undefined && b.distanceM !== undefined) {
+    if (a.distanceM !== b.distanceM) return a.distanceM - b.distanceM;
+  } else if (a.distanceM !== undefined) {
+    return -1;
+  } else if (b.distanceM !== undefined) {
+    return 1;
+  }
+  const nameA = extractPrimaryNames(a.feature)[0] ?? a.layerName;
+  const nameB = extractPrimaryNames(b.feature)[0] ?? b.layerName;
+  return nameA.localeCompare(nameB, "ja");
+}
+function evaluateFeatureSearchCandidate(params) {
+  const {
+    layer,
+    layerNorm,
+    feature,
+    query,
+    categoryFilter,
+    referencePoint,
+    resolveCategory,
+  } = params;
+  const spec = resolveCategory(
+    typeof feature.properties.category === "string"
+      ? feature.properties.category
+      : layer.entry.category,
+  );
+  if (categoryFilter && !categoryFilter.has(spec.category)) return null;
+  const center = extractFeatureCenter(feature);
+  if (!center) return null;
+  const primaryNames = extractPrimaryNames(feature);
+  const aliases = extractAliases(feature);
+  const tags = extractTags(feature);
+  const description =
+    typeof feature.properties.description === "string"
+      ? feature.properties.description
+      : "";
+  const categoryBoost = computeImportanceBoost(
+    spec.category,
+    primaryNames,
+    tags,
+  );
+  const score =
+    query.length === 0
+      ? (primaryNames.length > 0 ? 50 : 10) + categoryBoost
+      : computeSearchScore({
+          query,
+          primaryNames,
+          aliases,
+          tags,
+          descriptionNorm: normalizeSearchText(description),
+          layerNorm,
+          categoryNorm: normalizeSearchText(spec.label),
+          importanceBoost: categoryBoost,
+        });
+  if (score <= 0) return null;
+  const distanceM = referencePoint
+    ? haversineDistanceM(referencePoint, center)
+    : undefined;
+  return {
+    layerId: layer.entry.id,
+    layerName: layer.entry.name,
+    category: spec.category,
+    feature,
+    center,
+    ...(distanceM !== undefined ? { distanceM } : {}),
+    score,
+  };
+}
 export function searchMapFeaturesWithResolver(
   layers,
   resolveCategory,
@@ -44,103 +114,42 @@ export function searchMapFeaturesWithResolver(
       : undefined;
   const results = [];
   for (const layer of layers) {
-    const layerName = layer.entry.name;
-    const layerNorm = normalizeSearchText(layerName);
+    const layerNorm = normalizeSearchText(layer.entry.name);
     for (const feature of layer.collection.features) {
-      const spec = resolveCategory(
-        typeof feature.properties.category === "string"
-          ? feature.properties.category
-          : layer.entry.category,
-      );
-      if (categoryFilter && !categoryFilter.has(spec.category)) continue;
-      const center = extractFeatureCenter(feature);
-      if (!center) continue;
-      const primaryNames = extractPrimaryNames(feature);
-      const aliases = extractAliases(feature);
-      const tags = extractTags(feature);
-      const description =
-        typeof feature.properties.description === "string"
-          ? feature.properties.description
-          : "";
-      const categoryBoost = computeImportanceBoost(
-        spec.category,
-        primaryNames,
-        tags,
-      );
-      const score =
-        query.length === 0
-          ? (primaryNames.length > 0 ? 50 : 10) + categoryBoost
-          : computeSearchScore({
-              query,
-              primaryNames,
-              aliases,
-              tags,
-              descriptionNorm: normalizeSearchText(description),
-              layerNorm,
-              categoryNorm: normalizeSearchText(spec.label),
-              importanceBoost: categoryBoost,
-            });
-      if (score <= 0) continue;
-      const distanceM = options.referencePoint
-        ? haversineDistanceM(options.referencePoint, center)
-        : undefined;
-      results.push({
-        layerId: layer.entry.id,
-        layerName,
-        category: spec.category,
+      const candidate = evaluateFeatureSearchCandidate({
+        layer,
+        layerNorm,
         feature,
-        center,
-        ...(distanceM !== undefined ? { distanceM } : {}),
-        score,
+        query,
+        categoryFilter,
+        referencePoint: options.referencePoint,
+        resolveCategory,
       });
+      if (candidate) results.push(candidate);
     }
   }
-  results.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    if (a.distanceM !== undefined && b.distanceM !== undefined) {
-      if (a.distanceM !== b.distanceM) return a.distanceM - b.distanceM;
-    } else if (a.distanceM !== undefined) {
-      return -1;
-    } else if (b.distanceM !== undefined) {
-      return 1;
-    }
-    const nameA = extractPrimaryNames(a.feature)[0] ?? a.layerName;
-    const nameB = extractPrimaryNames(b.feature)[0] ?? b.layerName;
-    return nameA.localeCompare(nameB, "ja");
-  });
+  results.sort(compareMapSearchResults);
   return limit !== undefined ? results.slice(0, limit) : results;
 }
-export function findNearestPlaceAtScreenPointWithResolver(params) {
-  const { pointPx, layers, viewport, resolveCategory, options = {} } = params;
-  const maxDistancePx = Math.max(
-    1,
-    options.maxDistancePx ?? DEFAULT_PLACE_MAX_DISTANCE_PX,
+function isNonBuildingVisibleHit(visibleHit, layers, resolveCategory) {
+  const hitLayer = layers.find(
+    (layer) => layer.entry.id === visibleHit.layerId,
   );
-  const includeHiddenPois = options.includeHiddenPois ?? true;
-  const visibleHit = hitTestMapFeatures(pointPx, layers, viewport, {
-    thresholdPx: DEFAULT_HIT_THRESHOLD_PX,
-    includeHidden: false,
-  });
-  if (!includeHiddenPois) {
-    return visibleHit;
-  }
-  const layerById = new Map();
-  for (const layer of layers) layerById.set(layer.entry.id, layer);
-  if (visibleHit) {
-    const hitLayer = layerById.get(visibleHit.layerId);
-    const hitCat = resolveCategory(
-      typeof visibleHit.feature.properties.category === "string"
-        ? visibleHit.feature.properties.category
-        : hitLayer?.entry.category,
-    ).category;
-    if (hitCat !== "building") {
-      return visibleHit;
-    }
-  }
-  const buildingRings =
-    visibleHit && visibleHit.feature.geometry.type === "Polygon"
-      ? visibleHit.feature.geometry.coordinates
-      : null;
+  const rawCat =
+    typeof visibleHit.feature.properties.category === "string"
+      ? visibleHit.feature.properties.category
+      : hitLayer?.entry.category;
+  return resolveCategory(rawCat).category !== "building";
+}
+function searchHiddenPoiCandidates(params) {
+  const {
+    pointPx,
+    layers,
+    viewport,
+    resolveCategory,
+    buildingRings,
+    maxDistancePx,
+  } = params;
   let bestInside = null;
   let bestNearby = null;
   for (const layer of layers) {
@@ -159,34 +168,60 @@ export function findNearestPlaceAtScreenPointWithResolver(params) {
         viewport,
       );
       const distPx = Math.hypot(screenPt.x - pointPx.x, screenPt.y - pointPx.y);
+      const hit = {
+        layerId: layer.entry.id,
+        feature,
+        distancePx: distPx,
+        geometryType: "Point",
+      };
       if (
         buildingRings &&
         isScreenPointInPolygonRings(screenPt, buildingRings, viewport)
       ) {
-        if (!bestInside || distPx < bestInside.distancePx) {
-          bestInside = {
-            layerId: layer.entry.id,
-            feature,
-            distancePx: distPx,
-            geometryType: "Point",
-          };
-        }
-      } else if (distPx <= maxDistancePx) {
-        if (!bestNearby || distPx < bestNearby.distancePx) {
-          bestNearby = {
-            layerId: layer.entry.id,
-            feature,
-            distancePx: distPx,
-            geometryType: "Point",
-          };
-        }
+        if (!bestInside || distPx < bestInside.distancePx) bestInside = hit;
+      } else if (
+        distPx <= maxDistancePx &&
+        (!bestNearby || distPx < bestNearby.distancePx)
+      ) {
+        bestNearby = hit;
       }
     }
   }
-  if (visibleHit) {
-    return bestInside ?? visibleHit;
+  return { bestInside, bestNearby };
+}
+export function findNearestPlaceAtScreenPointWithResolver(params) {
+  const { pointPx, layers, viewport, resolveCategory, options = {} } = params;
+  const maxDistancePx = Math.max(
+    1,
+    options.maxDistancePx ?? DEFAULT_PLACE_MAX_DISTANCE_PX,
+  );
+  const includeHiddenPois = options.includeHiddenPois ?? true;
+  const visibleHit = hitTestMapFeatures(pointPx, layers, viewport, {
+    thresholdPx: DEFAULT_HIT_THRESHOLD_PX,
+    includeHidden: false,
+  });
+  if (!includeHiddenPois) {
+    return visibleHit;
   }
-  return bestNearby;
+  if (
+    visibleHit &&
+    isNonBuildingVisibleHit(visibleHit, layers, resolveCategory)
+  ) {
+    return visibleHit;
+  }
+  const buildingRings =
+    visibleHit && visibleHit.feature.geometry.type === "Polygon"
+      ? visibleHit.feature.geometry.coordinates
+      : null;
+  const { bestInside, bestNearby } = searchHiddenPoiCandidates({
+    pointPx,
+    layers,
+    viewport,
+    resolveCategory,
+    buildingRings,
+    maxDistancePx,
+  });
+  return visibleHit ? (bestInside ?? visibleHit) : bestNearby;
 }
 function extractFeatureCenter(feature) {
   const { geometry } = feature;
@@ -317,6 +352,15 @@ function computeImportanceBoost(category, primaryNames, tags) {
   }
   return boost;
 }
+function scoreTextMatchTier(candidates, token, weights) {
+  let best = 0;
+  for (const norm of candidates) {
+    if (norm === token) best = Math.max(best, weights[0]);
+    else if (norm.startsWith(token)) best = Math.max(best, weights[1]);
+    else if (norm.includes(token)) best = Math.max(best, weights[2]);
+  }
+  return best;
+}
 function scoreSingleToken(token, ctx) {
   const {
     primaryNorms,
@@ -326,29 +370,20 @@ function scoreSingleToken(token, ctx) {
     layerNorm,
     categoryNorm,
   } = ctx;
-  let best = 0;
-  for (const norm of primaryNorms) {
-    if (norm === token) best = Math.max(best, 1000);
-    else if (norm.startsWith(token)) best = Math.max(best, 700);
-    else if (norm.includes(token)) best = Math.max(best, 400);
-  }
-  if (best >= 400) return best;
-  for (const norm of aliasNorms) {
-    if (norm === token) best = Math.max(best, 850);
-    else if (norm.startsWith(token)) best = Math.max(best, 600);
-    else if (norm.includes(token)) best = Math.max(best, 350);
-  }
-  if (best >= 350) return best;
-  for (const norm of tagNorms) {
-    if (norm === token) best = Math.max(best, 380);
-    else if (norm.startsWith(token)) best = Math.max(best, 280);
-    else if (norm.includes(token)) best = Math.max(best, 180);
-  }
-  for (const meta of [layerNorm, categoryNorm]) {
-    if (meta === token) best = Math.max(best, 300);
-    else if (meta.startsWith(token)) best = Math.max(best, 200);
-    else if (meta.includes(token)) best = Math.max(best, 100);
-  }
+  const primaryScore = scoreTextMatchTier(
+    primaryNorms,
+    token,
+    [1000, 700, 400],
+  );
+  if (primaryScore >= 400) return primaryScore;
+  const aliasScore = scoreTextMatchTier(aliasNorms, token, [850, 600, 350]);
+  if (aliasScore >= 350) return aliasScore;
+  let best = Math.max(
+    primaryScore,
+    aliasScore,
+    scoreTextMatchTier(tagNorms, token, [380, 280, 180]),
+    scoreTextMatchTier([layerNorm, categoryNorm], token, [300, 200, 100]),
+  );
   if (descriptionNorm.length > 0 && descriptionNorm.includes(token)) {
     best = Math.max(best, 120);
   }

@@ -1,5 +1,15 @@
 # 更新履歴
 
+## [1.1.2-pre.1] - 2026-12-28
+
+### ✨ 追加
+
+- 空きポートでの現在地自動受信と複数アプリ同時起動時の移動ログ重複送信防止基盤を追加 ([`b93bd8d`](https://github.com/Ank-red/toolkit-machirun/commit/b93bd8d))
+
+### 🛠️ 変更・改善
+
+- 道路の実寸幅データに応じてズーム連動の線幅で地図を描画・選択できるように改善 ([`ae83129`](https://github.com/Ank-red/toolkit-machirun/commit/ae83129))
+
 ## [1.1.1-pre.5] - 2026-12-24
 
 ### 🐛 修正

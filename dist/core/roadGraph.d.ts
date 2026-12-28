@@ -32,10 +32,9 @@ export interface BuildRoadGraphOptions {
   /** 立体交差として分離する鉛直差閾値（メートル、既定 `2.5`） */
   readonly gradeSeparationM?: number;
   /**
-   * 入力座標をワールド `(x, y, z)` へ変換するパラメータ。
-   * 入力 GeoJSON 座標が経緯度範囲（`|lon| <= 180 && |lat| <= 90`）かつ指定時は
-   * `[lon, lat, alt?]` を `geoToWorld` でメートル空間 `(x, y, z)` へ変換し、
-   * 省略時または平面座標入力時は `[x, z, y?]` の平面ワールド座標として扱う。
+   * 入力座標をワールド `(x, y, z)` へ変換するパラメータ。 入力 GeoJSON 座標が経緯度範囲（`|lon| <= 180 &&
+   * |lat| <= 90`）かつ指定時は `[lon, lat, alt?]` を `geoToWorld` でメートル空間 `(x, y, z)`
+   * へ変換し、 省略時または平面座標入力時は `[x, z, y?]` の平面ワールド座標として扱う。
    */
   readonly coordinateTransform?: WorldCoordinateTransform;
   /** 既定の一方通行フラグ（既定 `false`） */
@@ -44,8 +43,7 @@ export interface BuildRoadGraphOptions {
 /**
  * 2D/3D GeoJSON `LineString` / `MultiLineString` 群から道路グラフを自動構築する
  *
- * 端点・T 字・水平交差点をスナップ統合し、鉛直差が `gradeSeparationM`（既定 `2.5m`）を
- * 超える立体交差は結合せずに分離する。
+ * 端点・T 字・水平交差点をスナップ統合し、鉛直差が `gradeSeparationM`（既定 `2.5m`）を 超える立体交差は結合せずに分離する。
  *
  * @param inputs レイヤー単位の入力 GeoJSON 配列
  * @param options スナップ距離・立体交差閾値・座標変換設定

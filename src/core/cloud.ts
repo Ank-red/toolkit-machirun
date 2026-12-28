@@ -1,9 +1,9 @@
 /**
  * クラウド地図カタログ・バンドル取得モジュール
  *
- * ブラウザ／Bun 両対応の純粋 TypeScript で構成し、外部依存を持たない。
- * テレメトリ送信器（`CloudTelemetrySender` 等）は `./cloudTelemetry.ts` から
- * 再エクスポートし、`@ankred/toolkit-machirun/cloud` の単一窓口を提供する。
+ * ブラウザ／Bun 両対応の純粋 TypeScript で構成し、外部依存を持たない。 テレメトリ送信器（`CloudTelemetrySender`
+ * 等）は `./cloudTelemetry.ts` から 再エクスポートし、`@ankred/toolkit-machirun/cloud`
+ * の単一窓口を提供する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
@@ -13,13 +13,24 @@ import {
   resolveFeatureNearestRoadNodeId,
   resolveFeatureRouteAnchor,
 } from "./cloudEndpoints.ts";
+import type {
+  ResolvedFeatureRouteAnchor,
+  ResolveEndpointOptions,
+} from "./cloudEndpoints.ts";
 import { CloudTelemetrySender } from "./cloudTelemetry.ts";
+import type {
+  CloudTelemetrySenderOptions,
+  TelemetryFlushResult,
+  TelemetryFlushStatus,
+  TelemetryPostOptions,
+} from "./cloudTelemetry.ts";
 import {
   computeGeoBoundsFromFeatures,
   convertWorldGeoJsonToCrs84,
   DEFAULT_WORLD_COORDINATE_TRANSFORM,
   isPlanarWorldGeoJson,
 } from "./geo.ts";
+// ─── ② 型インポート ─────────────────────────────────────────
 import {
   normalizeMapManifest,
   parseSafeGeoJson,
@@ -28,19 +39,6 @@ import {
   validateMapAssetUrl,
 } from "./layers.ts";
 import { buildRoadGraphFromGeoJson } from "./routing.ts";
-
-// ─── ② 型インポート ─────────────────────────────────────────
-
-import type {
-  ResolvedFeatureRouteAnchor,
-  ResolveEndpointOptions,
-} from "./cloudEndpoints.ts";
-import type {
-  CloudTelemetrySenderOptions,
-  TelemetryFlushResult,
-  TelemetryFlushStatus,
-  TelemetryPostOptions,
-} from "./cloudTelemetry.ts";
 import type {
   GeoBounds,
   GeoPoint,
@@ -132,8 +130,7 @@ export interface CloudMapBundle {
 /**
  * クラウド地図カタログ JSON を Fail-Closed で検証・正規化する
  *
- * プロトタイプ汚染キー・重複ワールド ID・不正な `manifestUrl`・
- * 未存在の `defaultWorldId` を拒否する。
+ * プロトタイプ汚染キー・重複ワールド ID・不正な `manifestUrl`・ 未存在の `defaultWorldId` を拒否する。
  *
  * @param raw カタログ JSON 文字列またはオブジェクト
  * @param catalogUrl 相対 `manifestUrl` 解決の基準 URL（省略可）
@@ -207,9 +204,8 @@ export function normalizeMapCatalog(
  * クラウド地図カタログ／マニフェスト・全レイヤー・道路グラフを一括取得・正規化する
  *
  * 通常時は `manifest.dataVersion` または `manifest.generatedAt` を `v` クエリとして
- * 道路グラフ・各レイヤー URL に自動付与し、マニフェスト更新直後の古いキャッシュ参照を防ぐ。
- * `bustCache: true` 指定時は全リクエストに `cache: "no-store"` と `_cb` クエリを付与する
- * （カスタム HTTP ヘッダーは追加せず CORS プリフライトを増やさない）。
+ * 道路グラフ・各レイヤー URL に自動付与し、マニフェスト更新直後の古いキャッシュ参照を防ぐ。 `bustCache: true` 指定時は全リクエストに
+ * `cache: "no-store"` と `_cb` クエリを付与する （カスタム HTTP ヘッダーは追加せず CORS プリフライトを増やさない）。
  * `roadGraphUrl` が未設定または取得・検証に失敗した場合は、`road` レイヤーから道路グラフを自動構築する。
  *
  * @param options 取得先 URL・対象ワールド・`fetch` 差し替え等のオプション
@@ -222,44 +218,10 @@ export async function fetchCloudMapBundle(
   if (typeof fetchFn !== "function") {
     throw new Error("この実行環境では fetch API が利用できません。");
   }
-  const bustCache = options.bustCache === true;
-  const cacheBuster = bustCache ? String(Date.now()) : undefined;
-
-  let catalog: MapCatalogV1 | null = null;
-  let world: MapCatalogWorldEntry | null = null;
-  let targetManifestUrl: string;
-
-  if (options.manifestUrl) {
-    const safeUrl = validateMapAssetUrl(options.manifestUrl);
-    if (!safeUrl) {
-      throw new Error("manifestUrl が許可されない URL 形式です。");
-    }
-    targetManifestUrl = safeUrl;
-  } else if (options.catalogUrl) {
-    const catalogUrl = validateMapAssetUrl(options.catalogUrl);
-    if (!catalogUrl) {
-      throw new Error("catalogUrl が許可されない URL 形式です。");
-    }
-    const rawCatalog = await fetchJson({
-      fetchFn,
-      rawUrl: catalogUrl,
-      signal: options.signal,
-      cacheBuster,
-    });
-    catalog = normalizeMapCatalog(rawCatalog, catalogUrl);
-    const targetWorldId = options.worldId ?? catalog.defaultWorldId;
-    world = catalog.worlds.find((entry) => entry.id === targetWorldId) ?? null;
-    if (!world) {
-      throw new Error(
-        `指定されたワールド ID "${targetWorldId}" が見つかりません。`,
-      );
-    }
-    targetManifestUrl = world.manifestUrl;
-  } else {
-    throw new Error(
-      "catalogUrl または manifestUrl のいずれかを指定してください。",
-    );
-  }
+  const cacheBuster =
+    options.bustCache === true ? String(Date.now()) : undefined;
+  const { catalog, world, targetManifestUrl } =
+    await resolveBundleManifestTarget(options, fetchFn, cacheBuster);
 
   const rawManifest = await fetchJson({
     fetchFn,
@@ -278,51 +240,24 @@ export async function fetchCloudMapBundle(
     options.defaultCoordinateTransform ??
     DEFAULT_WORLD_COORDINATE_TRANSFORM;
 
-  const layers = await Promise.all(
-    manifest.layers.map(async (entry): Promise<MapLayerSource> => {
-      const rawGeo = await fetchJson({
-        fetchFn,
-        rawUrl: entry.url,
-        signal: options.signal,
-        cacheBuster,
-        versionToken,
-      });
-      const parsed = parseSafeGeoJson(rawGeo);
-      const collection = isPlanarWorldGeoJson(parsed)
-        ? convertWorldGeoJsonToCrs84(parsed, coordinateTransform)
-        : parsed;
-      const visible =
-        entry.defaultVisible ??
-        resolveCategorySpec(entry.category).defaultVisible;
-      return { entry, collection, visible };
-    }),
-  );
+  const layers = await fetchBundleLayers({
+    manifest,
+    coordinateTransform,
+    fetchFn,
+    signal: options.signal,
+    cacheBuster,
+    versionToken,
+  });
 
-  let roadGraph: RoadGraph | null = null;
-  if (manifest.roadGraphUrl) {
-    try {
-      const rawGraph = await fetchJson({
-        fetchFn,
-        rawUrl: manifest.roadGraphUrl,
-        signal: options.signal,
-        cacheBuster,
-        versionToken,
-      });
-      roadGraph = validateRoadGraph(rawGraph);
-    } catch {
-      roadGraph = null;
-    }
-  }
-
-  if (!roadGraph) {
-    const roadInputs = layers
-      .filter((layer) => ROAD_GRAPH_CATEGORIES.has(layer.entry.category))
-      .map((layer) => ({
-        layerId: layer.entry.id,
-        collection: layer.collection,
-      }));
-    roadGraph = buildRoadGraphFromGeoJson(roadInputs, { coordinateTransform });
-  }
+  const roadGraph = await loadOrBuildBundleRoadGraph({
+    manifest,
+    layers,
+    coordinateTransform,
+    fetchFn,
+    signal: options.signal,
+    cacheBuster,
+    versionToken,
+  });
 
   const routeEndpoints = extractNamedRouteEndpoints(
     layers,
@@ -330,23 +265,11 @@ export async function fetchCloudMapBundle(
     coordinateTransform,
     options.maxSnapDistanceM,
   );
-
-  const bounds =
-    world?.bounds ??
-    manifest.bounds ??
-    computeGeoBoundsFromFeatures(layers.map((layer) => layer.collection));
-  const center: GeoPoint =
-    world?.defaultCenter ??
-    (bounds
-      ? {
-          lon: (bounds.minLon + bounds.maxLon) * 0.5,
-          lat: (bounds.minLat + bounds.maxLat) * 0.5,
-        }
-      : DEFAULT_MAP_CENTER);
-  const zoom =
-    world?.defaultZoom !== undefined && Number.isFinite(world.defaultZoom)
-      ? Math.max(0, Math.min(22, world.defaultZoom))
-      : DEFAULT_MAP_ZOOM;
+  const { center, zoom } = resolveBundleInitialViewport(
+    world,
+    manifest,
+    layers,
+  );
 
   return {
     catalog,
@@ -455,6 +378,190 @@ function isValidGeoBounds(raw: unknown): raw is GeoBounds {
   );
 }
 
+async function resolveBundleManifestTarget(
+  options: FetchCloudMapOptions,
+  fetchFn: typeof fetch,
+  cacheBuster: string | undefined,
+): Promise<{
+  readonly catalog: MapCatalogV1 | null;
+  readonly world: MapCatalogWorldEntry | null;
+  readonly targetManifestUrl: string;
+}> {
+  if (options.manifestUrl) {
+    const safeUrl = validateMapAssetUrl(options.manifestUrl);
+    if (!safeUrl) {
+      throw new Error("manifestUrl が許可されない URL 形式です。");
+    }
+    return { catalog: null, world: null, targetManifestUrl: safeUrl };
+  }
+  if (!options.catalogUrl) {
+    throw new Error(
+      "catalogUrl または manifestUrl のいずれかを指定してください。",
+    );
+  }
+  const catalogUrl = validateMapAssetUrl(options.catalogUrl);
+  if (!catalogUrl) {
+    throw new Error("catalogUrl が許可されない URL 形式です。");
+  }
+  const rawCatalog = await fetchJson({
+    fetchFn,
+    rawUrl: catalogUrl,
+    signal: options.signal,
+    cacheBuster,
+  });
+  const catalog = normalizeMapCatalog(rawCatalog, catalogUrl);
+  const targetWorldId = options.worldId ?? catalog.defaultWorldId;
+  const world =
+    catalog.worlds.find((entry) => entry.id === targetWorldId) ?? null;
+  if (!world) {
+    throw new Error(
+      `指定されたワールド ID "${targetWorldId}" が見つかりません。`,
+    );
+  }
+  return { catalog, world, targetManifestUrl: world.manifestUrl };
+}
+
+interface BundleLayerFetchParams {
+  readonly manifest: MapManifestV2;
+  readonly coordinateTransform: WorldCoordinateTransform;
+  readonly fetchFn: typeof fetch;
+  readonly signal: AbortSignal | undefined;
+  readonly cacheBuster: string | undefined;
+  readonly versionToken: string | undefined;
+}
+
+async function fetchBundleLayers(
+  params: BundleLayerFetchParams,
+): Promise<MapLayerSource[]> {
+  const {
+    manifest,
+    coordinateTransform,
+    fetchFn,
+    signal,
+    cacheBuster,
+    versionToken,
+  } = params;
+  return Promise.all(
+    manifest.layers.map(async (entry): Promise<MapLayerSource> => {
+      const rawGeo = await fetchJson({
+        fetchFn,
+        rawUrl: entry.url,
+        signal,
+        cacheBuster,
+        versionToken,
+      });
+      const parsed = parseSafeGeoJson(rawGeo);
+      const collection = isPlanarWorldGeoJson(parsed)
+        ? convertWorldGeoJsonToCrs84(parsed, coordinateTransform)
+        : parsed;
+      const visible =
+        entry.defaultVisible ??
+        resolveCategorySpec(entry.category).defaultVisible;
+      return { entry, collection, visible };
+    }),
+  );
+}
+
+async function loadOrBuildBundleRoadGraph(
+  params: BundleLayerFetchParams & {
+    readonly layers: readonly MapLayerSource[];
+  },
+): Promise<RoadGraph> {
+  const {
+    manifest,
+    layers,
+    coordinateTransform,
+    fetchFn,
+    signal,
+    cacheBuster,
+    versionToken,
+  } = params;
+  if (manifest.roadGraphUrl) {
+    try {
+      const rawGraph = await fetchJson({
+        fetchFn,
+        rawUrl: manifest.roadGraphUrl,
+        signal,
+        cacheBuster,
+        versionToken,
+      });
+      return validateRoadGraph(rawGraph);
+    } catch {
+      // 事前計算グラフ取得・検証失敗時は GeoJSON レイヤーからの自動構築へフォールバック
+    }
+  }
+  const roadInputs = layers
+    .filter((layer) => ROAD_GRAPH_CATEGORIES.has(layer.entry.category))
+    .map((layer) => ({
+      layerId: layer.entry.id,
+      collection: layer.collection,
+    }));
+  return buildRoadGraphFromGeoJson(roadInputs, { coordinateTransform });
+}
+
+function resolveBundleInitialViewport(
+  world: MapCatalogWorldEntry | null,
+  manifest: MapManifestV2,
+  layers: readonly MapLayerSource[],
+): { readonly center: GeoPoint; readonly zoom: number } {
+  const bounds =
+    world?.bounds ??
+    manifest.bounds ??
+    computeGeoBoundsFromFeatures(layers.map((layer) => layer.collection));
+  const center: GeoPoint =
+    world?.defaultCenter ??
+    (bounds
+      ? {
+          lon: (bounds.minLon + bounds.maxLon) * 0.5,
+          lat: (bounds.minLat + bounds.maxLat) * 0.5,
+        }
+      : DEFAULT_MAP_CENTER);
+  const zoom =
+    world?.defaultZoom !== undefined && Number.isFinite(world.defaultZoom)
+      ? Math.max(0, Math.min(22, world.defaultZoom))
+      : DEFAULT_MAP_ZOOM;
+  return { center, zoom };
+}
+
+function parseValidatedRoadNode(item: unknown): RoadNode {
+  if (
+    !isPlainRecord(item) ||
+    typeof item.id !== "string" ||
+    item.id.length === 0 ||
+    typeof item.x !== "number" ||
+    typeof item.y !== "number" ||
+    typeof item.z !== "number" ||
+    !Number.isFinite(item.x) ||
+    !Number.isFinite(item.y) ||
+    !Number.isFinite(item.z)
+  ) {
+    throw new Error("道路グラフのノード定義が不正です。");
+  }
+  return {
+    id: item.id,
+    x: item.x,
+    y: item.y,
+    z: item.z,
+    layerId: typeof item.layerId === "string" ? item.layerId : "road",
+  };
+}
+
+function isUsableRoadEdgeRecord(
+  item: Record<string, unknown>,
+  nodeIds: ReadonlySet<string>,
+): boolean {
+  return (
+    typeof item.from === "string" &&
+    typeof item.to === "string" &&
+    item.from !== item.to &&
+    typeof item.lengthM === "number" &&
+    Number.isFinite(item.lengthM) &&
+    item.lengthM > 0 &&
+    nodeIds.has(item.from) &&
+    nodeIds.has(item.to)
+  );
+}
+
 function validateRoadGraph(raw: unknown): RoadGraph {
   assertNoDangerousKeys(raw);
   if (!isPlainRecord(raw) || raw.schemaVersion !== 1) {
@@ -466,44 +573,17 @@ function validateRoadGraph(raw: unknown): RoadGraph {
   const nodes: RoadNode[] = [];
   const nodeIds = new Set<string>();
   for (const item of raw.nodes) {
-    if (
-      !isPlainRecord(item) ||
-      typeof item.id !== "string" ||
-      item.id.length === 0 ||
-      typeof item.x !== "number" ||
-      typeof item.y !== "number" ||
-      typeof item.z !== "number" ||
-      !Number.isFinite(item.x) ||
-      !Number.isFinite(item.y) ||
-      !Number.isFinite(item.z)
-    ) {
-      throw new Error("道路グラフのノード定義が不正です。");
-    }
-    nodeIds.add(item.id);
-    nodes.push({
-      id: item.id,
-      x: item.x,
-      y: item.y,
-      z: item.z,
-      layerId: typeof item.layerId === "string" ? item.layerId : "road",
-    });
+    const node = parseValidatedRoadNode(item);
+    nodeIds.add(node.id);
+    nodes.push(node);
   }
   const edges: RoadEdge[] = [];
   for (const item of raw.edges) {
     if (!isPlainRecord(item) || typeof item.id !== "string") {
       throw new Error("道路グラフのエッジ定義が不正です。");
     }
-    if (
-      typeof item.from !== "string" ||
-      typeof item.to !== "string" ||
-      item.from === item.to ||
-      typeof item.lengthM !== "number" ||
-      !Number.isFinite(item.lengthM) ||
-      item.lengthM <= 0 ||
-      !nodeIds.has(item.from) ||
-      !nodeIds.has(item.to)
-    ) {
-      // 単発の縮退・欠損参照エッジは全体破棄せず個別除外する
+    // 単発の縮退・欠損参照エッジは全体破棄せず個別除外する
+    if (!isUsableRoadEdgeRecord(item, nodeIds)) {
       continue;
     }
     edges.push(sanitizeRoadEdge(item));
@@ -533,39 +613,56 @@ function parseRoadStructure(raw: unknown): RoadStructure | undefined {
     : undefined;
 }
 
+function parseRoadClass(raw: unknown): RoadEdge["roadClass"] {
+  return raw === "arterial" ||
+    raw === "street" ||
+    raw === "footway" ||
+    raw === "transit"
+    ? raw
+    : undefined;
+}
+
+function parseAllowedTravelModes(
+  raw: unknown,
+): readonly TravelMode[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const modes = raw.filter(
+    (m): m is TravelMode =>
+      m === "driving" || m === "transit" || m === "walking",
+  );
+  return modes.length > 0 ? modes : undefined;
+}
+
+function resolveSanitizedTunnelFields(
+  rawStructure: RoadStructure | undefined,
+  rawIsTunnel: unknown,
+): {
+  readonly structure?: RoadStructure;
+  readonly isTunnel?: boolean;
+} {
+  if (rawStructure === "tunnel" || rawIsTunnel === true) {
+    return { structure: "tunnel", isTunnel: true };
+  }
+  return {
+    ...(rawStructure ? { structure: rawStructure } : {}),
+    ...(rawIsTunnel === false ? { isTunnel: false } : {}),
+  };
+}
+
 function sanitizeRoadEdge(item: Record<string, unknown>): RoadEdge {
   const oneWay = typeof item.oneWay === "boolean" ? item.oneWay : undefined;
   const widthM = parseFiniteMin(item.widthM, 0, true);
   const name = parseNonEmptyString(item.name);
-  const roadClass =
-    item.roadClass === "arterial" ||
-    item.roadClass === "street" ||
-    item.roadClass === "footway" ||
-    item.roadClass === "transit"
-      ? item.roadClass
-      : undefined;
-  const allowedModes = Array.isArray(item.allowedModes)
-    ? item.allowedModes.filter(
-        (m): m is TravelMode =>
-          m === "driving" || m === "transit" || m === "walking",
-      )
-    : undefined;
+  const roadClass = parseRoadClass(item.roadClass);
+  const allowedModes = parseAllowedTravelModes(item.allowedModes);
   const speedLimitKmh = parseFiniteMin(item.speedLimitKmh, 0, false);
   const supportCount = parseFiniteMin(item.supportCount, 0, true);
   const routeId = parseNonEmptyString(item.routeId);
   const routeColor = parseNonEmptyString(item.routeColor);
-  const rawStructure = parseRoadStructure(item.structure);
-  const rawIsTunnel =
-    typeof item.isTunnel === "boolean" ? item.isTunnel : undefined;
-  const structure: RoadStructure | undefined =
-    rawStructure === "tunnel" || rawIsTunnel === true ? "tunnel" : rawStructure;
-  const isTunnel: boolean | undefined =
-    rawStructure === "tunnel" || rawIsTunnel === true
-      ? true
-      : rawIsTunnel === false
-        ? false
-        : undefined;
-  const junction = item.junction === "roundabout" ? "roundabout" : undefined;
+  const tunnelFields = resolveSanitizedTunnelFields(
+    parseRoadStructure(item.structure),
+    item.isTunnel,
+  );
   const points = parseEdgePoints(item.points);
 
   return {
@@ -579,14 +676,15 @@ function sanitizeRoadEdge(item: Record<string, unknown>): RoadEdge {
     ...(name ? { name } : {}),
     ...(points ? { points } : {}),
     ...(roadClass ? { roadClass } : {}),
-    ...(allowedModes && allowedModes.length > 0 ? { allowedModes } : {}),
+    ...(allowedModes ? { allowedModes } : {}),
     ...(speedLimitKmh !== undefined ? { speedLimitKmh } : {}),
     ...(supportCount !== undefined ? { supportCount } : {}),
     ...(routeId ? { routeId } : {}),
     ...(routeColor ? { routeColor } : {}),
-    ...(structure ? { structure } : {}),
-    ...(isTunnel !== undefined ? { isTunnel } : {}),
-    ...(junction ? { junction } : {}),
+    ...tunnelFields,
+    ...(item.junction === "roundabout"
+      ? { junction: "roundabout" as const }
+      : {}),
   };
 }
 

@@ -1,42 +1,42 @@
 import {
   boundsIntersect,
+  computeViewportMetersPerPixel,
   projectGeoToScreen,
   unprojectScreenToGeo,
 } from "./geo.js";
 export const DEFAULT_HIT_THRESHOLD_PX = 12;
 export const FOOTWAY_MIN_ZOOM = 14.5;
+const MAX_HIT_ROAD_HALF_WIDTH_PX = 36;
 const hitBoundsCache = new WeakMap();
 export function hitTestMapFeatures(screen, layers, viewport, options = {}) {
   const thresholdPx = options.thresholdPx ?? DEFAULT_HIT_THRESHOLD_PX;
   const includeHidden = options.includeHidden ?? false;
   const selectedFeature = options.selectedFeature ?? null;
-  const queryBounds = computeHitQueryGeoBounds(screen, thresholdPx, viewport);
+  const metersPerPx = computeViewportMetersPerPixel(viewport);
+  const queryBounds = computeHitQueryGeoBounds(
+    screen,
+    Math.max(thresholdPx, MAX_HIT_ROAD_HALF_WIDTH_PX + 4),
+    viewport,
+  );
   const sortedLayers = [...layers].sort(
     (a, b) => (b.entry.zIndex ?? 0) - (a.entry.zIndex ?? 0),
   );
-  let bestPoint = null;
-  let bestLine = null;
-  let bestPolygon = null;
+  const best = { point: null, line: null, polygon: null };
   for (const layer of sortedLayers) {
-    if (!includeHidden && !layer.visible) {
-      continue;
-    }
+    if (!includeHidden && !layer.visible) continue;
     const features = layer.collection.features;
     for (let i = features.length - 1; i >= 0; i -= 1) {
       const feature = features[i];
-      if (!feature) continue;
       if (
-        viewport.zoom < FOOTWAY_MIN_ZOOM &&
-        feature.properties.roadClass === "footway" &&
-        !isSameHitFeature(selectedFeature, feature)
+        !feature ||
+        !isFeatureEligibleForHitTest(
+          feature,
+          viewport.zoom,
+          selectedFeature,
+          queryBounds,
+        )
       ) {
         continue;
-      }
-      if (queryBounds) {
-        const featureBounds = getHitFeatureBounds(feature);
-        if (featureBounds && !boundsIntersect(featureBounds, queryBounds)) {
-          continue;
-        }
       }
       const hit = hitTestSingleFeature({
         screen,
@@ -44,25 +44,51 @@ export function hitTestMapFeatures(screen, layers, viewport, options = {}) {
         feature,
         viewport,
         thresholdPx,
+        metersPerPx,
       });
-      if (!hit) continue;
-      if (hit.geometryType === "Point") {
-        if (!bestPoint || hit.distancePx < bestPoint.distancePx) {
-          bestPoint = hit;
-        }
-      } else if (
-        hit.geometryType === "LineString" ||
-        hit.geometryType === "MultiLineString"
-      ) {
-        if (!bestLine || hit.distancePx < bestLine.distancePx) {
-          bestLine = hit;
-        }
-      } else if (!bestPolygon) {
-        bestPolygon = hit;
+      if (hit) {
+        updateBestHits(best, hit);
       }
     }
   }
-  return bestPoint ?? bestLine ?? bestPolygon;
+  return best.point ?? best.line ?? best.polygon;
+}
+function isFeatureEligibleForHitTest(
+  feature,
+  zoom,
+  selectedFeature,
+  queryBounds,
+) {
+  if (
+    zoom < FOOTWAY_MIN_ZOOM &&
+    feature.properties.roadClass === "footway" &&
+    !isSameHitFeature(selectedFeature, feature)
+  ) {
+    return false;
+  }
+  if (!queryBounds) return true;
+  const featureBounds = getHitFeatureBounds(feature);
+  return !featureBounds || boundsIntersect(featureBounds, queryBounds);
+}
+function updateBestHits(best, hit) {
+  if (hit.geometryType === "Point") {
+    if (!best.point || hit.distancePx < best.point.distancePx) {
+      best.point = hit;
+    }
+    return;
+  }
+  if (
+    hit.geometryType === "LineString" ||
+    hit.geometryType === "MultiLineString"
+  ) {
+    if (!best.line || hit.distancePx < best.line.distancePx) {
+      best.line = hit;
+    }
+    return;
+  }
+  if (!best.polygon) {
+    best.polygon = hit;
+  }
 }
 function clamp(value, min, max) {
   if (!Number.isFinite(value)) return min;
@@ -131,9 +157,32 @@ function computeHitQueryGeoBounds(screen, thresholdPx, viewport) {
   if (maxLon - minLon > 180) return null;
   return { minLon, minLat, maxLon, maxLat };
 }
+function resolveLineHitThresholdPx(feature, baseThresholdPx, metersPerPx) {
+  const widthM = feature.properties.widthM;
+  if (
+    typeof widthM === "number" &&
+    Number.isFinite(widthM) &&
+    widthM > 0 &&
+    Number.isFinite(metersPerPx) &&
+    metersPerPx > 0
+  ) {
+    const halfPx = Math.min(
+      MAX_HIT_ROAD_HALF_WIDTH_PX,
+      (widthM / metersPerPx) * 0.5,
+    );
+    return Math.max(baseThresholdPx, halfPx + 4);
+  }
+  return baseThresholdPx;
+}
 function hitTestSingleFeature(params) {
-  const { screen, layerId, feature, viewport, thresholdPx } = params;
+  const { screen, layerId, feature, viewport, thresholdPx, metersPerPx } =
+    params;
   const { geometry } = feature;
+  const lineThresholdPx = resolveLineHitThresholdPx(
+    feature,
+    thresholdPx,
+    metersPerPx,
+  );
   switch (geometry.type) {
     case "Point": {
       const p = projectGeoToScreen(
@@ -151,7 +200,7 @@ function hitTestSingleFeature(params) {
         geometry.coordinates,
         viewport,
       );
-      return dist <= thresholdPx
+      return dist <= lineThresholdPx
         ? { layerId, feature, distancePx: dist, geometryType: "LineString" }
         : null;
     }
@@ -161,7 +210,7 @@ function hitTestSingleFeature(params) {
         const d = minDistanceToLineString(screen, line, viewport);
         if (d < minDist) minDist = d;
       }
-      return minDist <= thresholdPx
+      return minDist <= lineThresholdPx
         ? {
             layerId,
             feature,

@@ -1,6 +1,6 @@
+import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, test } from "bun:test";
 import { projectGeoToScreen } from "../src/core/geo.ts";
 import {
   basemapToBackgroundConfig,
@@ -12,9 +12,9 @@ import {
   drawMapBackground,
   getParentTileCoord,
 } from "../src/core/mapCanvasBackground.ts";
-import { DEFAULT_VR_MINIMAP_THEME } from "../src/core/vrMiniMap.ts";
 import type { CanvasImageCacheEntry } from "../src/core/mapCanvasBackground.ts";
 import type { GeoBounds, MapViewport } from "../src/core/types.ts";
+import { DEFAULT_VR_MINIMAP_THEME } from "../src/core/vrMiniMap.ts";
 
 const ROOT_DIR = path.resolve(import.meta.dir, "..");
 

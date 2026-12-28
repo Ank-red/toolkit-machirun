@@ -1,8 +1,7 @@
 /**
  * `@ankred/toolkit-machirun` ルート公開エントリ
  *
- * Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・
- * E2EE テレメトリの公開 API と型定義を再エクスポートする。
+ * Svelte 非依存の共通地図・座標変換・レイヤー検証・経路探索・位置追跡・ E2EE テレメトリの公開 API と型定義を再エクスポートする。
  */
 export {
   CloudTelemetrySender,
@@ -25,6 +24,7 @@ export type {
 export {
   boundsIntersect,
   computeGeoBoundsFromFeatures,
+  computeViewportMetersPerPixel,
   computeVisibleXyzTiles,
   convertWorldGeoJsonToCrs84,
   DEFAULT_MAX_XYZ_TILES,
@@ -245,6 +245,8 @@ export type {
   MapTileManifestEntry,
   MapViewport,
   MultiLineStringGeometry,
+  OscBindMode,
+  OscListenerRole,
   PlainTelemetryBatchV1,
   PointGeometry,
   PolygonGeometry,
@@ -263,9 +265,12 @@ export type {
   RouteProgress,
   RouteSnapMode,
   ScreenPoint,
+  SharedOscConfig,
   TelemetryBatchPayload,
   TelemetryBatchSample,
   TelemetryMotionHint,
+  TelemetryOwnerRole,
+  TelemetryOwnershipStatus,
   TelemetryPublicKeyConfig,
   TravelMode,
   WorldBounds2D,

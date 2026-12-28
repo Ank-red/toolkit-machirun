@@ -13,9 +13,7 @@ import {
   projectPointToSegment2D,
   ROUTING_EPSILON,
 } from "./roadGraph.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   RoadEdge,
   RoadNode,
@@ -114,6 +112,62 @@ export interface GuidanceHop {
  * @param options 逸脱・到着閾値
  * @returns 進捗評価結果
  */
+interface ClosestPlanProjection {
+  readonly bestDist2D: number;
+  readonly bestPoint: WorldPoint;
+  readonly bestAlong: number;
+  readonly bestSegIndex: number;
+  readonly cumulative: number;
+}
+
+function findClosestPointAlongPlan(
+  position: WorldPoint,
+  points: readonly WorldPoint[],
+  prevAlongM: number | null,
+): ClosestPlanProjection {
+  let bestScore = Number.POSITIVE_INFINITY;
+  let bestDist2D = Number.POSITIVE_INFINITY;
+  let bestPoint = points[0]!;
+  let bestAlong = 0;
+  let bestSegIndex = 0;
+  let cumulative = 0;
+
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const segLen = distance3D(a, b);
+    const segStart = cumulative;
+    const segEnd = cumulative + segLen;
+    const proj = projectPointToSegment2D(position, a, b);
+    const interpY = a.y + (b.y - a.y) * proj.t;
+    const elevDiff = Math.abs(position.y - interpY);
+    const elevPenalty =
+      elevDiff > DEFAULT_GRADE_SEPARATION_M
+        ? elevDiff * 4 + 10
+        : elevDiff * 1.5;
+    // 前回進行位置近傍の連続ウィンドウ外にのみ軽いバイアスを課し、
+    // トンネル入口の自己ロックを防ぎつつ周回・往復路での進捗ジャンプを抑止する
+    const isOutsideContinuityWindow =
+      prevAlongM !== null &&
+      (segEnd < prevAlongM - CONTINUITY_BACK_MARGIN_M ||
+        segStart > prevAlongM + CONTINUITY_AHEAD_MARGIN_M);
+    const continuityPenalty = isOutsideContinuityWindow
+      ? CONTINUITY_JUMP_PENALTY_M
+      : 0;
+    const score = proj.distanceM + elevPenalty + continuityPenalty;
+    if (score < bestScore) {
+      bestScore = score;
+      bestDist2D = proj.distanceM;
+      bestPoint = { x: proj.x, y: interpY, z: proj.z };
+      bestAlong = segStart + segLen * proj.t;
+      bestSegIndex = i;
+    }
+    cumulative = segEnd;
+  }
+
+  return { bestDist2D, bestPoint, bestAlong, bestSegIndex, cumulative };
+}
+
 export function evaluateRouteProgress(
   position: WorldPoint,
   plan: RoutePlan,
@@ -160,44 +214,8 @@ export function evaluateRouteProgress(
     Number.isFinite(options.previousProgress.distanceAlongRouteM)
       ? options.previousProgress.distanceAlongRouteM
       : null;
-  let bestScore = Number.POSITIVE_INFINITY;
-  let bestDist2D = Number.POSITIVE_INFINITY;
-  let bestPoint = plan.points[0]!;
-  let bestAlong = 0;
-  let bestSegIndex = 0;
-  let cumulative = 0;
-
-  for (let i = 0; i < plan.points.length - 1; i += 1) {
-    const a = plan.points[i]!;
-    const b = plan.points[i + 1]!;
-    const segLen = distance3D(a, b);
-    const segStart = cumulative;
-    const segEnd = cumulative + segLen;
-    const proj = projectPointToSegment2D(position, a, b);
-    const interpY = a.y + (b.y - a.y) * proj.t;
-    const elevDiff = Math.abs(position.y - interpY);
-    const elevPenalty =
-      elevDiff > DEFAULT_GRADE_SEPARATION_M
-        ? elevDiff * 4 + 10
-        : elevDiff * 1.5;
-    // 前回進行位置近傍の連続ウィンドウ外にのみ軽いバイアスを課し、
-    // トンネル入口の自己ロックを防ぎつつ周回・往復路での進捗ジャンプを抑止する
-    const continuityPenalty =
-      prevAlongM !== null &&
-      (segEnd < prevAlongM - CONTINUITY_BACK_MARGIN_M ||
-        segStart > prevAlongM + CONTINUITY_AHEAD_MARGIN_M)
-        ? CONTINUITY_JUMP_PENALTY_M
-        : 0;
-    const score = proj.distanceM + elevPenalty + continuityPenalty;
-    if (score < bestScore) {
-      bestScore = score;
-      bestDist2D = proj.distanceM;
-      bestPoint = { x: proj.x, y: interpY, z: proj.z };
-      bestAlong = segStart + segLen * proj.t;
-      bestSegIndex = i;
-    }
-    cumulative = segEnd;
-  }
+  const { bestDist2D, bestPoint, bestAlong, bestSegIndex, cumulative } =
+    findClosestPointAlongPlan(position, plan.points, prevAlongM);
 
   const totalLen = Math.max(plan.totalDistanceM, cumulative);
   const remaining = Math.max(0, totalLen - bestAlong);
@@ -234,17 +252,13 @@ export function evaluateRouteProgress(
   };
 }
 
-/**
- * 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する
- */
+/** 2 点間の水平方位角（度、0〜360、北 `+Z` = 0°・東 `+X` = 90°）を計算する */
 export function computeHeadingDeg(from: WorldPoint, to: WorldPoint): number {
   const deg = Math.atan2(to.x - from.x, to.z - from.z) * RAD_TO_DEG;
   return ((deg % 360) + 360) % 360;
 }
 
-/**
- * 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する
- */
+/** 折れ角（度、-180〜180、右折が正・左折が負）からマヌーバ種別を分類する */
 export function classifyTurnManeuver(
   turnAngleDeg: number,
 ): RouteGuidanceManeuver {
@@ -261,28 +275,60 @@ export function classifyTurnManeuver(
   return "sharp-left";
 }
 
-/**
- * 経路ホップ列からターンバイターン案内ステップ（マイクロステップ統合済み）を生成する
- */
+function shouldMergeGuidanceStep(params: {
+  readonly prev: GuidanceHop;
+  readonly curr: GuidanceHop;
+  readonly lastStep: RouteGuidanceStep;
+  readonly maneuver: RouteGuidanceManeuver;
+  readonly turnAngle: number;
+}): boolean {
+  const { prev, curr, lastStep, maneuver, turnAngle } = params;
+  const prevName = prev.edge.name?.trim();
+  const currName = curr.edge.name?.trim();
+  const sameTunnel = isEdgeTunnel(prev.edge) === isEdgeTunnel(curr.edge);
+  if (!sameTunnel) return false;
+
+  const sameNamedRoad = Boolean(prevName && currName && prevName === currName);
+  if (maneuver === "straight" && sameNamedRoad) {
+    return true;
+  }
+  const bothUnnamedStraight =
+    !prevName &&
+    !currName &&
+    maneuver === "straight" &&
+    (lastStep.maneuver === "straight" || lastStep.maneuver === "depart");
+  if (bothUnnamedStraight) {
+    return true;
+  }
+  return (
+    sameNamedRoad &&
+    lastStep.distanceM < MICRO_STEP_THRESHOLD_M &&
+    Math.abs(turnAngle) < 60
+  );
+}
+
+/** 経路ホップ列からターンバイターン案内ステップ（マイクロステップ統合済み）を生成する */
 export function buildGuidanceStepsFromHops(
   hops: readonly GuidanceHop[],
   nodeMap: Map<string, RoadNode>,
   mode: TravelMode,
 ): RouteGuidanceStep[] {
   if (hops.length === 0) return [];
-  const steps: RouteGuidanceStep[] = [];
-  const firstPts = getOrientedEdgePoints(hops[0]!, nodeMap);
-  steps.push({
-    index: 0,
-    maneuver: "depart",
-    distanceM: hops[0]!.edge.lengthM,
-    instruction: formatStepInstruction("depart", hops[0]!.edge.name),
-    edgeId: hops[0]!.sourceEdgeId,
-    ...(hops[0]!.edge.name ? { name: hops[0]!.edge.name } : {}),
-    point: firstPts[0]!,
-    turnAngleDeg: 0,
-    travelMode: mode,
-  });
+  const firstHop = hops[0]!;
+  const firstPts = getOrientedEdgePoints(firstHop, nodeMap);
+  const steps: RouteGuidanceStep[] = [
+    {
+      index: 0,
+      maneuver: "depart",
+      distanceM: firstHop.edge.lengthM,
+      instruction: formatStepInstruction("depart", firstHop.edge.name),
+      edgeId: firstHop.sourceEdgeId,
+      ...(firstHop.edge.name ? { name: firstHop.edge.name } : {}),
+      point: firstPts[0]!,
+      turnAngleDeg: 0,
+      travelMode: mode,
+    },
+  ];
 
   for (let i = 1; i < hops.length; i += 1) {
     const prev = hops[i - 1]!;
@@ -296,39 +342,25 @@ export function buildGuidanceStepsFromHops(
         ? shortestAngleDiffDeg(exitHeading, entryHeading)
         : 0;
     const maneuver = classifyTurnManeuver(turnAngle);
-    const last = steps[steps.length - 1]!;
-    const prevName = prev.edge.name?.trim();
-    const currName = curr.edge.name?.trim();
-    const prevTunnel = isEdgeTunnel(prev.edge);
-    const currTunnel = isEdgeTunnel(curr.edge);
-    const enteringTunnel = !prevTunnel && currTunnel;
-    const sameTunnel = prevTunnel === currTunnel;
-    const sameRoad = Boolean(
-      prevName && currName && prevName === currName && sameTunnel,
-    );
-    const bothUnnamedStraight =
-      !prevName &&
-      !currName &&
-      sameTunnel &&
-      maneuver === "straight" &&
-      (last.maneuver === "straight" || last.maneuver === "depart");
-    const isMicroMerge =
-      sameRoad &&
-      last.distanceM < MICRO_STEP_THRESHOLD_M &&
-      Math.abs(turnAngle) < 60;
+    const lastStep = steps[steps.length - 1]!;
 
     if (
-      (maneuver === "straight" && sameRoad) ||
-      bothUnnamedStraight ||
-      isMicroMerge
+      shouldMergeGuidanceStep({
+        prev,
+        curr,
+        lastStep,
+        maneuver,
+        turnAngle,
+      })
     ) {
       steps[steps.length - 1] = {
-        ...last,
-        distanceM: last.distanceM + curr.edge.lengthM,
+        ...lastStep,
+        distanceM: lastStep.distanceM + curr.edge.lengthM,
       };
       continue;
     }
 
+    const enteringTunnel = !isEdgeTunnel(prev.edge) && isEdgeTunnel(curr.edge);
     steps.push({
       index: steps.length,
       maneuver,
@@ -362,9 +394,7 @@ export function buildGuidanceStepsFromHops(
   return steps;
 }
 
-/**
- * 2 つの角度の最短符号付き差分（-180 〜 180）を返す
- */
+/** 2 つの角度の最短符号付き差分（-180 〜 180）を返す */
 export function shortestAngleDiffDeg(fromDeg: number, toDeg: number): number {
   return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
 }

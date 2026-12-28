@@ -1,6 +1,4 @@
-/**
- * 道路グラフへの位置スナップ・立体交差／トンネル分離判定モジュール（`routing.ts` 内部・再エクスポート用）
- */
+/** 道路グラフへの位置スナップ・立体交差／トンネル分離判定モジュール（`routing.ts` 内部・再エクスポート用） */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
@@ -13,9 +11,7 @@ import {
   ROUTING_EPSILON,
 } from "./roadGraph.ts";
 import { computeHeadingDeg, shortestAngleDiffDeg } from "./routeGuidance.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   RoadEdge,
   RoadGraph,
@@ -73,16 +69,12 @@ export interface SnapToRoadOptions {
 
 // ─── ⑤ 公開関数 ─────────────────────────────────────────────
 
-/**
- * エッジがトンネル区間かどうかを判定する
- */
+/** エッジがトンネル区間かどうかを判定する */
 export function isEdgeTunnel(edge: RoadEdge): boolean {
   return edge.isTunnel === true || edge.structure === "tunnel";
 }
 
-/**
- * 指定移動手段でエッジが通行可能かを判定する
- */
+/** 指定移動手段でエッジが通行可能かを判定する */
 export function isEdgeAllowedForMode(
   edge: RoadEdge,
   mode: TravelMode,
@@ -95,9 +87,7 @@ export function isEdgeAllowedForMode(
   return true;
 }
 
-/**
- * 現在地 `(x, y, z)` と進行角から道路グラフ上の最適エッジスナップ点を求める
- */
+/** 現在地 `(x, y, z)` と進行角から道路グラフ上の最適エッジスナップ点を求める */
 export function snapPositionToRoadGraph(
   position: WorldPoint,
   graph: RoadGraph,
@@ -178,6 +168,16 @@ interface FindBestRoadSnapParams {
   readonly surfacePriority: boolean;
 }
 
+function computeTunnelSnapPenalty(
+  surfacePriority: boolean,
+  isTunnel: boolean,
+  posY: number,
+  interpY: number,
+): number {
+  if (surfacePriority || !isTunnel) return 0;
+  return posY > interpY + 0.5 ? 15 : 0.5;
+}
+
 function evaluateSegmentSnap(input: {
   readonly params: FindBestRoadSnapParams;
   readonly edge: RoadEdge;
@@ -215,8 +215,12 @@ function evaluateSegmentSnap(input: {
       (isOneWayForMode && diff > 120 ? 2 : 1);
   }
   const elevWeight = surfacePriority ? 0.05 : 0.8;
-  const tunnelPenalty =
-    !surfacePriority && isTunnel ? (position.y > interpY + 0.5 ? 15 : 0.5) : 0;
+  const tunnelPenalty = computeTunnelSnapPenalty(
+    surfacePriority,
+    isTunnel,
+    position.y,
+    interpY,
+  );
   const tunnelHintPenalty =
     !surfacePriority &&
     options.isTunnelHint !== undefined &&

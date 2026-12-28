@@ -601,20 +601,20 @@
 
 <style>
   .ank-map-canvas-host {
-    block-size: 100%;
-    inline-size: 100%;
-    min-block-size: var(--ank-map-min-height, 180px);
-    min-inline-size: 0;
-    overflow: hidden;
     position: relative;
+    inline-size: 100%;
+    min-inline-size: 0;
+    block-size: 100%;
+    min-block-size: var(--ank-map-min-height, 180px);
+    overflow: hidden;
     touch-action: none;
   }
 
   .ank-map-canvas {
-    block-size: 100%;
-    cursor: grab;
     display: block;
     inline-size: 100%;
+    block-size: 100%;
+    cursor: grab;
   }
 
   .ank-map-canvas:active {
@@ -622,34 +622,34 @@
   }
 
   .ank-map-nav-controls {
+    position: absolute;
+    inset-block-start: 0.75rem;
+    inset-inline-end: 0.75rem;
+    z-index: 2;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    inset-block-start: 0.75rem;
-    inset-inline-end: 0.75rem;
     margin: 0;
-    position: absolute;
-    z-index: 2;
   }
 
   .ank-map-basemap-switcher {
+    position: absolute;
+    inset-block-end: 2.5rem;
+    inset-inline-start: 0.75rem;
+    z-index: 2;
     display: flex;
     flex-wrap: wrap;
     gap: 0.25rem;
-    inset-block-end: 2.5rem;
-    inset-inline-start: 0.75rem;
-    margin: 0;
     max-inline-size: calc(100% - 1.5rem);
-    position: absolute;
-    z-index: 2;
+    margin: 0;
   }
 
   .ank-basemap-btn {
-    block-size: 1.75rem;
-    font-size: 0.75rem;
-    margin: 0;
     min-inline-size: 0;
+    block-size: 1.75rem;
+    margin: 0;
     padding-inline: 0.6rem;
+    font-size: 0.75rem;
   }
 
   .ank-compass-needle {

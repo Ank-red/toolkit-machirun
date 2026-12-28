@@ -1,9 +1,8 @@
 /**
  * 道路レイヤーのセグメント分解・種別ソート結果キャッシュ（`mapCanvasRenderer.ts` 内部用）
  *
- * `MapFeatureCollection` 参照ごとに道路セグメントのトンネル／地上分類と
- * 道路種別昇順ソート結果を `WeakMap` へ保持し、毎フレームの配列再生成・全件ソートを廃止する。
- * レイヤー色・選択状態・ビューポート可視判定は描画時に動的に解決する。
+ * `MapFeatureCollection` 参照ごとに道路セグメントのトンネル／地上分類と 道路種別昇順ソート結果を `WeakMap`
+ * へ保持し、毎フレームの配列再生成・全件ソートを廃止する。 レイヤー色・選択状態・ビューポート可視判定は描画時に動的に解決する。
  */
 import type {
   GeoBounds,
@@ -32,6 +31,8 @@ export interface CachedRoadSegment {
   readonly featureColor?: string;
   /** 地物個別の線幅上書き（省略可） */
   readonly featureStrokeWidth?: number;
+  /** 地物の実測・設定幅員（メートル、正の有限値のみ、省略可） */
+  readonly featureWidthM?: number;
   /** ラベル表示名称（MultiLineString では先頭線のみ保持） */
   readonly name?: string;
 }

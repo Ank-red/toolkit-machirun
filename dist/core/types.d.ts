@@ -60,12 +60,17 @@ export type {
 export type {
   CloudTelemetryPublicKeyResponse,
   EncryptedTelemetryEnvelope,
+  OscBindMode,
+  OscListenerRole,
   PlainTelemetryBatchV1,
   PositionSample,
   PositionSampleSource,
   PositionSnapshot,
+  SharedOscConfig,
   TelemetryBatchPayload,
   TelemetryBatchSample,
   TelemetryMotionHint,
+  TelemetryOwnerRole,
+  TelemetryOwnershipStatus,
   TelemetryPublicKeyConfig,
 } from "./telemetryTypes.js";

@@ -1,5 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { projectGeoToScreen, worldToGeo } from "../src/core/geo.ts";
+import type {
+  MapLayerSource,
+  RoadGraph,
+  RoutePlan,
+  RouteProgress,
+  WorldCoordinateTransform,
+  WorldPoint,
+} from "../src/core/types.ts";
+import {
+  filterMiniMapLayers as rootFilterMiniMapLayers,
+  renderNavigationMiniMapRgba as rootRenderNavigationMiniMapRgba,
+} from "../src/index.ts";
 import {
   clearMiniMapCanvasCache,
   computeAutoZoomMiniMapViewport,
@@ -12,19 +24,6 @@ import {
   renderNavigationMiniMapPngBase64,
   renderNavigationMiniMapRgba,
 } from "../src/vr-minimap/index.ts";
-import {
-  filterMiniMapLayers as rootFilterMiniMapLayers,
-  renderNavigationMiniMapRgba as rootRenderNavigationMiniMapRgba,
-} from "../src/index.ts";
-
-import type {
-  MapLayerSource,
-  RoadGraph,
-  RoutePlan,
-  RouteProgress,
-  WorldCoordinateTransform,
-  WorldPoint,
-} from "../src/core/types.ts";
 
 const SYNTHETIC_TRANSFORM: WorldCoordinateTransform = {
   originX: 0,

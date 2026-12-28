@@ -213,4 +213,73 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
     expect(nullKeySender.bufferedCount).toBe(1);
     nullKeySender.dispose();
   });
+
+  test("setSuspendedByPeer(true) でオプトイン状態を保ったまま重複収集・送信を休止し、解除後に自動再開する", async () => {
+    const sent: PlainTelemetryBatchV1[] = [];
+    const bufferCounts: number[] = [];
+    const sender = new CloudTelemetrySender({
+      endpointUrl: ENDPOINT_URL,
+      publicKeyUrl: PUBKEY_URL,
+      autoFlush: false,
+      requireEncryption: false,
+      fetchPubKeyFn: async () => ({ enabled: true, recipientKey: null }),
+      postBatchFn: async (_url, bodyJson) => {
+        sent.push(JSON.parse(bodyJson) as PlainTelemetryBatchV1);
+      },
+      onBufferChange: (count) => bufferCounts.push(count),
+    });
+
+    sender.setEnabled(true);
+    expect(sender.enabled).toBe(true);
+    expect(sender.suspendedByPeer).toBe(false);
+    expect(
+      sender.recordSample({
+        timestampMs: 60_000,
+        x: 0,
+        y: 0,
+        z: 0,
+        source: "osc",
+      }),
+    ).toBe(true);
+    expect(sender.bufferedCount).toBe(1);
+
+    // 他アプリが送信オーナーになったため待機へ遷移
+    sender.setSuspendedByPeer(true);
+    expect(sender.enabled).toBe(true);
+    expect(sender.suspendedByPeer).toBe(true);
+    expect(sender.bufferedCount).toBe(0);
+    expect(
+      sender.recordSample({
+        timestampMs: 65_000,
+        x: 20,
+        y: 0,
+        z: 0,
+        source: "osc",
+      }),
+    ).toBe(false);
+    expect(await sender.flushWithStatus()).toEqual({
+      status: "standby",
+      sentBatches: 0,
+      rejectedBatches: 0,
+    });
+    expect(sent).toHaveLength(0);
+
+    // オーナー終了に伴い自アプリが昇格して再開
+    sender.setSuspendedByPeer(false);
+    expect(sender.suspendedByPeer).toBe(false);
+    expect(
+      sender.recordSample({
+        timestampMs: 70_000,
+        x: 30,
+        y: 0,
+        z: 0,
+        source: "osc",
+      }),
+    ).toBe(true);
+    const res = await sender.flushWithStatus();
+    expect(res.status).toBe("sent");
+    expect(sent).toHaveLength(1);
+    expect(bufferCounts.at(-1)).toBe(0);
+    sender.dispose();
+  });
 });

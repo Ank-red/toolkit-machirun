@@ -48,6 +48,22 @@ export function geoToWorld(geo, transform) {
     z: transform.originZ + dzWorld,
   };
 }
+export function computeViewportMetersPerPixel(viewport) {
+  const tileSize =
+    viewport.tileSize !== undefined &&
+    Number.isFinite(viewport.tileSize) &&
+    viewport.tileSize > 0
+      ? viewport.tileSize
+      : DEFAULT_TILE_SIZE;
+  const safeLat = clamp(
+    viewport.center.lat,
+    -MAX_MERCATOR_LAT,
+    MAX_MERCATOR_LAT,
+  );
+  const cosLat = Math.max(0.05, Math.cos(safeLat * DEG_TO_RAD));
+  const safeZoom = clamp(viewport.zoom, MIN_ZOOM, MAX_ZOOM);
+  return ((156543.03392 * cosLat) / 2 ** safeZoom) * (256 / tileSize);
+}
 export function projectGeoToScreen(geo, viewport) {
   const tileSize = viewport.tileSize ?? DEFAULT_TILE_SIZE;
   const scale = tileSize * 2 ** clamp(viewport.zoom, MIN_ZOOM, MAX_ZOOM);
@@ -145,21 +161,7 @@ export function webMercatorTileToGeoBounds(z, x, y) {
     maxLat: nw.lat,
   };
 }
-export function computeVisibleXyzTiles(viewport, config) {
-  if (
-    viewport.widthPx <= 0 ||
-    viewport.heightPx <= 0 ||
-    !config.tileUrlTemplate
-  ) {
-    return [];
-  }
-  const safeMinZoom = clampZoom(config.minZoom);
-  const safeMaxZoom = Math.max(safeMinZoom, clampZoom(config.maxZoom));
-  const maxTiles = Math.max(
-    1,
-    Math.floor(config.maxTiles ?? DEFAULT_MAX_XYZ_TILES),
-  );
-  let targetZoom = clamp(Math.round(viewport.zoom), safeMinZoom, safeMaxZoom);
+function computeClippedViewportBounds(viewport, clipBounds) {
   const { widthPx: w, heightPx: h } = viewport;
   const corners = [
     unprojectScreenToGeo({ x: 0, y: 0 }, viewport),
@@ -169,24 +171,72 @@ export function computeVisibleXyzTiles(viewport, config) {
   ];
   const lons = corners.map((c) => c.lon);
   const lats = corners.map((c) => c.lat);
-  const b = config.bounds;
-  const viewMinLon = Math.max(Math.min(...lons), b?.minLon ?? -1 / 0);
-  const viewMaxLon = Math.min(Math.max(...lons), b?.maxLon ?? 1 / 0);
-  const viewMinLat = Math.max(Math.min(...lats), b?.minLat ?? -1 / 0);
-  const viewMaxLat = Math.min(Math.max(...lats), b?.maxLat ?? 1 / 0);
-  if (viewMinLon > viewMaxLon || viewMinLat > viewMaxLat) {
+  const minLon = Math.max(
+    Math.min(...lons),
+    clipBounds?.minLon ?? Number.NEGATIVE_INFINITY,
+  );
+  const maxLon = Math.min(
+    Math.max(...lons),
+    clipBounds?.maxLon ?? Number.POSITIVE_INFINITY,
+  );
+  const minLat = Math.max(
+    Math.min(...lats),
+    clipBounds?.minLat ?? Number.NEGATIVE_INFINITY,
+  );
+  const maxLat = Math.min(
+    Math.max(...lats),
+    clipBounds?.maxLat ?? Number.POSITIVE_INFINITY,
+  );
+  if (minLon > maxLon || minLat > maxLat) {
+    return null;
+  }
+  return { minLon, minLat, maxLon, maxLat };
+}
+export function computeVisibleXyzTiles(viewport, config) {
+  if (
+    viewport.widthPx <= 0 ||
+    viewport.heightPx <= 0 ||
+    !config.tileUrlTemplate
+  ) {
     return [];
   }
-  let minTile = lonLatToWebMercatorTile(viewMinLon, viewMaxLat, targetZoom);
-  let maxTile = lonLatToWebMercatorTile(viewMaxLon, viewMinLat, targetZoom);
+  const clipped = computeClippedViewportBounds(viewport, config.bounds);
+  if (!clipped) {
+    return [];
+  }
+  const safeMinZoom = clampZoom(config.minZoom);
+  const safeMaxZoom = Math.max(safeMinZoom, clampZoom(config.maxZoom));
+  const maxTiles = Math.max(
+    1,
+    Math.floor(config.maxTiles ?? DEFAULT_MAX_XYZ_TILES),
+  );
+  let targetZoom = clamp(Math.round(viewport.zoom), safeMinZoom, safeMaxZoom);
+  let minTile = lonLatToWebMercatorTile(
+    clipped.minLon,
+    clipped.maxLat,
+    targetZoom,
+  );
+  let maxTile = lonLatToWebMercatorTile(
+    clipped.maxLon,
+    clipped.minLat,
+    targetZoom,
+  );
   while (targetZoom > safeMinZoom) {
     const count = (maxTile.x - minTile.x + 1) * (maxTile.y - minTile.y + 1);
     if (count <= maxTiles) {
       break;
     }
     targetZoom -= 1;
-    minTile = lonLatToWebMercatorTile(viewMinLon, viewMaxLat, targetZoom);
-    maxTile = lonLatToWebMercatorTile(viewMaxLon, viewMinLat, targetZoom);
+    minTile = lonLatToWebMercatorTile(
+      clipped.minLon,
+      clipped.maxLat,
+      targetZoom,
+    );
+    maxTile = lonLatToWebMercatorTile(
+      clipped.maxLon,
+      clipped.minLat,
+      targetZoom,
+    );
   }
   const results = [];
   for (let y = minTile.y; y <= maxTile.y; y += 1) {

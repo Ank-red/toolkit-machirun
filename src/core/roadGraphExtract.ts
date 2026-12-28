@@ -1,22 +1,20 @@
 /**
  * 道路グラフ入力レイヤーの GeoJSON 解析・座標変換・エッジ追加・2D 線分交差補助モジュール
  *
- * `roadGraph.ts` 内部用。レイヤー単位の平面ワールド座標／CRS84 判定により、
- * 混在入力時でも他レイヤーの座標変換スキップを防止する。
+ * `roadGraph.ts` 内部用。レイヤー単位の平面ワールド座標／CRS84 判定により、 混在入力時でも他レイヤーの座標変換スキップを防止する。
  */
 
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import { geoToWorld, isPlanarWorldGeoJson } from "./geo.ts";
-
 // ─── ② 型インポート ─────────────────────────────────────────
-
 import type {
   BuildRoadGraphOptions,
   RoadGraphInputLayer,
 } from "./roadGraph.ts";
 import type {
   GeoPosition,
+  MapGeometry,
   RoadEdge,
   RoadStructure,
   TravelMode,
@@ -134,9 +132,46 @@ function parseFeaturePolylineProps(
   };
 }
 
-/**
- * 入力レイヤー群から道路・歩道ポリラインを抽出する（鉄道レイヤーは除外）
- */
+function extractGeometryLineLists(
+  geometry: MapGeometry,
+): readonly (readonly GeoPosition[])[] {
+  if (geometry.type === "LineString") return [geometry.coordinates];
+  if (geometry.type === "MultiLineString") return geometry.coordinates;
+  return [];
+}
+
+function buildRawPolylineItem(
+  layerId: string,
+  points: WorldPoint[],
+  parsed: ReturnType<typeof parseFeaturePolylineProps>,
+): RawPolyline {
+  const { structureInfo } = parsed;
+  return {
+    layerId,
+    points,
+    oneWay: parsed.oneWay,
+    isTunnel: structureInfo.isTunnel,
+    ...(structureInfo.structure ? { structure: structureInfo.structure } : {}),
+    ...(structureInfo.isTunnelOutput !== undefined
+      ? { isTunnelOutput: structureInfo.isTunnelOutput }
+      : {}),
+    ...(parsed.junction ? { junction: parsed.junction } : {}),
+    ...(parsed.widthM !== undefined ? { widthM: parsed.widthM } : {}),
+    ...(parsed.name ? { name: parsed.name } : {}),
+    ...(parsed.roadClass ? { roadClass: parsed.roadClass } : {}),
+    ...(parsed.allowedModes ? { allowedModes: parsed.allowedModes } : {}),
+    ...(parsed.speedLimitKmh !== undefined
+      ? { speedLimitKmh: parsed.speedLimitKmh }
+      : {}),
+    ...(parsed.supportCount !== undefined
+      ? { supportCount: parsed.supportCount }
+      : {}),
+    ...(parsed.routeId ? { routeId: parsed.routeId } : {}),
+    ...(parsed.routeColor ? { routeColor: parsed.routeColor } : {}),
+  };
+}
+
+/** 入力レイヤー群から道路・歩道ポリラインを抽出する（鉄道レイヤーは除外） */
 export function extractPolylines(
   inputs: readonly RoadGraphInputLayer[],
   options: BuildRoadGraphOptions,
@@ -158,43 +193,14 @@ export function extractPolylines(
       ) {
         continue;
       }
-      const lineLists =
-        geometry.type === "LineString"
-          ? [geometry.coordinates]
-          : geometry.type === "MultiLineString"
-            ? geometry.coordinates
-            : [];
+      const lineLists = extractGeometryLineLists(geometry);
       if (lineLists.length === 0) continue;
       const parsed = parseFeaturePolylineProps(properties, defaultOneWay);
-      const { structureInfo } = parsed;
       for (const line of lineLists) {
         const pts = convertPositionsToWorld(line, activeTransform);
-        if (pts.length < 2) continue;
-        result.push({
-          layerId: input.layerId,
-          points: pts,
-          oneWay: parsed.oneWay,
-          isTunnel: structureInfo.isTunnel,
-          ...(structureInfo.structure
-            ? { structure: structureInfo.structure }
-            : {}),
-          ...(structureInfo.isTunnelOutput !== undefined
-            ? { isTunnelOutput: structureInfo.isTunnelOutput }
-            : {}),
-          ...(parsed.junction ? { junction: parsed.junction } : {}),
-          ...(parsed.widthM !== undefined ? { widthM: parsed.widthM } : {}),
-          ...(parsed.name ? { name: parsed.name } : {}),
-          ...(parsed.roadClass ? { roadClass: parsed.roadClass } : {}),
-          ...(parsed.allowedModes ? { allowedModes: parsed.allowedModes } : {}),
-          ...(parsed.speedLimitKmh !== undefined
-            ? { speedLimitKmh: parsed.speedLimitKmh }
-            : {}),
-          ...(parsed.supportCount !== undefined
-            ? { supportCount: parsed.supportCount }
-            : {}),
-          ...(parsed.routeId ? { routeId: parsed.routeId } : {}),
-          ...(parsed.routeColor ? { routeColor: parsed.routeColor } : {}),
-        });
+        if (pts.length >= 2) {
+          result.push(buildRawPolylineItem(input.layerId, pts, parsed));
+        }
       }
     }
   }
@@ -211,9 +217,7 @@ export interface PushEdgeParams {
   readonly computeLength: (pts: readonly WorldPoint[]) => number;
 }
 
-/**
- * 有効長を持つ道路エッジを配列へ追記する
- */
+/** 有効長を持つ道路エッジを配列へ追記する */
 export function pushEdgeIfValid(params: PushEdgeParams): void {
   const { edges, fromId, toId, points, poly, computeLength } = params;
   if (fromId === toId || points.length < 2) return;
@@ -247,9 +251,7 @@ export function pushEdgeIfValid(params: PushEdgeParams): void {
   });
 }
 
-/**
- * 2D 水平面（X-Z）上の 2 線分交点を算出する
- */
+/** 2D 水平面（X-Z）上の 2 線分交点を算出する */
 export function intersectSegments2D(
   a1: WorldPoint,
   a2: WorldPoint,
