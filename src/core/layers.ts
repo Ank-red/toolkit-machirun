@@ -242,19 +242,20 @@ export function parseSafeGeoJson(
     assertNoDangerousKeys(root);
   }
 
-  if (!isPlainRecord(root) || root.type !== "FeatureCollection") {
+  if (!isPlainRecord(root) || root["type"] !== "FeatureCollection") {
     throw new Error("GeoJSON は FeatureCollection 形式である必要があります。");
   }
-  if (!Array.isArray(root.features)) {
+  const rawFeatures = root["features"];
+  if (!Array.isArray(rawFeatures)) {
     throw new Error("GeoJSON の features は配列である必要があります。");
   }
-  if (root.features.length > maxFeatures) {
+  if (rawFeatures.length > maxFeatures) {
     throw new Error(`GeoJSON の地物数が上限 (${maxFeatures}) を超えています。`);
   }
 
   const features: MapFeature[] = [];
-  for (let i = 0; i < root.features.length; i += 1) {
-    const rawFeature = root.features[i];
+  for (let i = 0; i < rawFeatures.length; i += 1) {
+    const rawFeature = rawFeatures[i];
     features.push(parseFeature(rawFeature, i, enforceLonLatBounds));
   }
 
@@ -286,11 +287,11 @@ export function normalizeMapManifest(
       : raw;
   assertNoDangerousKeys(parsed);
 
-  if (!isPlainRecord(parsed) || !Array.isArray(parsed.layers)) {
+  if (!isPlainRecord(parsed) || !Array.isArray(parsed["layers"])) {
     throw new Error("マニフェストに layers 配列が存在しません。");
   }
 
-  if (parsed.schemaVersion === 2) {
+  if (parsed["schemaVersion"] === 2) {
     return normalizeManifestV2(parsed, options.manifestUrl);
   }
 
@@ -381,15 +382,16 @@ function parseFeature(
   index: number,
   enforceLonLatBounds: boolean,
 ): MapFeature {
-  if (!isPlainRecord(raw) || raw.type !== "Feature") {
+  if (!isPlainRecord(raw) || raw["type"] !== "Feature") {
     throw new Error(`features[${index}] が Feature 形式ではありません。`);
   }
-  const geometry = parseGeometry(raw.geometry, index, enforceLonLatBounds);
-  const properties = parseProperties(raw.properties, index);
+  const geometry = parseGeometry(raw["geometry"], index, enforceLonLatBounds);
+  const properties = parseProperties(raw["properties"], index);
+  const rawId = raw["id"];
   const id =
-    typeof raw.id === "string" ||
-    (typeof raw.id === "number" && Number.isFinite(raw.id))
-      ? raw.id
+    typeof rawId === "string" ||
+    (typeof rawId === "number" && Number.isFinite(rawId))
+      ? rawId
       : undefined;
 
   return {
@@ -427,49 +429,51 @@ function parseGeometry(
   index: number,
   enforceLonLatBounds: boolean,
 ): MapGeometry {
-  if (!isPlainRecord(raw) || typeof raw.type !== "string") {
+  if (!isPlainRecord(raw) || typeof raw["type"] !== "string") {
     throw new Error(`features[${index}].geometry が不正です。`);
   }
-  switch (raw.type) {
+  const rawType = raw["type"];
+  const rawCoords = raw["coordinates"];
+  switch (rawType) {
     case "Point":
       return {
         type: "Point",
-        coordinates: parsePosition(raw.coordinates, enforceLonLatBounds),
+        coordinates: parsePosition(rawCoords, enforceLonLatBounds),
       };
     case "LineString":
       return {
         type: "LineString",
-        coordinates: parsePositionArray(raw.coordinates, enforceLonLatBounds),
+        coordinates: parsePositionArray(rawCoords, enforceLonLatBounds),
       };
     case "MultiLineString": {
-      if (!Array.isArray(raw.coordinates)) {
+      if (!Array.isArray(rawCoords)) {
         throw new Error(
           `features[${index}].geometry.coordinates が配列ではありません。`,
         );
       }
       return {
         type: "MultiLineString",
-        coordinates: raw.coordinates.map((line) =>
+        coordinates: rawCoords.map((line) =>
           parsePositionArray(line, enforceLonLatBounds),
         ),
       };
     }
     case "Polygon": {
-      if (!Array.isArray(raw.coordinates)) {
+      if (!Array.isArray(rawCoords)) {
         throw new Error(
           `features[${index}].geometry.coordinates が配列ではありません。`,
         );
       }
       return {
         type: "Polygon",
-        coordinates: raw.coordinates.map((ring) =>
+        coordinates: rawCoords.map((ring) =>
           parsePositionArray(ring, enforceLonLatBounds),
         ),
       };
     }
     default:
       throw new Error(
-        `features[${index}].geometry.type "${raw.type}" は未対応です。`,
+        `features[${index}].geometry.type "${rawType}" は未対応です。`,
       );
   }
 }
@@ -521,49 +525,59 @@ function normalizeManifestV2(
   raw: Record<string, unknown>,
   manifestUrl?: string,
 ): MapManifestV2 {
-  const layersRaw = raw.layers as unknown[];
+  const layersRaw = raw["layers"] as unknown[];
   const layers = layersRaw.map((entry, idx) =>
     parseLayerEntry(entry, idx, manifestUrl),
   );
+  const rawGeneratedAt = raw["generatedAt"];
   const generatedAt =
-    typeof raw.generatedAt === "string" && raw.generatedAt.length > 0
-      ? raw.generatedAt
+    typeof rawGeneratedAt === "string" && rawGeneratedAt.length > 0
+      ? rawGeneratedAt
       : new Date().toISOString();
 
-  const basemaps = Array.isArray(raw.basemaps)
-    ? parseBasemapEntries(raw.basemaps, manifestUrl)
+  const rawBasemaps = raw["basemaps"];
+  const basemaps = Array.isArray(rawBasemaps)
+    ? parseBasemapEntries(rawBasemaps, manifestUrl)
     : undefined;
+  const rawDefaultBasemapId = raw["defaultBasemapId"];
   const defaultBasemapId =
     basemaps &&
     basemaps.length > 0 &&
-    typeof raw.defaultBasemapId === "string" &&
-    basemaps.some((entry) => entry.id === raw.defaultBasemapId)
-      ? raw.defaultBasemapId
+    typeof rawDefaultBasemapId === "string" &&
+    basemaps.some((entry) => entry.id === rawDefaultBasemapId)
+      ? rawDefaultBasemapId
       : undefined;
+
+  const rawDataVersion = raw["dataVersion"];
+  const rawCoordTransform = raw["coordinateTransform"];
+  const rawBounds = raw["bounds"];
+  const rawWorldBounds = raw["worldBounds"];
+  const rawTiles = raw["tiles"];
+  const rawRoadGraphUrl = raw["roadGraphUrl"];
 
   const result: MapManifestV2 = {
     schemaVersion: 2,
     generatedAt,
     layers,
-    ...(typeof raw.dataVersion === "string"
-      ? { dataVersion: raw.dataVersion }
+    ...(typeof rawDataVersion === "string"
+      ? { dataVersion: rawDataVersion }
       : {}),
-    ...(isValidTransform(raw.coordinateTransform)
-      ? { coordinateTransform: raw.coordinateTransform }
+    ...(isValidTransform(rawCoordTransform)
+      ? { coordinateTransform: rawCoordTransform }
       : {}),
-    ...(isValidBasemapGeoBounds(raw.bounds) ? { bounds: raw.bounds } : {}),
-    ...(isValidBasemapGeoBounds(raw.worldBounds)
-      ? { worldBounds: raw.worldBounds }
+    ...(isValidBasemapGeoBounds(rawBounds) ? { bounds: rawBounds } : {}),
+    ...(isValidBasemapGeoBounds(rawWorldBounds)
+      ? { worldBounds: rawWorldBounds }
       : {}),
-    ...(Array.isArray(raw.tiles)
-      ? { tiles: parseTileEntries(raw.tiles, manifestUrl) }
+    ...(Array.isArray(rawTiles)
+      ? { tiles: parseTileEntries(rawTiles, manifestUrl) }
       : {}),
     ...(basemaps ? { basemaps } : {}),
     ...(defaultBasemapId ? { defaultBasemapId } : {}),
-    ...(typeof raw.roadGraphUrl === "string"
+    ...(typeof rawRoadGraphUrl === "string"
       ? {
           roadGraphUrl: assertSafeMapAssetUrl(
-            raw.roadGraphUrl,
+            rawRoadGraphUrl,
             "roadGraphUrl",
             manifestUrl,
           ),
@@ -580,7 +594,7 @@ function parseLegacyManifestLayerItem(
   if (typeof item === "string") {
     return { id: item };
   }
-  if (isPlainRecord(item) && typeof item.id === "string") {
+  if (isPlainRecord(item) && typeof item["id"] === "string") {
     return item as unknown as LegacyMapLayerEntry;
   }
   throw new Error(`v1 マニフェストの layers[${idx}] が不正です。`);
@@ -655,16 +669,17 @@ function normalizeManifestV1(
   options: NormalizeManifestOptions,
 ): MapManifestV2 {
   const baseUrl = options.legacyBaseUrl ?? "/";
-  const layersRaw = raw.layers as unknown[];
+  const layersRaw = raw["layers"] as unknown[];
   const layers = layersRaw.map((item, idx) =>
     convertLegacyLayerEntry(item, idx, baseUrl, options),
   );
+  const rawGeneratedAt = raw["generatedAt"];
 
   return {
     schemaVersion: 2,
     generatedAt:
-      typeof raw.generatedAt === "string" && raw.generatedAt.length > 0
-        ? raw.generatedAt
+      typeof rawGeneratedAt === "string" && rawGeneratedAt.length > 0
+        ? rawGeneratedAt
         : new Date().toISOString(),
     layers,
   };
@@ -678,39 +693,47 @@ function parseLayerEntry(
   if (!isPlainRecord(raw)) {
     throw new Error(`layers[${idx}] がオブジェクトではありません。`);
   }
-  if (typeof raw.id !== "string" || raw.id.length === 0) {
+  const rawId = raw["id"];
+  if (typeof rawId !== "string" || rawId.length === 0) {
     throw new Error(`layers[${idx}].id が不正です。`);
   }
-  if (typeof raw.name !== "string" || raw.name.length === 0) {
+  const rawName = raw["name"];
+  if (typeof rawName !== "string" || rawName.length === 0) {
     throw new Error(`layers[${idx}].name が不正です。`);
   }
-  if (typeof raw.url !== "string") {
+  const rawUrl = raw["url"];
+  if (typeof rawUrl !== "string") {
     throw new Error(`layers[${idx}].url が不正です。`);
   }
-  const url = assertSafeMapAssetUrl(raw.url, `layers[${idx}].url`, manifestUrl);
-  const category = isMapLayerCategory(raw.category) ? raw.category : "custom";
+  const url = assertSafeMapAssetUrl(rawUrl, `layers[${idx}].url`, manifestUrl);
+  const rawCategory = raw["category"];
+  const category = isMapLayerCategory(rawCategory) ? rawCategory : "custom";
   const spec = MAP_CATEGORY_SPECS[category];
+  const rawDefaultVisible = raw["defaultVisible"];
+  const rawColor = raw["color"];
+  const rawZIndex = raw["zIndex"];
+  const rawDescription = raw["description"];
+  const rawFeatureCount = raw["featureCount"];
 
   return {
-    id: raw.id,
-    name: raw.name,
+    id: rawId,
+    name: rawName,
     category,
     url,
     defaultVisible:
-      typeof raw.defaultVisible === "boolean"
-        ? raw.defaultVisible
+      typeof rawDefaultVisible === "boolean"
+        ? rawDefaultVisible
         : spec.defaultVisible,
-    color: typeof raw.color === "string" ? raw.color : spec.defaultColor,
+    color: typeof rawColor === "string" ? rawColor : spec.defaultColor,
     zIndex:
-      typeof raw.zIndex === "number" && Number.isFinite(raw.zIndex)
-        ? raw.zIndex
+      typeof rawZIndex === "number" && Number.isFinite(rawZIndex)
+        ? rawZIndex
         : spec.zIndex,
-    ...(typeof raw.description === "string"
-      ? { description: raw.description }
+    ...(typeof rawDescription === "string"
+      ? { description: rawDescription }
       : {}),
-    ...(typeof raw.featureCount === "number" &&
-    Number.isFinite(raw.featureCount)
-      ? { featureCount: raw.featureCount }
+    ...(typeof rawFeatureCount === "number" && Number.isFinite(rawFeatureCount)
+      ? { featureCount: rawFeatureCount }
       : {}),
   };
 }
@@ -723,34 +746,41 @@ function parseTileEntries(
     if (!isPlainRecord(item)) {
       throw new Error(`tiles[${idx}] がオブジェクトではありません。`);
     }
+    const rawId = item["id"];
+    const rawName = item["name"];
+    const rawTileUrlTemplate = item["tileUrlTemplate"];
+    const rawMinZoom = item["minZoom"];
+    const rawMaxZoom = item["maxZoom"];
     if (
-      typeof item.id !== "string" ||
-      typeof item.name !== "string" ||
-      typeof item.tileUrlTemplate !== "string" ||
-      typeof item.minZoom !== "number" ||
-      typeof item.maxZoom !== "number" ||
-      !Number.isFinite(item.minZoom) ||
-      !Number.isFinite(item.maxZoom)
+      typeof rawId !== "string" ||
+      typeof rawName !== "string" ||
+      typeof rawTileUrlTemplate !== "string" ||
+      typeof rawMinZoom !== "number" ||
+      typeof rawMaxZoom !== "number" ||
+      !Number.isFinite(rawMinZoom) ||
+      !Number.isFinite(rawMaxZoom)
     ) {
       throw new Error(`tiles[${idx}] の必須フィールドが不足しています。`);
     }
-    const rawTemplate = item.tileUrlTemplate.trim();
+    const rawTemplate = rawTileUrlTemplate.trim();
     const resolvedTemplate = resolveSafeTileUrlTemplate(
       rawTemplate,
       `tiles[${idx}].tileUrlTemplate`,
       manifestUrl,
     );
-    const minZoom = Math.max(0, Math.min(22, Math.floor(item.minZoom)));
-    const maxZoom = Math.max(minZoom, Math.min(22, Math.floor(item.maxZoom)));
+    const minZoom = Math.max(0, Math.min(22, Math.floor(rawMinZoom)));
+    const maxZoom = Math.max(minZoom, Math.min(22, Math.floor(rawMaxZoom)));
+    const rawBounds = item["bounds"];
+    const rawTileSize = item["tileSize"];
     return {
-      id: item.id,
-      name: item.name,
+      id: rawId,
+      name: rawName,
       tileUrlTemplate: resolvedTemplate,
       minZoom,
       maxZoom,
-      ...(isValidBasemapGeoBounds(item.bounds) ? { bounds: item.bounds } : {}),
-      ...(typeof item.tileSize === "number" && Number.isFinite(item.tileSize)
-        ? { tileSize: item.tileSize }
+      ...(isValidBasemapGeoBounds(rawBounds) ? { bounds: rawBounds } : {}),
+      ...(typeof rawTileSize === "number" && Number.isFinite(rawTileSize)
+        ? { tileSize: rawTileSize }
         : {}),
     };
   });
@@ -758,20 +788,26 @@ function parseTileEntries(
 
 function isValidTransform(raw: unknown): raw is WorldCoordinateTransform {
   if (!isPlainRecord(raw)) return false;
+  const originX = raw["originX"];
+  const originZ = raw["originZ"];
+  const originLon = raw["originLon"];
+  const originLat = raw["originLat"];
+  const metersPerDegreeLon = raw["metersPerDegreeLon"];
+  const metersPerDegreeLat = raw["metersPerDegreeLat"];
   return (
-    typeof raw.originX === "number" &&
-    typeof raw.originZ === "number" &&
-    typeof raw.originLon === "number" &&
-    typeof raw.originLat === "number" &&
-    typeof raw.metersPerDegreeLon === "number" &&
-    typeof raw.metersPerDegreeLat === "number" &&
-    Number.isFinite(raw.originX) &&
-    Number.isFinite(raw.originZ) &&
-    Number.isFinite(raw.originLon) &&
-    Number.isFinite(raw.originLat) &&
-    Number.isFinite(raw.metersPerDegreeLon) &&
-    Number.isFinite(raw.metersPerDegreeLat) &&
-    raw.metersPerDegreeLon > 0 &&
-    raw.metersPerDegreeLat > 0
+    typeof originX === "number" &&
+    typeof originZ === "number" &&
+    typeof originLon === "number" &&
+    typeof originLat === "number" &&
+    typeof metersPerDegreeLon === "number" &&
+    typeof metersPerDegreeLat === "number" &&
+    Number.isFinite(originX) &&
+    Number.isFinite(originZ) &&
+    Number.isFinite(originLon) &&
+    Number.isFinite(originLat) &&
+    Number.isFinite(metersPerDegreeLon) &&
+    Number.isFinite(metersPerDegreeLat) &&
+    metersPerDegreeLon > 0 &&
+    metersPerDegreeLat > 0
   );
 }

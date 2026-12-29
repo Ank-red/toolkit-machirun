@@ -14,6 +14,7 @@ import type {
 } from "./roadGraph.ts";
 import type {
   GeoPosition,
+  MapFeatureProperties,
   MapGeometry,
   RoadEdge,
   RoadStructure,
@@ -74,7 +75,7 @@ function parseNonEmptyString(value: unknown): string | undefined {
 }
 
 function parseFeaturePolylineProps(
-  properties: Record<string, unknown>,
+  properties: MapFeatureProperties,
   defaultOneWay: boolean,
 ): FeaturePolylineProps {
   const widthM =

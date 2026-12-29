@@ -146,6 +146,62 @@ export interface MapFeatureProperties {
   readonly structure?: RoadStructure;
   /** トンネル区間フラグ（`true` のときは立体分離・地下破線描画の対象） */
   readonly isTunnel?: boolean;
+  /** 道路クラス（幹線 `"arterial"`・一般街路 `"street"`・歩道 `"footway"`・公共交通 `"transit"` 等） */
+  readonly roadClass?: string;
+  /** 交差点種別（環状交差点 `"roundabout"` 等） */
+  readonly junction?: string;
+  /** 許容移動モード一覧 */
+  readonly allowedModes?: readonly string[];
+  /** 制限速度（km/h） */
+  readonly speedLimitKmh?: number;
+  /** 走行トレースの観測支持件数 */
+  readonly supportCount?: number;
+  /** 地物細分類（`"entrance"` / `"railway"` 等） */
+  readonly featureKind?: string;
+  /** ラベル重要度階層（`"major"` / `"standard"` / `"detail"` 等） */
+  readonly importance?: string;
+  /** ラベル表示ティア（`"major"` / `"standard"` / `"detail"` 等） */
+  readonly tier?: string;
+  /** 所属レイヤー ID */
+  readonly layerId?: string;
+  /** 路線 ID（キャメルケース／パスカルケース両対応） */
+  readonly routeId?: string;
+  /** 路線 ID（パスカルケース） */
+  readonly RouteId?: string;
+  /** 路線名（キャメルケース） */
+  readonly routeName?: string;
+  /** 路線名（パスカルケース） */
+  readonly RouteName?: string;
+  /** 路線カラー */
+  readonly routeColor?: string;
+  /** バス停名（キャメルケース） */
+  readonly busStopName?: string;
+  /** バス停名（パスカルケース） */
+  readonly BusStopName?: string;
+  /** 駅名 */
+  readonly stationName?: string;
+  /** 表示タイトル */
+  readonly title?: string;
+  /** 別名（単数） */
+  readonly alias?: string;
+  /** 別名一覧 */
+  readonly aliases?: readonly string[];
+  /** 代替名称 */
+  readonly altName?: string;
+  /** 読み仮名 */
+  readonly reading?: string;
+  /** カナ表記 */
+  readonly kana?: string;
+  /** ふりがな */
+  readonly furigana?: string;
+  /** 略称 */
+  readonly shortName?: string;
+  /** サブタイトル */
+  readonly subtitle?: string;
+  /** 施設・駅・停留所コード */
+  readonly code?: string;
+  /** 単一タグ文字列 */
+  readonly tag?: string;
   /** 拡張属性 */
   readonly [key: string]: unknown;
 }

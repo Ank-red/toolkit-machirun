@@ -451,11 +451,11 @@ async function defaultFetchPublicKey(url, parentSignal) {
     if (
       !isPlainRecord(data) ||
       hasOwnDangerousKey(data) ||
-      typeof data.enabled !== "boolean"
+      typeof data["enabled"] !== "boolean"
     ) {
       throw new Error("テレメトリ公開鍵レスポンスの形式が不正です。");
     }
-    const rawKey = data.recipientKey;
+    const rawKey = data["recipientKey"];
     if (
       rawKey !== null &&
       rawKey !== undefined &&
@@ -464,7 +464,7 @@ async function defaultFetchPublicKey(url, parentSignal) {
       throw new Error("テレメトリ受信側公開鍵の形式が不正です。");
     }
     return {
-      enabled: data.enabled,
+      enabled: data["enabled"],
       recipientKey: rawKey === null || rawKey === undefined ? null : rawKey,
     };
   } finally {

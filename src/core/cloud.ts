@@ -153,29 +153,29 @@ export function normalizeMapCatalog(
       : raw;
   assertNoDangerousKeys(parsed);
 
-  if (!isPlainRecord(parsed) || parsed.schemaVersion !== 1) {
+  if (!isPlainRecord(parsed) || parsed["schemaVersion"] !== 1) {
     throw new Error("地図カタログの schemaVersion は 1 である必要があります。");
   }
-  if (
-    typeof parsed.generatedAt !== "string" ||
-    parsed.generatedAt.trim().length === 0
-  ) {
+  const generatedAt = parsed["generatedAt"];
+  if (typeof generatedAt !== "string" || generatedAt.trim().length === 0) {
     throw new Error("地図カタログの generatedAt が不正です。");
   }
+  const defaultWorldId = parsed["defaultWorldId"];
   if (
-    typeof parsed.defaultWorldId !== "string" ||
-    parsed.defaultWorldId.trim().length === 0
+    typeof defaultWorldId !== "string" ||
+    defaultWorldId.trim().length === 0
   ) {
     throw new Error("地図カタログの defaultWorldId が不正です。");
   }
-  if (!Array.isArray(parsed.worlds) || parsed.worlds.length === 0) {
+  const rawWorlds = parsed["worlds"];
+  if (!Array.isArray(rawWorlds) || rawWorlds.length === 0) {
     throw new Error(
       "地図カタログの worlds は 1 件以上の配列である必要があります。",
     );
   }
 
   const seenIds = new Set<string>();
-  const worlds = parsed.worlds.map((item, idx) => {
+  const worlds = rawWorlds.map((item, idx) => {
     const entry = parseCatalogWorldEntry(item, idx, catalogUrl);
     if (seenIds.has(entry.id)) {
       throw new Error(
@@ -186,16 +186,16 @@ export function normalizeMapCatalog(
     return entry;
   });
 
-  if (!seenIds.has(parsed.defaultWorldId)) {
+  if (!seenIds.has(defaultWorldId)) {
     throw new Error(
-      `地図カタログの defaultWorldId "${parsed.defaultWorldId}" が worlds 内に存在しません。`,
+      `地図カタログの defaultWorldId "${defaultWorldId}" が worlds 内に存在しません。`,
     );
   }
 
   return {
     schemaVersion: 1,
-    generatedAt: parsed.generatedAt,
-    defaultWorldId: parsed.defaultWorldId,
+    generatedAt,
+    defaultWorldId,
     worlds,
   };
 }
@@ -315,66 +315,80 @@ function parseCatalogWorldEntry(
   if (!isPlainRecord(raw)) {
     throw new Error(`worlds[${idx}] がオブジェクトではありません。`);
   }
-  if (typeof raw.id !== "string" || raw.id.trim().length === 0) {
+  const rawId = raw["id"];
+  if (typeof rawId !== "string" || rawId.trim().length === 0) {
     throw new Error(`worlds[${idx}].id が不正です。`);
   }
-  if (typeof raw.name !== "string" || raw.name.trim().length === 0) {
+  const rawName = raw["name"];
+  if (typeof rawName !== "string" || rawName.trim().length === 0) {
     throw new Error(`worlds[${idx}].name が不正です。`);
   }
-  if (typeof raw.manifestUrl !== "string") {
+  const rawManifestUrl = raw["manifestUrl"];
+  if (typeof rawManifestUrl !== "string") {
     throw new Error(`worlds[${idx}].manifestUrl が不正です。`);
   }
-  const manifestUrl = resolveManifestAssetUrl(raw.manifestUrl, catalogUrl);
+  const manifestUrl = resolveManifestAssetUrl(rawManifestUrl, catalogUrl);
   if (!manifestUrl) {
     throw new Error(
       `worlds[${idx}].manifestUrl に許可されない URL があります。`,
     );
   }
+  const rawDescription = raw["description"];
+  const rawDefaultCenter = raw["defaultCenter"];
+  const rawDefaultZoom = raw["defaultZoom"];
+  const rawBounds = raw["bounds"];
+  const rawUpdatedAt = raw["updatedAt"];
   return {
-    id: raw.id.trim(),
-    name: raw.name.trim(),
+    id: rawId.trim(),
+    name: rawName.trim(),
     manifestUrl,
-    ...(typeof raw.description === "string"
-      ? { description: raw.description }
+    ...(typeof rawDescription === "string"
+      ? { description: rawDescription }
       : {}),
-    ...(isValidGeoPoint(raw.defaultCenter)
-      ? { defaultCenter: raw.defaultCenter }
+    ...(isValidGeoPoint(rawDefaultCenter)
+      ? { defaultCenter: rawDefaultCenter }
       : {}),
-    ...(typeof raw.defaultZoom === "number" && Number.isFinite(raw.defaultZoom)
-      ? { defaultZoom: Math.max(0, Math.min(22, raw.defaultZoom)) }
+    ...(typeof rawDefaultZoom === "number" && Number.isFinite(rawDefaultZoom)
+      ? { defaultZoom: Math.max(0, Math.min(22, rawDefaultZoom)) }
       : {}),
-    ...(isValidGeoBounds(raw.bounds) ? { bounds: raw.bounds } : {}),
-    ...(typeof raw.updatedAt === "string" ? { updatedAt: raw.updatedAt } : {}),
+    ...(isValidGeoBounds(rawBounds) ? { bounds: rawBounds } : {}),
+    ...(typeof rawUpdatedAt === "string" ? { updatedAt: rawUpdatedAt } : {}),
   };
 }
 
 function isValidGeoPoint(raw: unknown): raw is GeoPoint {
   if (!isPlainRecord(raw)) return false;
+  const lon = raw["lon"];
+  const lat = raw["lat"];
   return (
-    typeof raw.lon === "number" &&
-    typeof raw.lat === "number" &&
-    Number.isFinite(raw.lon) &&
-    Number.isFinite(raw.lat) &&
-    raw.lon >= -180 &&
-    raw.lon <= 180 &&
-    raw.lat >= -90 &&
-    raw.lat <= 90
+    typeof lon === "number" &&
+    typeof lat === "number" &&
+    Number.isFinite(lon) &&
+    Number.isFinite(lat) &&
+    lon >= -180 &&
+    lon <= 180 &&
+    lat >= -90 &&
+    lat <= 90
   );
 }
 
 function isValidGeoBounds(raw: unknown): raw is GeoBounds {
   if (!isPlainRecord(raw)) return false;
+  const minLon = raw["minLon"];
+  const minLat = raw["minLat"];
+  const maxLon = raw["maxLon"];
+  const maxLat = raw["maxLat"];
   return (
-    typeof raw.minLon === "number" &&
-    typeof raw.minLat === "number" &&
-    typeof raw.maxLon === "number" &&
-    typeof raw.maxLat === "number" &&
-    Number.isFinite(raw.minLon) &&
-    Number.isFinite(raw.minLat) &&
-    Number.isFinite(raw.maxLon) &&
-    Number.isFinite(raw.maxLat) &&
-    raw.minLon <= raw.maxLon &&
-    raw.minLat <= raw.maxLat
+    typeof minLon === "number" &&
+    typeof minLat === "number" &&
+    typeof maxLon === "number" &&
+    typeof maxLat === "number" &&
+    Number.isFinite(minLon) &&
+    Number.isFinite(minLat) &&
+    Number.isFinite(maxLon) &&
+    Number.isFinite(maxLat) &&
+    minLon <= maxLon &&
+    minLat <= maxLat
   );
 }
 
@@ -524,25 +538,32 @@ function resolveBundleInitialViewport(
 }
 
 function parseValidatedRoadNode(item: unknown): RoadNode {
+  if (!isPlainRecord(item)) {
+    throw new Error("道路グラフのノード定義が不正です。");
+  }
+  const id = item["id"];
+  const x = item["x"];
+  const y = item["y"];
+  const z = item["z"];
+  const rawLayerId = item["layerId"];
   if (
-    !isPlainRecord(item) ||
-    typeof item.id !== "string" ||
-    item.id.length === 0 ||
-    typeof item.x !== "number" ||
-    typeof item.y !== "number" ||
-    typeof item.z !== "number" ||
-    !Number.isFinite(item.x) ||
-    !Number.isFinite(item.y) ||
-    !Number.isFinite(item.z)
+    typeof id !== "string" ||
+    id.length === 0 ||
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof z !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(z)
   ) {
     throw new Error("道路グラフのノード定義が不正です。");
   }
   return {
-    id: item.id,
-    x: item.x,
-    y: item.y,
-    z: item.z,
-    layerId: typeof item.layerId === "string" ? item.layerId : "road",
+    id,
+    x,
+    y,
+    z,
+    layerId: typeof rawLayerId === "string" ? rawLayerId : "road",
   };
 }
 
@@ -550,36 +571,41 @@ function isUsableRoadEdgeRecord(
   item: Record<string, unknown>,
   nodeIds: ReadonlySet<string>,
 ): boolean {
+  const from = item["from"];
+  const to = item["to"];
+  const lengthM = item["lengthM"];
   return (
-    typeof item.from === "string" &&
-    typeof item.to === "string" &&
-    item.from !== item.to &&
-    typeof item.lengthM === "number" &&
-    Number.isFinite(item.lengthM) &&
-    item.lengthM > 0 &&
-    nodeIds.has(item.from) &&
-    nodeIds.has(item.to)
+    typeof from === "string" &&
+    typeof to === "string" &&
+    from !== to &&
+    typeof lengthM === "number" &&
+    Number.isFinite(lengthM) &&
+    lengthM > 0 &&
+    nodeIds.has(from) &&
+    nodeIds.has(to)
   );
 }
 
 function validateRoadGraph(raw: unknown): RoadGraph {
   assertNoDangerousKeys(raw);
-  if (!isPlainRecord(raw) || raw.schemaVersion !== 1) {
+  if (!isPlainRecord(raw) || raw["schemaVersion"] !== 1) {
     throw new Error("道路グラフの schemaVersion は 1 である必要があります。");
   }
-  if (!Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) {
+  const rawNodes = raw["nodes"];
+  const rawEdges = raw["edges"];
+  if (!Array.isArray(rawNodes) || !Array.isArray(rawEdges)) {
     throw new Error("道路グラフに nodes / edges 配列が存在しません。");
   }
   const nodes: RoadNode[] = [];
   const nodeIds = new Set<string>();
-  for (const item of raw.nodes) {
+  for (const item of rawNodes) {
     const node = parseValidatedRoadNode(item);
     nodeIds.add(node.id);
     nodes.push(node);
   }
   const edges: RoadEdge[] = [];
-  for (const item of raw.edges) {
-    if (!isPlainRecord(item) || typeof item.id !== "string") {
+  for (const item of rawEdges) {
+    if (!isPlainRecord(item) || typeof item["id"] !== "string") {
       throw new Error("道路グラフのエッジ定義が不正です。");
     }
     // 単発の縮退・欠損参照エッジは全体破棄せず個別除外する
@@ -588,7 +614,7 @@ function validateRoadGraph(raw: unknown): RoadGraph {
     }
     edges.push(sanitizeRoadEdge(item));
   }
-  if (raw.edges.length > 0 && edges.length === 0) {
+  if (rawEdges.length > 0 && edges.length === 0) {
     throw new Error("道路グラフに有効なエッジが存在しません。");
   }
   return { schemaVersion: 1, nodes, edges };
@@ -650,27 +676,29 @@ function resolveSanitizedTunnelFields(
 }
 
 function sanitizeRoadEdge(item: Record<string, unknown>): RoadEdge {
-  const oneWay = typeof item.oneWay === "boolean" ? item.oneWay : undefined;
-  const widthM = parseFiniteMin(item.widthM, 0, true);
-  const name = parseNonEmptyString(item.name);
-  const roadClass = parseRoadClass(item.roadClass);
-  const allowedModes = parseAllowedTravelModes(item.allowedModes);
-  const speedLimitKmh = parseFiniteMin(item.speedLimitKmh, 0, false);
-  const supportCount = parseFiniteMin(item.supportCount, 0, true);
-  const routeId = parseNonEmptyString(item.routeId);
-  const routeColor = parseNonEmptyString(item.routeColor);
+  const rawOneWay = item["oneWay"];
+  const oneWay = typeof rawOneWay === "boolean" ? rawOneWay : undefined;
+  const widthM = parseFiniteMin(item["widthM"], 0, true);
+  const name = parseNonEmptyString(item["name"]);
+  const roadClass = parseRoadClass(item["roadClass"]);
+  const allowedModes = parseAllowedTravelModes(item["allowedModes"]);
+  const speedLimitKmh = parseFiniteMin(item["speedLimitKmh"], 0, false);
+  const supportCount = parseFiniteMin(item["supportCount"], 0, true);
+  const routeId = parseNonEmptyString(item["routeId"]);
+  const routeColor = parseNonEmptyString(item["routeColor"]);
   const tunnelFields = resolveSanitizedTunnelFields(
-    parseRoadStructure(item.structure),
-    item.isTunnel,
+    parseRoadStructure(item["structure"]),
+    item["isTunnel"],
   );
-  const points = parseEdgePoints(item.points);
+  const points = parseEdgePoints(item["points"]);
+  const rawLayerId = item["layerId"];
 
   return {
-    id: item.id as string,
-    from: item.from as string,
-    to: item.to as string,
-    lengthM: item.lengthM as number,
-    layerId: typeof item.layerId === "string" ? item.layerId : "road",
+    id: item["id"] as string,
+    from: item["from"] as string,
+    to: item["to"] as string,
+    lengthM: item["lengthM"] as number,
+    layerId: typeof rawLayerId === "string" ? rawLayerId : "road",
     ...(oneWay !== undefined ? { oneWay } : {}),
     ...(widthM !== undefined ? { widthM } : {}),
     ...(name ? { name } : {}),
@@ -682,7 +710,7 @@ function sanitizeRoadEdge(item: Record<string, unknown>): RoadEdge {
     ...(routeId ? { routeId } : {}),
     ...(routeColor ? { routeColor } : {}),
     ...tunnelFields,
-    ...(item.junction === "roundabout"
+    ...(item["junction"] === "roundabout"
       ? { junction: "roundabout" as const }
       : {}),
   };
@@ -692,18 +720,23 @@ function parseEdgePoints(raw: unknown): readonly WorldPoint[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const pts: WorldPoint[] = [];
   for (const pt of raw) {
+    if (!isPlainRecord(pt)) {
+      return undefined;
+    }
+    const x = pt["x"];
+    const y = pt["y"];
+    const z = pt["z"];
     if (
-      !isPlainRecord(pt) ||
-      typeof pt.x !== "number" ||
-      typeof pt.y !== "number" ||
-      typeof pt.z !== "number" ||
-      !Number.isFinite(pt.x) ||
-      !Number.isFinite(pt.y) ||
-      !Number.isFinite(pt.z)
+      typeof x !== "number" ||
+      typeof y !== "number" ||
+      typeof z !== "number" ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(z)
     ) {
       return undefined;
     }
-    pts.push({ x: pt.x, y: pt.y, z: pt.z });
+    pts.push({ x, y, z });
   }
   return pts.length >= 2 ? pts : undefined;
 }

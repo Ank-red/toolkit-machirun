@@ -11,10 +11,16 @@
     "noEmit": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true,
     "noUncheckedIndexedAccess": true,
     "noUncheckedSideEffectImports": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
+    "paths": {
+      "@ankred/toolkit-dev/packageVerify": [
+        "./scripts/toolkitDevPackageVerify.d.ts"
+      ]
+    },
     "skipLibCheck": true,
     "strict": true,
     "target": "ESNext",
@@ -22,6 +28,7 @@
     "verbatimModuleSyntax": true
   },
   "include": [
+    "scripts/**/*.d.ts",
     "scripts/**/*.ts",
     "src/**/*.d.ts",
     "src/**/*.svelte",

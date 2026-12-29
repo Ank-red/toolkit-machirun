@@ -27,27 +27,31 @@ export function resolveSafeTileUrlTemplate(rawTemplate, label, manifestUrl) {
   return resolved;
 }
 function parseOptionalBasemapMetadata(item) {
-  const minZoom = clampOptionalZoom(item.minZoom);
-  const rawMaxZoom = clampOptionalZoom(item.maxZoom);
+  const minZoom = clampOptionalZoom(item["minZoom"]);
+  const rawMaxZoom = clampOptionalZoom(item["maxZoom"]);
   const maxZoom =
     rawMaxZoom !== undefined && minZoom !== undefined
       ? Math.max(minZoom, rawMaxZoom)
       : rawMaxZoom;
-  const maxNativeZoom = clampOptionalZoom(item.maxNativeZoom);
+  const maxNativeZoom = clampOptionalZoom(item["maxNativeZoom"]);
+  const rawTileSize = item["tileSize"];
   const tileSize =
-    typeof item.tileSize === "number" &&
-    Number.isFinite(item.tileSize) &&
-    item.tileSize > 0
-      ? item.tileSize
+    typeof rawTileSize === "number" &&
+    Number.isFinite(rawTileSize) &&
+    rawTileSize > 0
+      ? rawTileSize
       : undefined;
+  const rawOpacity = item["opacity"];
   const opacity =
-    typeof item.opacity === "number" && Number.isFinite(item.opacity)
-      ? Math.max(0, Math.min(1, item.opacity))
+    typeof rawOpacity === "number" && Number.isFinite(rawOpacity)
+      ? Math.max(0, Math.min(1, rawOpacity))
       : undefined;
+  const rawAttribution = item["attribution"];
   const attribution =
-    typeof item.attribution === "string" && item.attribution.trim().length > 0
-      ? item.attribution.trim()
+    typeof rawAttribution === "string" && rawAttribution.trim().length > 0
+      ? rawAttribution.trim()
       : undefined;
+  const rawIsDefault = item["isDefault"];
   return {
     ...(minZoom !== undefined ? { minZoom } : {}),
     ...(maxZoom !== undefined ? { maxZoom } : {}),
@@ -55,38 +59,40 @@ function parseOptionalBasemapMetadata(item) {
     ...(tileSize !== undefined ? { tileSize } : {}),
     ...(opacity !== undefined ? { opacity } : {}),
     ...(attribution !== undefined ? { attribution } : {}),
-    ...(typeof item.isDefault === "boolean"
-      ? { isDefault: item.isDefault }
-      : {}),
+    ...(typeof rawIsDefault === "boolean" ? { isDefault: rawIsDefault } : {}),
   };
 }
 function parseSingleBasemapEntry(item, idx, seenIds, manifestUrl) {
   if (!isPlainRecord(item)) {
     throw new Error(`basemaps[${idx}] がオブジェクトではありません。`);
   }
-  if (typeof item.id !== "string" || item.id.trim().length === 0) {
+  const rawId = item["id"];
+  if (typeof rawId !== "string" || rawId.trim().length === 0) {
     throw new Error(`basemaps[${idx}].id が不正です。`);
   }
-  const id = item.id.trim();
+  const id = rawId.trim();
   if (seenIds.has(id)) {
     throw new Error(`basemaps に重複する ID "${id}" が含まれています。`);
   }
   seenIds.add(id);
-  if (typeof item.label !== "string" || item.label.trim().length === 0) {
+  const rawLabel = item["label"];
+  if (typeof rawLabel !== "string" || rawLabel.trim().length === 0) {
     throw new Error(`basemaps[${idx}].label が不正です。`);
   }
-  if (typeof item.kind !== "string" || !BASEMAP_KINDS.has(item.kind)) {
+  const rawKind = item["kind"];
+  if (typeof rawKind !== "string" || !BASEMAP_KINDS.has(rawKind)) {
     throw new Error(`basemaps[${idx}].kind が不正です。`);
   }
-  const kind = item.kind;
-  const url = parseBasemapUrl(item.url, kind, idx, manifestUrl);
-  const bounds = isValidBasemapGeoBounds(item.bounds) ? item.bounds : undefined;
+  const kind = rawKind;
+  const url = parseBasemapUrl(item["url"], kind, idx, manifestUrl);
+  const rawBounds = item["bounds"];
+  const bounds = isValidBasemapGeoBounds(rawBounds) ? rawBounds : undefined;
   if (kind === "image" && !bounds) {
     return null;
   }
   return {
     id,
-    label: item.label.trim(),
+    label: rawLabel.trim(),
     kind,
     ...(url !== undefined ? { url } : {}),
     ...(bounds ? { bounds } : {}),
@@ -152,17 +158,21 @@ export function basemapToBackgroundConfig(entry) {
 }
 export function isValidBasemapGeoBounds(raw) {
   if (!isPlainRecord(raw)) return false;
+  const minLon = raw["minLon"];
+  const minLat = raw["minLat"];
+  const maxLon = raw["maxLon"];
+  const maxLat = raw["maxLat"];
   return (
-    typeof raw.minLon === "number" &&
-    typeof raw.minLat === "number" &&
-    typeof raw.maxLon === "number" &&
-    typeof raw.maxLat === "number" &&
-    Number.isFinite(raw.minLon) &&
-    Number.isFinite(raw.minLat) &&
-    Number.isFinite(raw.maxLon) &&
-    Number.isFinite(raw.maxLat) &&
-    raw.minLon <= raw.maxLon &&
-    raw.minLat <= raw.maxLat
+    typeof minLon === "number" &&
+    typeof minLat === "number" &&
+    typeof maxLon === "number" &&
+    typeof maxLat === "number" &&
+    Number.isFinite(minLon) &&
+    Number.isFinite(minLat) &&
+    Number.isFinite(maxLon) &&
+    Number.isFinite(maxLat) &&
+    minLon <= maxLon &&
+    minLat <= maxLat
   );
 }
 function isPlainRecord(value) {

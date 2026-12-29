@@ -455,7 +455,10 @@ describe("routing: 折れ点接続・案内厳格化・スナップ救済・地�
               [20, 40, 0],
             ],
           },
-          properties: { name: "不正値区間B", junction: true },
+          properties: {
+            name: "不正値区間B",
+            junction: true as unknown as string,
+          },
         },
         {
           type: "Feature",
