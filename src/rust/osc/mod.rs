@@ -26,7 +26,10 @@ pub use protocol::{
     RELAY_ADDR_PREFIX, RELAY_ADDR_SUB, RELAY_ADDR_UNSUB, RELAY_ADDR_YIELD, validate_osc_config,
 };
 
-use mdns::{MdnsServiceSpec, spawn_mdns_responder};
+use mdns::{
+    MdnsServiceSpec, discover_local_ipv4_interfaces, discover_local_ipv4_via_route_probes,
+    spawn_mdns_responder,
+};
 use oscquery::OscQueryHttpServer;
 use protocol::{disable_udp_connreset, format_socket_addr};
 use relay::{
@@ -280,9 +283,18 @@ async fn prepare_oscquery_endpoints(app_id: &str) -> Result<PreparedOscQuery, Os
     let http_server = OscQueryHttpServer::bind_loopback(&temp_spec.service_name, udp_port).await?;
     let http_port = http_server.http_port();
 
+    let initial_interfaces = tokio::time::timeout(
+        Duration::from_millis(250),
+        tokio::task::spawn_blocking(discover_local_ipv4_interfaces),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_else(discover_local_ipv4_via_route_probes);
+
     let spec = MdnsServiceSpec::new(&safe_id, pid, http_port, udp_port);
     let (subtask_stop_tx, subtask_stop_rx) = watch::channel(false);
-    let mdns_task = spawn_mdns_responder(spec, subtask_stop_rx.clone())?;
+    let mdns_task = spawn_mdns_responder(spec, &initial_interfaces, subtask_stop_rx.clone())?;
     let http_task = http_server.spawn(subtask_stop_rx);
 
     Ok(PreparedOscQuery {

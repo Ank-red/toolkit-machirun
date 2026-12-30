@@ -2,18 +2,21 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::HashSet;
 use std::fs;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rosc::{OscBundle, OscMessage, OscPacket, OscType};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 
 use crate::osc::mdns::{
-    MDNS_DEFAULT_TTL_SECS, MdnsServiceSpec, decode_dns_name, encode_mdns_announcement,
-    is_relevant_mdns_query,
+    MDNS_DEFAULT_TTL_SECS, MDNS_MULTICAST_IPV4, MDNS_PORT, MdnsServiceSpec, SERVICE_DNS_SD_META,
+    SERVICE_OSC_UDP, SERVICE_OSCJSON, classify_mdns_query, decode_dns_name,
+    encode_mdns_announcement_packets, encode_mdns_host_a_packet, encode_mdns_instance_packet,
+    encode_mdns_meta_packet,
 };
 use crate::osc::oscquery::{
     build_host_info_json, build_root_tree_json, resolve_oscquery_http_response,
@@ -51,8 +54,96 @@ fn encode_pose_datagram(x: f32, y: f32, z: f32, ry: f32) -> Vec<u8> {
     .unwrap()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct DecodedDnsRecord {
+    name: String,
+    rtype: u16,
+    rclass: u16,
+    ttl: u32,
+    rdata: Vec<u8>,
+}
+
+fn parse_dns_records(packet: &[u8]) -> (u16, Vec<DecodedDnsRecord>, Vec<DecodedDnsRecord>) {
+    assert!(packet.len() >= 12);
+    let flags = u16::from_be_bytes([packet[2], packet[3]]);
+    let qdcount = u16::from_be_bytes([packet[4], packet[5]]);
+    let ancount = usize::from(u16::from_be_bytes([packet[6], packet[7]]));
+    let nscount = u16::from_be_bytes([packet[8], packet[9]]);
+    let arcount = usize::from(u16::from_be_bytes([packet[10], packet[11]]));
+    assert_eq!(qdcount, 0);
+    assert_eq!(nscount, 0);
+
+    let mut offset = 12usize;
+    let mut decode_n = |count: usize| -> Vec<DecodedDnsRecord> {
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (name, after_name) = decode_dns_name(packet, offset).unwrap();
+            let rtype = u16::from_be_bytes([packet[after_name], packet[after_name + 1]]);
+            let rclass = u16::from_be_bytes([packet[after_name + 2], packet[after_name + 3]]);
+            let ttl = u32::from_be_bytes([
+                packet[after_name + 4],
+                packet[after_name + 5],
+                packet[after_name + 6],
+                packet[after_name + 7],
+            ]);
+            let rdlen = usize::from(u16::from_be_bytes([
+                packet[after_name + 8],
+                packet[after_name + 9],
+            ]));
+            let rdata_start = after_name + 10;
+            let rdata_end = rdata_start + rdlen;
+            let rdata = packet[rdata_start..rdata_end].to_vec();
+            offset = rdata_end;
+            out.push(DecodedDnsRecord {
+                name,
+                rtype,
+                rclass,
+                ttl,
+                rdata,
+            });
+        }
+        out
+    };
+
+    let answers = decode_n(ancount);
+    let additionals = decode_n(arcount);
+    assert_eq!(offset, packet.len());
+    (flags, answers, additionals)
+}
+
+fn build_mdns_query_packet(qname: &str, qtype: u16, unicast_response: bool) -> Vec<u8> {
+    let mut pkt = vec![
+        0x00, 0x00, // ID
+        0x00, 0x00, // Flags (Standard Query)
+        0x00, 0x01, // QDCOUNT = 1
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    for label in qname.trim_end_matches('.').split('.') {
+        pkt.push(u8::try_from(label.len()).unwrap());
+        pkt.extend_from_slice(label.as_bytes());
+    }
+    pkt.push(0);
+    pkt.extend_from_slice(&qtype.to_be_bytes());
+    let qclass: u16 = if unicast_response { 0x8001 } else { 0x0001 };
+    pkt.extend_from_slice(&qclass.to_be_bytes());
+    pkt
+}
+
+fn collect_unique_full_paths(node: &serde_json::Value, visited: &mut HashSet<String>) {
+    let full_path = node["FULL_PATH"].as_str().unwrap().to_string();
+    assert!(
+        visited.insert(full_path.clone()),
+        "重複する FULL_PATH が検出されました: {full_path}"
+    );
+    if let Some(contents) = node.get("CONTENTS").and_then(serde_json::Value::as_object) {
+        for child in contents.values() {
+            collect_unique_full_paths(child, visited);
+        }
+    }
+}
+
 #[test]
-fn oscquery_http_pure_router_handles_host_info_and_tree() {
+fn oscquery_http_pure_router_handles_host_info_attributes_and_unique_tree() {
     let host_info = build_host_info_json("Machirun-nav-100", 54321);
     let root_tree = build_root_tree_json();
 
@@ -66,23 +157,60 @@ fn oscquery_http_pure_router_handles_host_info_and_tree() {
     assert_eq!(parsed["OSC_IP"], "127.0.0.1");
     assert_eq!(parsed["OSC_PORT"], 54321);
     assert_eq!(parsed["OSC_TRANSPORT"], "UDP");
+    assert_eq!(parsed["EXTENSIONS"]["VALUE"], true);
+    assert_eq!(parsed["EXTENSIONS"]["DESCRIPTION"], true);
+
+    // absolute-form HTTP リクエストでも HOST_INFO / ルート解決が可能
+    let (code_abs, _, _) = resolve_oscquery_http_response(
+        b"GET http://127.0.0.1:19999/?HOST_INFO HTTP/1.1\r\n\r\n",
+        &host_info,
+        &root_tree,
+    );
+    assert_eq!(code_abs, 200);
 
     let (code_root, _, body_root) =
         resolve_oscquery_http_response(b"GET / HTTP/1.1\r\n\r\n", &host_info, &root_tree);
     assert_eq!(code_root, 200);
     let tree_json: serde_json::Value = serde_json::from_str(&body_root).unwrap();
-    assert_eq!(
-        tree_json["CONTENTS"]["usercamera"]["CONTENTS"]["Pose"]["TYPE"],
-        "ffffff"
-    );
+    let pose_node = &tree_json["CONTENTS"]["usercamera"]["CONTENTS"]["Pose"];
+    assert_eq!(pose_node["TYPE"], "ffffff");
+    assert_eq!(pose_node["ACCESS"], 2);
+    assert_eq!(pose_node["VALUE"].as_array().unwrap().len(), 6);
     assert_eq!(tree_json["CONTENTS"]["usercamera"]["ACCESS"], 2);
 
+    // vrc-oscquery-lib の RebuildLookup と同様に全ノードの FULL_PATH が一意であることを検証
+    let mut visited_paths = HashSet::new();
+    collect_unique_full_paths(&tree_json, &mut visited_paths);
+    assert!(visited_paths.contains("/"));
+    assert!(visited_paths.contains("/usercamera"));
+    assert!(visited_paths.contains("/usercamera/Pose"));
+    assert!(visited_paths.contains("/usercamera/Mode"));
+    assert!(visited_paths.contains("/avatar"));
+    assert!(visited_paths.contains("/avatar/change"));
+
+    // 個別ノードおよび単一属性クエリの検証
     let (code_sub, _, _) = resolve_oscquery_http_response(
         b"GET /usercamera/ HTTP/1.1\r\n\r\n",
         &host_info,
         &root_tree,
     );
     assert_eq!(code_sub, 200);
+
+    let (code_attr, _, body_attr) = resolve_oscquery_http_response(
+        b"GET /usercamera/Pose?TYPE HTTP/1.1\r\n\r\n",
+        &host_info,
+        &root_tree,
+    );
+    assert_eq!(code_attr, 200);
+    let attr_json: serde_json::Value = serde_json::from_str(&body_attr).unwrap();
+    assert_eq!(attr_json["TYPE"], "ffffff");
+
+    let (code_no_attr, _, _) = resolve_oscquery_http_response(
+        b"GET /usercamera?RANGE HTTP/1.1\r\n\r\n",
+        &host_info,
+        &root_tree,
+    );
+    assert_eq!(code_no_attr, 204);
 
     let (code_404, _, _) =
         resolve_oscquery_http_response(b"GET /unknown HTTP/1.1\r\n\r\n", &host_info, &root_tree);
@@ -93,46 +221,126 @@ fn oscquery_http_pure_router_handles_host_info_and_tree() {
     assert_eq!(code_405, 405);
 }
 
+fn assert_vrchat_compatible_service_packet(
+    pkt: &[u8],
+    spec: &MdnsServiceSpec,
+    expected_service: &str,
+    expected_port: u16,
+    expected_ttl: u32,
+) {
+    let (flags, answers, additionals) = parse_dns_records(pkt);
+    assert_eq!(flags, 0x8400);
+    // VRChat MeaModDiscovery 互換: Answers は PTR 1 件のみ、AdditionalRecords に SRV + TXT + A(127.0.0.1)
+    assert_eq!(answers.len(), 1);
+    assert_eq!(additionals.len(), 3);
+
+    assert_eq!(answers[0].rtype, 12);
+    assert_eq!(answers[0].name, expected_service);
+    assert_eq!(answers[0].ttl, expected_ttl);
+    let (ptr_target, _) = decode_dns_name(&answers[0].rdata, 0).unwrap();
+
+    let srv = &additionals[0];
+    assert_eq!(srv.rtype, 33);
+    assert_eq!(srv.name, ptr_target);
+    assert_eq!(srv.ttl, expected_ttl);
+    let (first_label, rest_service) = srv.name.split_once('.').unwrap();
+    assert_eq!(first_label, spec.service_name);
+    assert_eq!(rest_service, expected_service);
+    assert_eq!(
+        u16::from_be_bytes([srv.rdata[4], srv.rdata[5]]),
+        expected_port
+    );
+    let (srv_target_host, _) = decode_dns_name(&srv.rdata, 6).unwrap();
+    assert_eq!(srv_target_host, spec.host_fqdn);
+
+    assert_eq!(additionals[1].rtype, 16);
+    assert_eq!(additionals[1].name, ptr_target);
+    assert_eq!(additionals[1].ttl, expected_ttl);
+
+    assert_eq!(additionals[2].rtype, 1);
+    assert_eq!(additionals[2].name, spec.host_fqdn);
+    assert_eq!(additionals[2].ttl, expected_ttl);
+    assert_eq!(additionals[2].rdata, vec![127, 0, 0, 1]);
+}
+
 #[test]
-fn mdns_announcement_and_query_matching_preserve_loopback_and_resist_pointer_loops() {
+fn mdns_packets_place_ptr_in_answers_and_srv_txt_a_in_additionals_for_vrchat_discovery() {
+    let spec = MdnsServiceSpec::new("com.ankred.machirun_driver", 4242, 51000, 52000);
+    assert!(!spec.service_name.contains('.'));
+    assert!(!spec.host_fqdn.contains('_'));
+
+    let [oscjson_pkt, osc_udp_pkt] = encode_mdns_announcement_packets(&spec, MDNS_DEFAULT_TTL_SECS);
+    assert_vrchat_compatible_service_packet(
+        &oscjson_pkt,
+        &spec,
+        SERVICE_OSCJSON,
+        51000,
+        MDNS_DEFAULT_TTL_SECS,
+    );
+    assert_vrchat_compatible_service_packet(
+        &osc_udp_pkt,
+        &spec,
+        SERVICE_OSC_UDP,
+        52000,
+        MDNS_DEFAULT_TTL_SECS,
+    );
+
+    // Goodbye (TTL = 0) でも Answers の PTR と AdditionalRecords の SRV 双方の TTL が 0 になること
+    let [bye_json, bye_udp] = encode_mdns_announcement_packets(&spec, 0);
+    assert_vrchat_compatible_service_packet(&bye_json, &spec, SERVICE_OSCJSON, 51000, 0);
+    assert_vrchat_compatible_service_packet(&bye_udp, &spec, SERVICE_OSC_UDP, 52000, 0);
+
+    // 直接照会（SRV/TXT インスタンス・ホスト A・DNS-SD メタ）パケットの構造検証
+    let (_, inst_ans, inst_add) = parse_dns_records(&encode_mdns_instance_packet(
+        &spec.oscjson_instance_fqdn(),
+        &spec.host_fqdn,
+        spec.http_port,
+        MDNS_DEFAULT_TTL_SECS,
+    ));
+    assert_eq!(inst_ans.len(), 2);
+    assert_eq!(inst_add.len(), 1);
+    assert_eq!(inst_add[0].rdata, vec![127, 0, 0, 1]);
+
+    let (_, host_ans, host_add) = parse_dns_records(&encode_mdns_host_a_packet(
+        &spec.host_fqdn,
+        MDNS_DEFAULT_TTL_SECS,
+    ));
+    assert_eq!(host_ans.len(), 1);
+    assert_eq!(host_add.len(), 0);
+    assert_eq!(host_ans[0].rdata, vec![127, 0, 0, 1]);
+
+    let (_, meta_ans, _) = parse_dns_records(&encode_mdns_meta_packet(MDNS_DEFAULT_TTL_SECS));
+    assert_eq!(meta_ans.len(), 2);
+}
+
+#[test]
+fn mdns_query_classifier_distinguishes_services_qu_bit_and_rejects_pointer_loops() {
     let spec = MdnsServiceSpec::new("navigator", 4242, 51000, 52000);
-    let pkt = encode_mdns_announcement(&spec, MDNS_DEFAULT_TTL_SECS);
-    assert!(pkt.len() > 64);
-    // Header: QR=1, AA=1 (0x8400), ANCOUNT = 9
-    assert_eq!(&pkt[2..4], &[0x84, 0x00]);
-    assert_eq!(u16::from_be_bytes([pkt[6], pkt[7]]), 9);
-    // 末尾 A レコードの RDATA は必ず 127.0.0.1
-    assert_eq!(&pkt[pkt.len() - 4..], &[127, 0, 0, 1]);
 
-    let goodbye = encode_mdns_announcement(&spec, 0);
-    assert_eq!(u16::from_be_bytes([goodbye[6], goodbye[7]]), 7);
+    let q_oscjson = build_mdns_query_packet(SERVICE_OSCJSON, 12, true);
+    let i_oscjson = classify_mdns_query(&q_oscjson, &spec);
+    assert!(i_oscjson.has_oscjson_service());
+    assert!(!i_oscjson.has_osc_udp_service());
+    assert!(i_oscjson.unicast_requested);
+    assert!(i_oscjson.is_any());
 
-    // `_oscjson._tcp.local` PTR クエリを構築
-    let mut query = vec![
-        0x00, 0x00, // ID
-        0x00, 0x00, // Flags (Query)
-        0x00, 0x01, // QDCOUNT = 1
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    ];
-    for label in ["_oscjson", "_tcp", "local"] {
-        query.push(u8::try_from(label.len()).unwrap());
-        query.extend_from_slice(label.as_bytes());
-    }
-    query.push(0);
-    query.extend_from_slice(&12u16.to_be_bytes()); // PTR
-    query.extend_from_slice(&1u16.to_be_bytes()); // IN
-    assert!(is_relevant_mdns_query(&query, &spec));
+    let q_osc_udp = build_mdns_query_packet(SERVICE_OSC_UDP, 12, false);
+    let i_osc_udp = classify_mdns_query(&q_osc_udp, &spec);
+    assert!(!i_osc_udp.has_oscjson_service());
+    assert!(i_osc_udp.has_osc_udp_service());
+    assert!(!i_osc_udp.unicast_requested);
 
-    // 無関係な `_http._tcp.local` クエリは無視
-    let mut unrelated = vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
-    for label in ["_http", "_tcp", "local"] {
-        unrelated.push(u8::try_from(label.len()).unwrap());
-        unrelated.extend_from_slice(label.as_bytes());
-    }
-    unrelated.push(0);
-    unrelated.extend_from_slice(&12u16.to_be_bytes());
-    unrelated.extend_from_slice(&1u16.to_be_bytes());
-    assert!(!is_relevant_mdns_query(&unrelated, &spec));
+    let q_host = build_mdns_query_packet(&spec.host_fqdn, 1, true);
+    assert!(classify_mdns_query(&q_host, &spec).has_host_a());
+
+    let q_meta = build_mdns_query_packet(SERVICE_DNS_SD_META, 12, false);
+    assert!(classify_mdns_query(&q_meta, &spec).has_dns_sd_meta());
+
+    // 無関係な `_http._tcp.local` や IPv6 AAAA (28) のみの照会は反応しない
+    let unrelated = build_mdns_query_packet("_http._tcp.local", 12, false);
+    assert!(!classify_mdns_query(&unrelated, &spec).is_any());
+    let ipv6_only = build_mdns_query_packet(&spec.host_fqdn, 28, false);
+    assert!(!classify_mdns_query(&ipv6_only, &spec).is_any());
 
     // 自己参照圧縮ポインタ（0xC0 0x0C -> offset 12 へ無限ジャンプ）を安全に拒否する
     let malicious = vec![
@@ -141,7 +349,7 @@ fn mdns_announcement_and_query_matching_preserve_loopback_and_resist_pointer_loo
         0x00, 0x0C, 0x00, 0x01,
     ];
     assert!(decode_dns_name(&malicious, 12).is_none());
-    assert!(!is_relevant_mdns_query(&malicious, &spec));
+    assert!(!classify_mdns_query(&malicious, &spec).is_any());
 }
 
 #[tokio::test]
@@ -235,6 +443,135 @@ async fn auto_mode_allocates_distinct_dynamic_ports_even_when_legacy_port_is_occ
     app_a.handle.stop().await;
     app_b.handle.stop().await;
     drop(external_occupier);
+}
+
+async fn discover_vrchat_services_back_to_back(
+    expected_http_port: u16,
+    expected_udp_port: u16,
+) -> (Option<u16>, Option<u16>) {
+    let local_ifaces = crate::osc::mdns::discover_local_ipv4_interfaces();
+    let bind_ip = local_ifaces.first().copied().unwrap_or(Ipv4Addr::LOCALHOST);
+    let querier = UdpSocket::bind((bind_ip, 0)).await.unwrap();
+    let target = if bind_ip.is_loopback() {
+        SocketAddrV4::new(Ipv4Addr::LOCALHOST, MDNS_PORT)
+    } else {
+        let sock_ref = socket2::SockRef::from(&querier);
+        let _ = sock_ref.set_multicast_loop_v4(true);
+        let _ = sock_ref.set_multicast_if_v4(&bind_ip);
+        SocketAddrV4::new(MDNS_MULTICAST_IPV4, MDNS_PORT)
+    };
+
+    // VRChat の RefreshServices() と同様に `_osc._udp.local` と `_oscjson._tcp.local` を待機なしで連続送信する。
+    let q_udp = build_mdns_query_packet(SERVICE_OSC_UDP, 12, true);
+    let q_json = build_mdns_query_packet(SERVICE_OSCJSON, 12, true);
+    querier.send_to(&q_udp, target).await.unwrap();
+    querier.send_to(&q_json, target).await.unwrap();
+
+    let mut discovered_http_port = None;
+    let mut discovered_udp_port = None;
+    let deadline = Instant::now() + Duration::from_millis(800);
+    let mut buf = [0u8; 2048];
+
+    while Instant::now() < deadline
+        && (discovered_http_port.is_none() || discovered_udp_port.is_none())
+    {
+        let Ok(Ok((len, _))) =
+            tokio::time::timeout(Duration::from_millis(100), querier.recv_from(&mut buf)).await
+        else {
+            continue;
+        };
+        if len < 12 {
+            continue;
+        }
+        let ancount = usize::from(u16::from_be_bytes([buf[6], buf[7]]));
+        let arcount = usize::from(u16::from_be_bytes([buf[10], buf[11]]));
+        if ancount != 1 || arcount < 2 {
+            continue;
+        }
+        let (_, answers, additionals) = parse_dns_records(&buf[..len]);
+        let srv = &additionals[0];
+        if srv.rtype != 33 || srv.rdata.len() < 7 {
+            continue;
+        }
+        let port = u16::from_be_bytes([srv.rdata[4], srv.rdata[5]]);
+        let a_rec = additionals.iter().find(|r| r.rtype == 1).unwrap();
+        assert_eq!(a_rec.rdata, vec![127, 0, 0, 1]);
+
+        if answers[0].name == SERVICE_OSCJSON && port == expected_http_port {
+            discovered_http_port = Some(port);
+        } else if answers[0].name == SERVICE_OSC_UDP && port == expected_udp_port {
+            discovered_udp_port = Some(port);
+        }
+    }
+
+    (discovered_http_port, discovered_udp_port)
+}
+
+#[tokio::test]
+async fn auto_mode_responds_to_back_to_back_vrchat_mdns_queries_without_cooldown_drop() {
+    let cfg = OscConfig::default();
+    let received = Arc::new(Mutex::new(Vec::<Pose>::new()));
+    let received_cb = Arc::clone(&received);
+
+    let Ok(spawned) = spawn_osc_listener_with_interval(
+        &cfg,
+        "driver-e2e",
+        SharedPoseState::default(),
+        Duration::from_millis(1),
+        move |pkt| received_cb.lock().unwrap().push(pkt.pose),
+        |_| {},
+    )
+    .await
+    else {
+        return;
+    };
+    if spawned.initial_role != OscRelayRole::OscQuery {
+        spawned.handle.stop().await;
+        return;
+    }
+
+    let expected_http_port = spawned.runtime.oscquery_http_port.unwrap();
+    let expected_udp_port = spawned.runtime.bound_port;
+
+    let (discovered_http_port, discovered_udp_port) =
+        discover_vrchat_services_back_to_back(expected_http_port, expected_udp_port).await;
+    assert_eq!(discovered_http_port, Some(expected_http_port));
+    assert_eq!(discovered_udp_port, Some(expected_udp_port));
+
+    // mDNS で発見した HTTP ポートから HOST_INFO を取得し、その OSC_PORT へ `/usercamera/Pose` を送信して受信検証
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, expected_http_port))
+        .await
+        .unwrap();
+    stream
+        .write_all(b"GET /?HOST_INFO HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        .await
+        .unwrap();
+    let mut raw_http = Vec::new();
+    stream.read_to_end(&mut raw_http).await.unwrap();
+    let http_str = String::from_utf8(raw_http).unwrap();
+    assert!(
+        http_str
+            .to_ascii_lowercase()
+            .contains("access-control-allow-origin: *")
+    );
+    let (_, body) = http_str.split_once("\r\n\r\n").unwrap();
+    let info: serde_json::Value = serde_json::from_str(body).unwrap();
+    let target_osc_port = u16::try_from(info["OSC_PORT"].as_u64().unwrap()).unwrap();
+
+    let vrc_sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let pose_bytes = encode_pose_datagram(-32.0, 1.65, 108.25, 45.0);
+    vrc_sender
+        .send_to(&pose_bytes, (Ipv4Addr::LOCALHOST, target_osc_port))
+        .await
+        .unwrap();
+
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let poses_snapshot = received.lock().unwrap().clone();
+    assert_eq!(poses_snapshot.len(), 1);
+    assert!((poses_snapshot[0].x - (-32.0)).abs() < 1e-4);
+    assert!((poses_snapshot[0].z - 108.25).abs() < 1e-4);
+
+    spawned.handle.stop().await;
 }
 
 #[tokio::test]
