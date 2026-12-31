@@ -1,5 +1,15 @@
 # 更新履歴
 
+## [1.2.0] - 2026-12-31
+
+### ✨ 追加
+
+- セッション世代管理とアトミック設定保存および描画と通信の安全検証を強化 ([`44ffcdd`](https://github.com/Ank-red/toolkit-machirun/commit/44ffcdd))
+
+### 🐛 修正
+
+- 空きポート自動割当モードでVRChatから現在位置を受信できない不具合を修正 ([`0cad695`](https://github.com/Ank-red/toolkit-machirun/commit/0cad695))
+
 ## [1.1.2-pre.1] - 2026-12-28
 
 ### ✨ 追加
