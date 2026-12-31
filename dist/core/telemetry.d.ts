@@ -23,10 +23,28 @@ export declare const TELEMETRY_ALGORITHM: "ECDH-P256-HKDF-SHA256-AES-256-GCM";
 export declare const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
 /** 既定の時刻丸めバケット幅（ミリ秒 = 60 秒） */
 export declare const DEFAULT_BUCKET_DURATION_MS = 60000;
-/** 既定のオフセット丸め粒度（ミリ秒 = 1 秒） */
-export declare const DEFAULT_SAMPLE_TIME_STEP_MS = 1000;
-/** 既定の最小移動距離間引き（メートル） */
-export declare const DEFAULT_MIN_DISTANCE_M = 5;
+/** 既定のオフセット丸め粒度（ミリ秒 = 0.1 秒） */
+export declare const DEFAULT_SAMPLE_TIME_STEP_MS = 100;
+/** 既定の車両・直線時の最大移動距離間引き（メートル） */
+export declare const DEFAULT_MIN_DISTANCE_M = 3.5;
+/** 既定の徒歩時の最大移動距離間引き（メートル） */
+export declare const DEFAULT_FOOT_MIN_DISTANCE_M = 2;
+/** 適応型サンプリングで屈曲・方位・段差点を採用する最小ステップ距離（メートル） */
+export declare const DEFAULT_ADAPTIVE_MIN_STEP_M = 0.5;
+/** オンライン 3D 弦誤差トリガーの既定横ズレ閾値（メートル） */
+export declare const DEFAULT_MAX_CROSS_TRACK_ERROR_M = 0.2;
+/** 進行方位変化トリガーの既定角度差閾値（度） */
+export declare const DEFAULT_MIN_HEADING_CHANGE_DEG = 7;
+/** 鉛直段差トリガーの既定高度差閾値（メートル） */
+export declare const DEFAULT_MIN_ELEVATION_DELTA_M = 0.25;
+/** 徒歩滞留クラスタ記録の既定最小時間間隔（ミリ秒） */
+export declare const DEFAULT_FOOT_DWELL_INTERVAL_MS = 3000;
+/** 徒歩滞留クラスタあたりの最大記録点数 */
+export declare const DEFAULT_FOOT_DWELL_MAX_SAMPLES = 3;
+/** 徒歩滞留クラスタとみなす水平半径（メートル） */
+export declare const DEFAULT_FOOT_DWELL_RADIUS_M = 2.5;
+/** 既定の座標丸め小数桁数（`2` = 0.01m / 1cm 単位） */
+export declare const DEFAULT_COORD_PRECISION_DECIMALS = 2;
 /** 既定のメモリバッファ最大件数 */
 export declare const DEFAULT_MAX_BUFFER_SIZE = 2000;
 /** `generateTelemetryKeyPair` の返り値 */
@@ -49,13 +67,31 @@ export interface TelemetryCollectorOptions {
   readonly optedIn?: boolean;
   /** 受信側公開鍵設定（未設定時は `flush()` が `null` を返す） */
   readonly recipientKey?: TelemetryPublicKeyConfig;
-  /** 記録対象とする最小移動距離（メートル、既定 `5`） */
+  /** 記録対象とするベース最大移動距離（メートル、既定 `3.5`） */
   readonly minDistanceM?: number;
+  /** 徒歩（`motionHint === "foot"`）時の最大移動距離（メートル、既定 `2.0`） */
+  readonly footMinDistanceM?: number;
+  /** 曲率・方位・鉛直段差・モード遷移・徒歩滞留の適応型サンプリングを有効化するか（既定 `true`） */
+  readonly adaptiveSampling?: boolean;
+  /** 適応型イベント記録を許可する最小ステップ距離（メートル、既定 `0.5`） */
+  readonly adaptiveMinStepM?: number;
+  /** オンライン 3D 弦横ズレの許容上限（メートル、既定 `0.2`、`0` で無効） */
+  readonly maxCrossTrackErrorM?: number;
+  /** 進行方位変化トリガーの最小角差（度、既定 `7`、`0` で無効） */
+  readonly minHeadingChangeDeg?: number;
+  /** 鉛直段差トリガーの最小高度差（メートル、既定 `0.25`、`0` で無効） */
+  readonly minElevationDeltaM?: number;
+  /** 徒歩滞留時の記録間隔（ミリ秒、既定 `3_000`、`0` で無効） */
+  readonly footDwellIntervalMs?: number;
+  /** 徒歩滞留クラスタあたりの最大記録点数（既定 `3`、`1` 以下で無効） */
+  readonly footDwellMaxSamples?: number;
+  /** 徒歩滞留クラスタとみなす水平半径（メートル、既定 `2.5`） */
+  readonly footDwellRadiusM?: number;
   /** 時刻バケット幅（ミリ秒、既定 `60_000`） */
   readonly bucketDurationMs?: number;
-  /** バケット内オフセットの丸め粒度（ミリ秒、既定 `1_000`） */
+  /** バケット内オフセットの丸め粒度（ミリ秒、既定 `100`） */
   readonly sampleTimeStepMs?: number;
-  /** 座標の丸め小数桁数（既定 `1` = 0.1m 単位） */
+  /** 座標の丸め小数桁数（既定 `2` = 0.01m 単位） */
   readonly coordPrecisionDecimals?: number;
   /** メモリバッファ上限件数（既定 `2_000`） */
   readonly maxBufferSize?: number;
@@ -134,8 +170,11 @@ export declare class TelemetryCollector {
   /**
    * 位置サンプルを記録する。未同意・境界外時は記録せず `false` を返す
    *
+   * 適応型サンプリング有効時は、直進時の間引きを維持しつつ、 曲率（3D
+   * 弦横ズレ）・進行方位変化・鉛直段差・移動モード遷移・徒歩滞留の各変化点を高密度記録する。
+   *
    * @param sample 記録候補の位置サンプル
-   * @returns バッファへ採用された場合 `true`、未同意・境界外・間引き時 `false`
+   * @returns バッファへ 1 件以上採用された場合 `true`、未同意・境界外・間引き時 `false`
    */
   recordSample(sample: PositionSample): boolean;
   /**

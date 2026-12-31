@@ -317,4 +317,58 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
     expect(result.status).toBe("standby");
     sender.dispose();
   });
+
+  test("flushThresholdCount 到達で定期タイマーを待たず自動早期フラッシュし、失敗時はクールダウンで連投しない", async () => {
+    const sent: PlainTelemetryBatchV1[] = [];
+    let shouldFail = false;
+    let postAttempts = 0;
+
+    const sender = new CloudTelemetrySender({
+      endpointUrl: ENDPOINT_URL,
+      publicKeyUrl: PUBKEY_URL,
+      autoFlush: true,
+      flushIntervalMs: 600_000,
+      flushThresholdCount: 3,
+      requireEncryption: false,
+      fetchPubKeyFn: async () => ({ enabled: true, recipientKey: null }),
+      postBatchFn: async (_url, bodyJson) => {
+        postAttempts += 1;
+        if (shouldFail) {
+          throw new Error("temporary network error");
+        }
+        sent.push(JSON.parse(bodyJson) as PlainTelemetryBatchV1);
+      },
+    });
+
+    sender.setEnabled(true);
+    for (let i = 0; i < 3; i += 1) {
+      sender.recordSample({
+        timestampMs: 60_000 + i * 1_000,
+        x: i * 10,
+        y: 0,
+        z: 0,
+        source: "osc",
+      });
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.payload.samples).toHaveLength(3);
+    expect(sender.bufferedCount).toBe(0);
+
+    // 失敗時はクールダウンにより後続サンプルごとの連続リトライ嵐を抑止する
+    shouldFail = true;
+    for (let i = 3; i < 8; i += 1) {
+      sender.recordSample({
+        timestampMs: 60_000 + i * 1_000,
+        x: i * 10,
+        y: 0,
+        z: 0,
+        source: "osc",
+      });
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    expect(postAttempts).toBe(2);
+    expect(sender.bufferedCount).toBe(5);
+    sender.dispose();
+  });
 });

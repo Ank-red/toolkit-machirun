@@ -10,6 +10,12 @@ export function normalizeTiltAngleDeg(value) {
   const rounded = Math.round(wrapped * 10) / 10;
   return Object.is(rounded, -0) ? 0 : rounded;
 }
+export function normalizeYawAngleDeg(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return;
+  const wrapped = ((value % 360) + 360) % 360;
+  const rounded = Math.round(wrapped * 10) / 10;
+  return rounded >= 360 || Object.is(rounded, -0) ? 0 : rounded;
+}
 export function isWithinWorldBounds3D(x, y, z, bounds) {
   if (
     x < bounds.minX ||

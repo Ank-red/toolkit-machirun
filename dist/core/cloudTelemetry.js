@@ -2,11 +2,14 @@ import { validateMapAssetUrl } from "./layers.js";
 import { encryptTelemetryBatch, TelemetryCollector } from "./telemetry.js";
 const DEFAULT_FLUSH_INTERVAL_MS = 60000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+export const DEFAULT_FLUSH_THRESHOLD_COUNT = 500;
+const THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS = 1e4;
 
 export class CloudTelemetrySender {
   #endpointUrl;
   #publicKeyUrl;
   #flushIntervalMs;
+  #flushThresholdCount;
   #autoFlush;
   #requireEncryption;
   #collector;
@@ -20,6 +23,7 @@ export class CloudTelemetrySender {
   #suspendedByPeer = false;
   #disposed = false;
   #generation = 0;
+  #thresholdFlushCooldownUntilMs = 0;
   #activeFlushPromise = null;
   #activeAbort = null;
   #timer = null;
@@ -38,6 +42,12 @@ export class CloudTelemetrySender {
       1000,
       Math.floor(options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS),
     );
+    const rawThreshold =
+      options.flushThresholdCount ?? DEFAULT_FLUSH_THRESHOLD_COUNT;
+    this.#flushThresholdCount =
+      Number.isFinite(rawThreshold) && rawThreshold > 0
+        ? Math.floor(rawThreshold)
+        : 0;
     this.#autoFlush = options.autoFlush !== false;
     this.#requireEncryption = options.requireEncryption !== false;
     this.#collector = new TelemetryCollector({
@@ -110,6 +120,26 @@ export class CloudTelemetrySender {
     const recorded = this.#collector.recordSample(sample);
     if (recorded) {
       this.#emitBufferChange();
+      if (
+        this.#autoFlush &&
+        this.#flushThresholdCount > 0 &&
+        this.#collector.bufferedCount >= this.#flushThresholdCount &&
+        this.#activeFlushPromise === null &&
+        Date.now() >= this.#thresholdFlushCooldownUntilMs
+      ) {
+        this.flushWithStatus().then((res) => {
+          if (res.status === "sent") {
+            this.#thresholdFlushCooldownUntilMs = 0;
+          } else if (
+            res.status === "error" ||
+            res.status === "server-disabled" ||
+            res.status === "invalid-config"
+          ) {
+            this.#thresholdFlushCooldownUntilMs =
+              Date.now() + THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS;
+          }
+        });
+      }
     }
     return recorded;
   }

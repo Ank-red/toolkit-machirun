@@ -1,5 +1,6 @@
 export {
   CloudTelemetrySender,
+  DEFAULT_FLUSH_THRESHOLD_COUNT,
   extractNamedRouteEndpoints,
   fetchCloudMapBundle,
   normalizeMapCatalog,
@@ -142,9 +143,18 @@ export {
 } from "./core/vrMiniMapSync.js";
 export {
   decryptTelemetryBatch,
+  DEFAULT_ADAPTIVE_MIN_STEP_M,
   DEFAULT_BUCKET_DURATION_MS,
+  DEFAULT_COORD_PRECISION_DECIMALS,
+  DEFAULT_FOOT_DWELL_INTERVAL_MS,
+  DEFAULT_FOOT_DWELL_MAX_SAMPLES,
+  DEFAULT_FOOT_DWELL_RADIUS_M,
+  DEFAULT_FOOT_MIN_DISTANCE_M,
   DEFAULT_MAX_BUFFER_SIZE,
+  DEFAULT_MAX_CROSS_TRACK_ERROR_M,
   DEFAULT_MIN_DISTANCE_M,
+  DEFAULT_MIN_ELEVATION_DELTA_M,
+  DEFAULT_MIN_HEADING_CHANGE_DEG,
   DEFAULT_SAMPLE_TIME_STEP_MS,
   encryptTelemetryBatch,
   generateTelemetryKeyPair,

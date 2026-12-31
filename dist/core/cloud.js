@@ -3,7 +3,10 @@ import {
   resolveFeatureNearestRoadNodeId,
   resolveFeatureRouteAnchor,
 } from "./cloudEndpoints.js";
-import { CloudTelemetrySender } from "./cloudTelemetry.js";
+import {
+  CloudTelemetrySender,
+  DEFAULT_FLUSH_THRESHOLD_COUNT,
+} from "./cloudTelemetry.js";
 import {
   computeGeoBoundsFromFeatures,
   convertWorldGeoJsonToCrs84,
@@ -21,6 +24,7 @@ import { buildRoadGraphFromGeoJson } from "./routing.js";
 
 export {
   CloudTelemetrySender,
+  DEFAULT_FLUSH_THRESHOLD_COUNT,
   extractNamedRouteEndpoints,
   resolveFeatureNearestRoadNodeId,
   resolveFeatureRouteAnchor,

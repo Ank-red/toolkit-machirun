@@ -10,6 +10,8 @@ import type {
   PositionSample,
   WorldBounds3D,
 } from "./types.js";
+/** 定期タイマーを待たず早期フラッシュを発火する既定未送信件数閾値 */
+export declare const DEFAULT_FLUSH_THRESHOLD_COUNT = 500;
 /** テレメトリ送信実行結果のステータス */
 export type TelemetryFlushStatus =
   | "sent"
@@ -48,6 +50,8 @@ export interface CloudTelemetrySenderOptions {
   readonly publicKeyUrl?: string;
   /** 定期フラッシュ間隔（ミリ秒、既定 `60_000`） */
   readonly flushIntervalMs?: number;
+  /** 定期タイマーを待たず早期自動送信を発火する未送信件数閾値（既定 `500`、`0` で無効） */
+  readonly flushThresholdCount?: number;
   /** 有効時に内部定期タイマーを自動起動するか（既定 `true`） */
   readonly autoFlush?: boolean;
   /** 公開鍵未取得時に平文 `plain-v1` フォールバックを禁止する Fail-Closed 制御（既定 `true`） */

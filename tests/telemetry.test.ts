@@ -406,7 +406,7 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
     });
   });
 
-  test("非同期 flush() 中の shift() 競合で未送信サンプルを誤削除せず、yawDeg 359.6° を 0° に丸める", async () => {
+  test("非同期 flush() 中の shift() 競合で未送信サンプルを誤削除せず、yawDeg を 0.1° 単位で正規化する", async () => {
     const keyPair = await generateTelemetryKeyPair("k-seq");
     let releaseFlush!: () => void;
     const flushedPayloads: TelemetryBatchPayload[] = [];
@@ -431,7 +431,7 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
       x: 0,
       y: 0,
       z: 0,
-      yawDeg: 359.6,
+      yawDeg: 359.96,
       source: "osc",
     });
     collector.recordSample({
@@ -439,6 +439,7 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
       x: 10,
       y: 0,
       z: 0,
+      yawDeg: 123.45,
       source: "osc",
     });
 
@@ -463,6 +464,7 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
     await flushPromise;
 
     expect(flushedPayloads[0]?.samples[0]?.yawDeg).toBe(0);
+    expect(flushedPayloads[0]?.samples[1]?.yawDeg).toBe(123.5);
     // 送信済みサンプルはすでに shift() 済みのため、新しい未送信 2 件は 1 件も消えない
     expect(collector.bufferedCount).toBe(2);
     const remaining = collector.peekPendingBatches();
@@ -518,5 +520,192 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
     expect(decoded.samples[1]?.motionHint).toBe("foot");
     expect("motionHint" in (decoded.samples[2] ?? {})).toBe(false);
     expect("motionHint" in (decoded.samples[3] ?? {})).toBe(false);
+  });
+
+  test("既定設定で 100ms 粒度・0.01m 座標丸め・0.1° ヨー角丸めを行う", () => {
+    const collector = new TelemetryCollector({ optedIn: true });
+    collector.recordSample({
+      timestampMs: 60_250,
+      x: 1.236,
+      y: 2.344,
+      z: -3.456,
+      yawDeg: 180.26,
+      source: "osc",
+    });
+    collector.recordSample({
+      timestampMs: 60_490,
+      x: 5.004,
+      y: 2.344,
+      z: -3.456,
+      yawDeg: 359.84,
+      source: "osc",
+    });
+
+    const batch = collector.peekPendingBatches()[0]?.payload;
+    expect(batch?.samples).toEqual([
+      { offsetMs: 200, x: 1.24, y: 2.34, z: -3.46, yawDeg: 180.3 },
+      { offsetMs: 400, x: 5, y: 2.34, z: -3.46, yawDeg: 359.8 },
+    ]);
+  });
+
+  test("適応型サンプリングは直線を間引きつつ交差点の角頂点を 3D 弦横ズレで確定記録する", () => {
+    const collector = new TelemetryCollector({ optedIn: true });
+    // (0,0) -> (3,0) 直進（ベース 3.5m 未満なので中間点は保留）
+    expect(
+      collector.recordSample({
+        timestampMs: 60_000,
+        x: 0,
+        y: 0,
+        z: 0,
+        motionHint: "vehicle",
+        source: "osc",
+      }),
+    ).toBe(true);
+    expect(
+      collector.recordSample({
+        timestampMs: 60_200,
+        x: 1.5,
+        y: 0,
+        z: 0,
+        motionHint: "vehicle",
+        source: "osc",
+      }),
+    ).toBe(false);
+    expect(
+      collector.recordSample({
+        timestampMs: 60_400,
+        x: 3.0,
+        y: 0,
+        z: 0,
+        motionHint: "vehicle",
+        source: "osc",
+      }),
+    ).toBe(false);
+    // (3,0) で 90° 曲がり (3, 1.0) へ進行 -> 角頂点 (3,0) と現在点 (3,1) が記録される
+    expect(
+      collector.recordSample({
+        timestampMs: 60_600,
+        x: 3.0,
+        y: 0,
+        z: 1.0,
+        motionHint: "vehicle",
+        source: "osc",
+      }),
+    ).toBe(true);
+
+    const samples = collector.peekPendingBatches()[0]?.payload.samples ?? [];
+    expect(samples.map((s) => [s.x, s.z])).toEqual([
+      [0, 0],
+      [3, 0],
+      [3, 1],
+    ]);
+  });
+
+  test("鉛直段差・移動モード遷移・徒歩 2m 間隔・徒歩上限付き滞留を記録し車両停車では滞留記録しない", () => {
+    const collector = new TelemetryCollector({ optedIn: true });
+
+    // 1. 車両走行開始
+    expect(
+      collector.recordSample({
+        timestampMs: 60_000,
+        x: 0,
+        y: 1.2,
+        z: 0,
+        motionHint: "vehicle",
+        source: "osc",
+      }),
+    ).toBe(true);
+
+    // 2. 車両停車（6 秒経過・移動 0.1m）-> 滞留記録されない
+    expect(
+      collector.recordSample({
+        timestampMs: 66_000,
+        x: 0.1,
+        y: 1.2,
+        z: 0,
+        motionHint: "vehicle",
+        source: "osc",
+      }),
+    ).toBe(false);
+
+    // 3. 乗降段差（水平 0.8m・鉛直 -0.45m）-> 5m 未満でも即記録
+    expect(
+      collector.recordSample({
+        timestampMs: 66_500,
+        x: 0.8,
+        y: 0.75,
+        z: 0,
+        motionHint: "vehicle",
+        source: "osc",
+      }),
+    ).toBe(true);
+
+    // 4. モード遷移（vehicle -> foot、距離 0.2m）-> 境界アンカーとして即記録（滞留 1 点目）
+    expect(
+      collector.recordSample({
+        timestampMs: 67_000,
+        x: 1.0,
+        y: 0.75,
+        z: 0,
+        motionHint: "foot",
+        source: "osc",
+      }),
+    ).toBe(true);
+
+    // 5. 徒歩滞留（半径 2.5m 以内で 3 秒ごとに最大 3 点まで記録、4 点目は抑止）
+    expect(
+      collector.recordSample({
+        timestampMs: 68_500,
+        x: 1.1,
+        y: 0.75,
+        z: 0.1,
+        motionHint: "foot",
+        source: "osc",
+      }),
+    ).toBe(false);
+    expect(
+      collector.recordSample({
+        timestampMs: 70_000,
+        x: 1.1,
+        y: 0.75,
+        z: 0.1,
+        motionHint: "foot",
+        source: "osc",
+      }),
+    ).toBe(true);
+    expect(
+      collector.recordSample({
+        timestampMs: 73_000,
+        x: 1.2,
+        y: 0.75,
+        z: 0.1,
+        motionHint: "foot",
+        source: "osc",
+      }),
+    ).toBe(true);
+    expect(
+      collector.recordSample({
+        timestampMs: 77_000,
+        x: 1.2,
+        y: 0.75,
+        z: 0.2,
+        motionHint: "foot",
+        source: "osc",
+      }),
+    ).toBe(false);
+
+    // 6. 徒歩 2.0m 移動 -> 車両基準(3.5m)より短い 2.0m で記録される
+    expect(
+      collector.recordSample({
+        timestampMs: 79_000,
+        x: 3.3,
+        y: 0.75,
+        z: 0.1,
+        motionHint: "foot",
+        source: "osc",
+      }),
+    ).toBe(true);
+
+    expect(collector.bufferedCount).toBe(6);
   });
 });

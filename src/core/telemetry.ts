@@ -25,6 +25,7 @@ import {
   normalizeMotionHint,
   normalizeTiltAngleDeg,
   normalizeWorldBounds3D,
+  normalizeYawAngleDeg,
   SALT_BYTES,
   TELEMETRY_HKDF_INFO,
   toArrayBuffer,
@@ -53,14 +54,50 @@ export const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
 /** 既定の時刻丸めバケット幅（ミリ秒 = 60 秒） */
 export const DEFAULT_BUCKET_DURATION_MS = 60_000;
 
-/** 既定のオフセット丸め粒度（ミリ秒 = 1 秒） */
-export const DEFAULT_SAMPLE_TIME_STEP_MS = 1_000;
+/** 既定のオフセット丸め粒度（ミリ秒 = 0.1 秒） */
+export const DEFAULT_SAMPLE_TIME_STEP_MS = 100;
 
-/** 既定の最小移動距離間引き（メートル） */
-export const DEFAULT_MIN_DISTANCE_M = 5;
+/** 既定の車両・直線時の最大移動距離間引き（メートル） */
+export const DEFAULT_MIN_DISTANCE_M = 3.5;
+
+/** 既定の徒歩時の最大移動距離間引き（メートル） */
+export const DEFAULT_FOOT_MIN_DISTANCE_M = 2.0;
+
+/** 適応型サンプリングで屈曲・方位・段差点を採用する最小ステップ距離（メートル） */
+export const DEFAULT_ADAPTIVE_MIN_STEP_M = 0.5;
+
+/** オンライン 3D 弦誤差トリガーの既定横ズレ閾値（メートル） */
+export const DEFAULT_MAX_CROSS_TRACK_ERROR_M = 0.2;
+
+/** 進行方位変化トリガーの既定角度差閾値（度） */
+export const DEFAULT_MIN_HEADING_CHANGE_DEG = 7;
+
+/** 鉛直段差トリガーの既定高度差閾値（メートル） */
+export const DEFAULT_MIN_ELEVATION_DELTA_M = 0.25;
+
+/** 徒歩滞留クラスタ記録の既定最小時間間隔（ミリ秒） */
+export const DEFAULT_FOOT_DWELL_INTERVAL_MS = 3_000;
+
+/** 徒歩滞留クラスタあたりの最大記録点数 */
+export const DEFAULT_FOOT_DWELL_MAX_SAMPLES = 3;
+
+/** 徒歩滞留クラスタとみなす水平半径（メートル） */
+export const DEFAULT_FOOT_DWELL_RADIUS_M = 2.5;
+
+/** 既定の座標丸め小数桁数（`2` = 0.01m / 1cm 単位） */
+export const DEFAULT_COORD_PRECISION_DECIMALS = 2;
 
 /** 既定のメモリバッファ最大件数 */
 export const DEFAULT_MAX_BUFFER_SIZE = 2_000;
+
+const MAX_SKIPPED_TRAIL_SIZE = 32;
+const MIN_SKIPPED_TRAIL_STEP_M = 0.15;
+const MIN_HEADING_TRIGGER_HORIZ_M = 0.8;
+const MIN_ELEVATION_TRIGGER_HORIZ_M = 0.4;
+const MIN_ELEVATION_TRIGGER_3D_M = 0.35;
+const MIN_MOVE_DIR_HORIZ_M = 0.4;
+const MAX_ADAPTIVE_TELEPORT_M = 45;
+const RAD_TO_DEG = 180 / Math.PI;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -86,13 +123,31 @@ export interface TelemetryCollectorOptions {
   readonly optedIn?: boolean;
   /** 受信側公開鍵設定（未設定時は `flush()` が `null` を返す） */
   readonly recipientKey?: TelemetryPublicKeyConfig;
-  /** 記録対象とする最小移動距離（メートル、既定 `5`） */
+  /** 記録対象とするベース最大移動距離（メートル、既定 `3.5`） */
   readonly minDistanceM?: number;
+  /** 徒歩（`motionHint === "foot"`）時の最大移動距離（メートル、既定 `2.0`） */
+  readonly footMinDistanceM?: number;
+  /** 曲率・方位・鉛直段差・モード遷移・徒歩滞留の適応型サンプリングを有効化するか（既定 `true`） */
+  readonly adaptiveSampling?: boolean;
+  /** 適応型イベント記録を許可する最小ステップ距離（メートル、既定 `0.5`） */
+  readonly adaptiveMinStepM?: number;
+  /** オンライン 3D 弦横ズレの許容上限（メートル、既定 `0.2`、`0` で無効） */
+  readonly maxCrossTrackErrorM?: number;
+  /** 進行方位変化トリガーの最小角差（度、既定 `7`、`0` で無効） */
+  readonly minHeadingChangeDeg?: number;
+  /** 鉛直段差トリガーの最小高度差（メートル、既定 `0.25`、`0` で無効） */
+  readonly minElevationDeltaM?: number;
+  /** 徒歩滞留時の記録間隔（ミリ秒、既定 `3_000`、`0` で無効） */
+  readonly footDwellIntervalMs?: number;
+  /** 徒歩滞留クラスタあたりの最大記録点数（既定 `3`、`1` 以下で無効） */
+  readonly footDwellMaxSamples?: number;
+  /** 徒歩滞留クラスタとみなす水平半径（メートル、既定 `2.5`） */
+  readonly footDwellRadiusM?: number;
   /** 時刻バケット幅（ミリ秒、既定 `60_000`） */
   readonly bucketDurationMs?: number;
-  /** バケット内オフセットの丸め粒度（ミリ秒、既定 `1_000`） */
+  /** バケット内オフセットの丸め粒度（ミリ秒、既定 `100`） */
   readonly sampleTimeStepMs?: number;
-  /** 座標の丸め小数桁数（既定 `1` = 0.1m 単位） */
+  /** 座標の丸め小数桁数（既定 `2` = 0.01m 単位） */
   readonly coordPrecisionDecimals?: number;
   /** メモリバッファ上限件数（既定 `2_000`） */
   readonly maxBufferSize?: number;
@@ -320,6 +375,15 @@ export class TelemetryCollector {
   #optedIn: boolean;
   #recipientKey: TelemetryPublicKeyConfig | undefined;
   readonly #minDistanceM: number;
+  readonly #footMinDistanceM: number;
+  readonly #adaptiveSampling: boolean;
+  readonly #adaptiveMinStepM: number;
+  readonly #maxCrossTrackErrorM: number;
+  readonly #minHeadingChangeDeg: number;
+  readonly #minElevationDeltaM: number;
+  readonly #footDwellIntervalMs: number;
+  readonly #footDwellMaxSamples: number;
+  readonly #footDwellRadiusM: number;
   readonly #bucketDurationMs: number;
   readonly #sampleTimeStepMs: number;
   readonly #coordFactor: number;
@@ -332,6 +396,11 @@ export class TelemetryCollector {
   #nextSeq = 1;
   #lastRecorded: BufferedTelemetrySample | null = null;
   #lastCommittedSample: BufferedTelemetrySample | null = null;
+  #lastObservedTimestampMs = Number.NEGATIVE_INFINITY;
+  #skippedTrail: CandidateTelemetrySample[] = [];
+  #lastMoveDir: { readonly ux: number; readonly uz: number } | null = null;
+  #dwellAnchor: { readonly x: number; readonly z: number } | null = null;
+  #dwellCountInCluster = 0;
   #buffer: BufferedTelemetrySample[] = [];
 
   constructor(options: TelemetryCollectorOptions = {}) {
@@ -341,6 +410,40 @@ export class TelemetryCollector {
     this.#minDistanceM = Math.max(
       0,
       options.minDistanceM ?? DEFAULT_MIN_DISTANCE_M,
+    );
+    this.#footMinDistanceM = Math.max(
+      0,
+      options.footMinDistanceM ??
+        Math.min(this.#minDistanceM, DEFAULT_FOOT_MIN_DISTANCE_M),
+    );
+    this.#adaptiveSampling = options.adaptiveSampling !== false;
+    this.#adaptiveMinStepM = Math.max(
+      0,
+      options.adaptiveMinStepM ?? DEFAULT_ADAPTIVE_MIN_STEP_M,
+    );
+    this.#maxCrossTrackErrorM = Math.max(
+      0,
+      options.maxCrossTrackErrorM ?? DEFAULT_MAX_CROSS_TRACK_ERROR_M,
+    );
+    this.#minHeadingChangeDeg = Math.max(
+      0,
+      options.minHeadingChangeDeg ?? DEFAULT_MIN_HEADING_CHANGE_DEG,
+    );
+    this.#minElevationDeltaM = Math.max(
+      0,
+      options.minElevationDeltaM ?? DEFAULT_MIN_ELEVATION_DELTA_M,
+    );
+    this.#footDwellIntervalMs = Math.max(
+      0,
+      options.footDwellIntervalMs ?? DEFAULT_FOOT_DWELL_INTERVAL_MS,
+    );
+    this.#footDwellMaxSamples = Math.max(
+      0,
+      Math.floor(options.footDwellMaxSamples ?? DEFAULT_FOOT_DWELL_MAX_SAMPLES),
+    );
+    this.#footDwellRadiusM = Math.max(
+      0,
+      options.footDwellRadiusM ?? DEFAULT_FOOT_DWELL_RADIUS_M,
     );
     this.#bucketDurationMs = Math.max(
       1_000,
@@ -352,7 +455,12 @@ export class TelemetryCollector {
     );
     const decimals = Math.max(
       0,
-      Math.min(4, Math.floor(options.coordPrecisionDecimals ?? 1)),
+      Math.min(
+        4,
+        Math.floor(
+          options.coordPrecisionDecimals ?? DEFAULT_COORD_PRECISION_DECIMALS,
+        ),
+      ),
     );
     this.#coordFactor = 10 ** decimals;
     this.#maxBufferSize = Math.max(
@@ -390,14 +498,21 @@ export class TelemetryCollector {
   /** 記録許可 3D 空間境界を動的に更新する（境界変更時は連続アンカーを切断する） */
   setValidBounds(bounds: WorldBounds3D | null): void {
     this.#validBounds = normalizeWorldBounds3D(bounds);
+    this.#resetContinuousAnchor();
+  }
+
+  #resetContinuousAnchor(): void {
     this.#lastRecorded = null;
     this.#lastCommittedSample = null;
+    this.#skippedTrail = [];
+    this.#lastMoveDir = null;
+    this.#dwellAnchor = null;
+    this.#dwellCountInCluster = 0;
   }
 
   #checkSampleWithinConfiguredBounds(sample: PositionSample): boolean {
     if (this.#requireValidBounds && !this.#validBounds) {
-      this.#lastRecorded = null;
-      this.#lastCommittedSample = null;
+      this.#resetContinuousAnchor();
       return false;
     }
     if (
@@ -405,8 +520,7 @@ export class TelemetryCollector {
       !isWithinWorldBounds3D(sample.x, sample.y, sample.z, this.#validBounds)
     ) {
       // 範囲外滞在の前後を同一連続線分として繋がないようアンカーを切断
-      this.#lastRecorded = null;
-      this.#lastCommittedSample = null;
+      this.#resetContinuousAnchor();
       return false;
     }
     return true;
@@ -415,8 +529,11 @@ export class TelemetryCollector {
   /**
    * 位置サンプルを記録する。未同意・境界外時は記録せず `false` を返す
    *
+   * 適応型サンプリング有効時は、直進時の間引きを維持しつつ、 曲率（3D
+   * 弦横ズレ）・進行方位変化・鉛直段差・移動モード遷移・徒歩滞留の各変化点を高密度記録する。
+   *
    * @param sample 記録候補の位置サンプル
-   * @returns バッファへ採用された場合 `true`、未同意・境界外・間引き時 `false`
+   * @returns バッファへ 1 件以上採用された場合 `true`、未同意・境界外・間引き時 `false`
    */
   recordSample(sample: PositionSample): boolean {
     if (!this.#optedIn || !hasFiniteSampleCoords(sample)) {
@@ -426,40 +543,207 @@ export class TelemetryCollector {
       return false;
     }
 
-    if (this.#lastRecorded) {
-      const moved = Math.hypot(
-        sample.x - this.#lastRecorded.x,
-        sample.y - this.#lastRecorded.y,
-        sample.z - this.#lastRecorded.z,
-      );
-      if (moved < this.#minDistanceM) {
-        return false;
-      }
+    // 時刻の微小逆行時は直前観測時刻へ単調非減少クランプする
+    const timestampMs =
+      Number.isFinite(this.#lastObservedTimestampMs) &&
+      sample.timestampMs < this.#lastObservedTimestampMs
+        ? this.#lastObservedTimestampMs
+        : sample.timestampMs;
+    this.#lastObservedTimestampMs = timestampMs;
+
+    const candidate = buildCandidateTelemetrySample(timestampMs, sample);
+    if (!this.#lastRecorded) {
+      this.#commitCandidate(candidate);
+      return true;
     }
 
+    let recordedAny = false;
+    if (this.#adaptiveSampling && this.#tryCommitCrossTrackPivot(candidate)) {
+      recordedAny = true;
+    }
+
+    if (this.#shouldCommitCandidate(this.#lastRecorded, candidate)) {
+      this.#commitCandidate(candidate);
+      return true;
+    }
+
+    if (this.#adaptiveSampling) {
+      this.#appendSkippedCandidate(candidate);
+    }
+    return recordedAny;
+  }
+
+  #tryCommitCrossTrackPivot(candidate: CandidateTelemetrySample): boolean {
+    const anchor = this.#lastRecorded;
+    if (
+      !anchor ||
+      this.#maxCrossTrackErrorM <= 0 ||
+      this.#skippedTrail.length === 0
+    ) {
+      return false;
+    }
+    const chordDist = distance3D(anchor, candidate);
+    if (chordDist > MAX_ADAPTIVE_TELEPORT_M) {
+      this.#skippedTrail = [];
+      return false;
+    }
+    const pivotHit = findMaxCrossTrackPivot(
+      anchor,
+      candidate,
+      this.#skippedTrail,
+    );
+    if (
+      !pivotHit ||
+      pivotHit.deviationM < this.#maxCrossTrackErrorM ||
+      distance3D(anchor, pivotHit.sample) < this.#adaptiveMinStepM
+    ) {
+      return false;
+    }
+    const remainingTrail = this.#skippedTrail.slice(pivotHit.index + 1);
+    this.#commitCandidate(pivotHit.sample);
+    this.#skippedTrail = remainingTrail;
+    return true;
+  }
+
+  #shouldCommitCandidate(
+    prev: BufferedTelemetrySample,
+    candidate: CandidateTelemetrySample,
+  ): boolean {
+    const dx = candidate.x - prev.x;
+    const dy = candidate.y - prev.y;
+    const dz = candidate.z - prev.z;
+    const horizDist = Math.hypot(dx, dz);
+    const moved3D = Math.hypot(horizDist, dy);
+
+    if (moved3D > MAX_ADAPTIVE_TELEPORT_M) {
+      return true;
+    }
+
+    const effectiveMaxDist =
+      this.#adaptiveSampling && candidate.motionHint === "foot"
+        ? this.#footMinDistanceM
+        : this.#minDistanceM;
+    if (moved3D >= effectiveMaxDist) {
+      return true;
+    }
+    if (!this.#adaptiveSampling) {
+      return false;
+    }
+    if (
+      prev.motionHint !== undefined &&
+      candidate.motionHint !== undefined &&
+      prev.motionHint !== candidate.motionHint
+    ) {
+      return true;
+    }
+    if (
+      this.#minElevationDeltaM > 0 &&
+      Math.abs(dy) >= this.#minElevationDeltaM &&
+      (horizDist >= MIN_ELEVATION_TRIGGER_HORIZ_M ||
+        moved3D >= MIN_ELEVATION_TRIGGER_3D_M)
+    ) {
+      return true;
+    }
+    if (
+      this.#minHeadingChangeDeg > 0 &&
+      horizDist >= MIN_HEADING_TRIGGER_HORIZ_M &&
+      this.#lastMoveDir !== null
+    ) {
+      const turnDeg = computeDirectionDeltaDeg(
+        this.#lastMoveDir,
+        dx / horizDist,
+        dz / horizDist,
+      );
+      if (turnDeg >= this.#minHeadingChangeDeg) {
+        return true;
+      }
+    }
+    return this.#isFootDwellCommitDue(prev, candidate);
+  }
+
+  #isFootDwellCommitDue(
+    prev: BufferedTelemetrySample,
+    candidate: CandidateTelemetrySample,
+  ): boolean {
+    if (
+      candidate.motionHint !== "foot" ||
+      this.#footDwellIntervalMs <= 0 ||
+      this.#footDwellMaxSamples <= 1 ||
+      this.#dwellAnchor === null ||
+      this.#dwellCountInCluster >= this.#footDwellMaxSamples
+    ) {
+      return false;
+    }
+    const distFromAnchor = Math.hypot(
+      candidate.x - this.#dwellAnchor.x,
+      candidate.z - this.#dwellAnchor.z,
+    );
+    return (
+      distFromAnchor <= this.#footDwellRadiusM &&
+      candidate.timestampMs - prev.timestampMs >= this.#footDwellIntervalMs
+    );
+  }
+
+  #commitCandidate(candidate: CandidateTelemetrySample): void {
     if (this.#sessionId === null) {
       this.#sessionId = createRandomSessionId();
     }
+    const prev = this.#lastRecorded;
+    if (prev) {
+      const dx = candidate.x - prev.x;
+      const dz = candidate.z - prev.z;
+      const horizDist = Math.hypot(dx, dz);
+      const moved3D = Math.hypot(horizDist, candidate.y - prev.y);
+      if (moved3D > MAX_ADAPTIVE_TELEPORT_M) {
+        this.#lastMoveDir = null;
+      } else if (horizDist >= MIN_MOVE_DIR_HORIZ_M) {
+        this.#lastMoveDir = { ux: dx / horizDist, uz: dz / horizDist };
+      }
+    }
 
-    // 時刻の微小逆行時は直前サンプル時刻へ単調非減少クランプする
-    const timestampMs =
-      this.#lastRecorded !== null &&
-      sample.timestampMs < this.#lastRecorded.timestampMs
-        ? this.#lastRecorded.timestampMs
-        : sample.timestampMs;
+    this.#updateFootDwellState(candidate);
+    this.#skippedTrail = [];
 
-    const entry = buildBufferedTelemetryEntry(
-      this.#nextSeq++,
-      timestampMs,
-      sample,
-    );
-
+    const entry: BufferedTelemetrySample = {
+      seq: this.#nextSeq++,
+      ...candidate,
+    };
     if (this.#buffer.length >= this.#maxBufferSize) {
       this.#buffer.shift();
     }
     this.#buffer.push(entry);
     this.#lastRecorded = entry;
-    return true;
+  }
+
+  #updateFootDwellState(candidate: CandidateTelemetrySample): void {
+    if (candidate.motionHint !== "foot") {
+      this.#dwellAnchor = null;
+      this.#dwellCountInCluster = 0;
+      return;
+    }
+    if (
+      this.#dwellAnchor !== null &&
+      Math.hypot(
+        candidate.x - this.#dwellAnchor.x,
+        candidate.z - this.#dwellAnchor.z,
+      ) <= this.#footDwellRadiusM
+    ) {
+      this.#dwellCountInCluster += 1;
+      return;
+    }
+    this.#dwellAnchor = { x: candidate.x, z: candidate.z };
+    this.#dwellCountInCluster = 1;
+  }
+
+  #appendSkippedCandidate(candidate: CandidateTelemetrySample): void {
+    const tail = this.#skippedTrail[this.#skippedTrail.length - 1];
+    if (tail && distance3D(tail, candidate) < MIN_SKIPPED_TRAIL_STEP_M) {
+      return;
+    }
+    if (this.#skippedTrail.length >= MAX_SKIPPED_TRAIL_SIZE) {
+      this.#skippedTrail.shift();
+    }
+    this.#skippedTrail.push(candidate);
   }
 
   /**
@@ -642,9 +926,9 @@ export class TelemetryCollector {
   /** バッファ・前回座標・確定済み境界アンカー・揮発セッション ID を即時破棄する */
   clear(): void {
     this.#buffer = [];
-    this.#lastRecorded = null;
-    this.#lastCommittedSample = null;
     this.#sessionId = null;
+    this.#lastObservedTimestampMs = Number.NEGATIVE_INFINITY;
+    this.#resetContinuousAnchor();
   }
 
   #computeBucketStartMs(timestampMs: number): number {
@@ -673,6 +957,7 @@ export class TelemetryCollector {
     offsetMs: number,
   ): TelemetryBatchSample {
     const motionHint = normalizeMotionHint(sample.motionHint);
+    const yawDeg = normalizeYawAngleDeg(sample.yawDeg);
     const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
     const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
     return {
@@ -680,9 +965,7 @@ export class TelemetryCollector {
       x: this.#roundCoord(sample.x),
       y: this.#roundCoord(sample.y),
       z: this.#roundCoord(sample.z),
-      ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
-        ? { yawDeg: Math.round(((sample.yawDeg % 360) + 360) % 360) % 360 }
-        : {}),
+      ...(yawDeg !== undefined ? { yawDeg } : {}),
       ...(pitchDeg !== undefined ? { pitchDeg } : {}),
       ...(rollDeg !== undefined ? { rollDeg } : {}),
       ...(sample.speedMps !== undefined &&
@@ -701,6 +984,14 @@ export class TelemetryCollector {
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
 
+type CandidateTelemetrySample = Omit<BufferedTelemetrySample, "seq">;
+
+interface Point3DLike {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
 function hasFiniteSampleCoords(sample: PositionSample): boolean {
   return (
     Number.isFinite(sample.timestampMs) &&
@@ -710,16 +1001,14 @@ function hasFiniteSampleCoords(sample: PositionSample): boolean {
   );
 }
 
-function buildBufferedTelemetryEntry(
-  seq: number,
+function buildCandidateTelemetrySample(
   timestampMs: number,
   sample: PositionSample,
-): BufferedTelemetrySample {
+): CandidateTelemetrySample {
   const motionHint = normalizeMotionHint(sample.motionHint);
   const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
   const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
   return {
-    seq,
     timestampMs,
     x: sample.x,
     y: sample.y,
@@ -736,4 +1025,70 @@ function buildBufferedTelemetryEntry(
       : {}),
     ...(motionHint ? { motionHint } : {}),
   };
+}
+
+function distance3D(a: Point3DLike, b: Point3DLike): number {
+  return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+}
+
+function pointToSegmentDistance3D(
+  p: Point3DLike,
+  a: Point3DLike,
+  b: Point3DLike,
+): number {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const abz = b.z - a.z;
+  const lenSq = abx * abx + aby * aby + abz * abz;
+  if (lenSq <= 1e-10) {
+    return distance3D(p, a);
+  }
+  const apx = p.x - a.x;
+  const apy = p.y - a.y;
+  const apz = p.z - a.z;
+  const t = Math.max(
+    0,
+    Math.min(1, (apx * abx + apy * aby + apz * abz) / lenSq),
+  );
+  return Math.hypot(
+    p.x - (a.x + abx * t),
+    p.y - (a.y + aby * t),
+    p.z - (a.z + abz * t),
+  );
+}
+
+function findMaxCrossTrackPivot(
+  start: Point3DLike,
+  end: Point3DLike,
+  trail: readonly CandidateTelemetrySample[],
+): {
+  readonly index: number;
+  readonly sample: CandidateTelemetrySample;
+  readonly deviationM: number;
+} | null {
+  let bestIdx = -1;
+  let bestDist = -1;
+  for (let i = 0; i < trail.length; i += 1) {
+    const pt = trail[i]!;
+    const dev = pointToSegmentDistance3D(pt, start, end);
+    if (dev > bestDist) {
+      bestDist = dev;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx < 0) return null;
+  return {
+    index: bestIdx,
+    sample: trail[bestIdx]!,
+    deviationM: bestDist,
+  };
+}
+
+function computeDirectionDeltaDeg(
+  prevDir: { readonly ux: number; readonly uz: number },
+  ux: number,
+  uz: number,
+): number {
+  const dot = Math.max(-1, Math.min(1, prevDir.ux * ux + prevDir.uz * uz));
+  return Math.acos(dot) * RAD_TO_DEG;
 }

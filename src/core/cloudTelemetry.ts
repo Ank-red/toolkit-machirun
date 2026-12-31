@@ -25,6 +25,12 @@ import type {
 const DEFAULT_FLUSH_INTERVAL_MS = 60_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
+/** 定期タイマーを待たず早期フラッシュを発火する既定未送信件数閾値 */
+export const DEFAULT_FLUSH_THRESHOLD_COUNT = 500;
+
+/** 早期フラッシュ失敗時に連続リトライ嵐を抑止するクールダウン間隔（ミリ秒） */
+const THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS = 10_000;
+
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
 /** テレメトリ送信実行結果のステータス */
@@ -68,6 +74,8 @@ export interface CloudTelemetrySenderOptions {
   readonly publicKeyUrl?: string;
   /** 定期フラッシュ間隔（ミリ秒、既定 `60_000`） */
   readonly flushIntervalMs?: number;
+  /** 定期タイマーを待たず早期自動送信を発火する未送信件数閾値（既定 `500`、`0` で無効） */
+  readonly flushThresholdCount?: number;
   /** 有効時に内部定期タイマーを自動起動するか（既定 `true`） */
   readonly autoFlush?: boolean;
   /** 公開鍵未取得時に平文 `plain-v1` フォールバックを禁止する Fail-Closed 制御（既定 `true`） */
@@ -106,6 +114,7 @@ export class CloudTelemetrySender {
   readonly #endpointUrl: string | undefined;
   readonly #publicKeyUrl: string | undefined;
   readonly #flushIntervalMs: number;
+  readonly #flushThresholdCount: number;
   readonly #autoFlush: boolean;
   readonly #requireEncryption: boolean;
   readonly #collector: TelemetryCollector;
@@ -127,6 +136,7 @@ export class CloudTelemetrySender {
   #suspendedByPeer = false;
   #disposed = false;
   #generation = 0;
+  #thresholdFlushCooldownUntilMs = 0;
   #activeFlushPromise: Promise<TelemetryFlushResult> | null = null;
   #activeAbort: AbortController | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
@@ -146,6 +156,12 @@ export class CloudTelemetrySender {
       1_000,
       Math.floor(options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS),
     );
+    const rawThreshold =
+      options.flushThresholdCount ?? DEFAULT_FLUSH_THRESHOLD_COUNT;
+    this.#flushThresholdCount =
+      Number.isFinite(rawThreshold) && rawThreshold > 0
+        ? Math.floor(rawThreshold)
+        : 0;
     this.#autoFlush = options.autoFlush !== false;
     this.#requireEncryption = options.requireEncryption !== false;
     this.#collector = new TelemetryCollector({
@@ -237,6 +253,26 @@ export class CloudTelemetrySender {
     const recorded = this.#collector.recordSample(sample);
     if (recorded) {
       this.#emitBufferChange();
+      if (
+        this.#autoFlush &&
+        this.#flushThresholdCount > 0 &&
+        this.#collector.bufferedCount >= this.#flushThresholdCount &&
+        this.#activeFlushPromise === null &&
+        Date.now() >= this.#thresholdFlushCooldownUntilMs
+      ) {
+        void this.flushWithStatus().then((res) => {
+          if (res.status === "sent") {
+            this.#thresholdFlushCooldownUntilMs = 0;
+          } else if (
+            res.status === "error" ||
+            res.status === "server-disabled" ||
+            res.status === "invalid-config"
+          ) {
+            this.#thresholdFlushCooldownUntilMs =
+              Date.now() + THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS;
+          }
+        });
+      }
     }
     return recorded;
   }

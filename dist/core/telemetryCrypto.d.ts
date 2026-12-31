@@ -23,6 +23,10 @@ export interface BufferedTelemetrySample {
 export declare function normalizeTiltAngleDeg(
   value: unknown,
 ): number | undefined;
+/** ヨー角を `0..360`（360 未満）へ正規化し `0.1°` 単位へ丸める（非有限値は `undefined`） */
+export declare function normalizeYawAngleDeg(
+  value: unknown,
+): number | undefined;
 /** 座標 `(x, y, z)` が有効な 3D 空間境界ボックス内にあるか検証する */
 export declare function isWithinWorldBounds3D(
   x: number,

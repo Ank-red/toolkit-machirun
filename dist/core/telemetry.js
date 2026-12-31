@@ -12,6 +12,7 @@ import {
   normalizeMotionHint,
   normalizeTiltAngleDeg,
   normalizeWorldBounds3D,
+  normalizeYawAngleDeg,
   SALT_BYTES,
   TELEMETRY_HKDF_INFO,
   toArrayBuffer,
@@ -21,9 +22,26 @@ export { TELEMETRY_HKDF_INFO };
 export const TELEMETRY_ALGORITHM = "ECDH-P256-HKDF-SHA256-AES-256-GCM";
 export const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
 export const DEFAULT_BUCKET_DURATION_MS = 60000;
-export const DEFAULT_SAMPLE_TIME_STEP_MS = 1000;
-export const DEFAULT_MIN_DISTANCE_M = 5;
+export const DEFAULT_SAMPLE_TIME_STEP_MS = 100;
+export const DEFAULT_MIN_DISTANCE_M = 3.5;
+export const DEFAULT_FOOT_MIN_DISTANCE_M = 2;
+export const DEFAULT_ADAPTIVE_MIN_STEP_M = 0.5;
+export const DEFAULT_MAX_CROSS_TRACK_ERROR_M = 0.2;
+export const DEFAULT_MIN_HEADING_CHANGE_DEG = 7;
+export const DEFAULT_MIN_ELEVATION_DELTA_M = 0.25;
+export const DEFAULT_FOOT_DWELL_INTERVAL_MS = 3000;
+export const DEFAULT_FOOT_DWELL_MAX_SAMPLES = 3;
+export const DEFAULT_FOOT_DWELL_RADIUS_M = 2.5;
+export const DEFAULT_COORD_PRECISION_DECIMALS = 2;
 export const DEFAULT_MAX_BUFFER_SIZE = 2000;
+const MAX_SKIPPED_TRAIL_SIZE = 32;
+const MIN_SKIPPED_TRAIL_STEP_M = 0.15;
+const MIN_HEADING_TRIGGER_HORIZ_M = 0.8;
+const MIN_ELEVATION_TRIGGER_HORIZ_M = 0.4;
+const MIN_ELEVATION_TRIGGER_3D_M = 0.35;
+const MIN_MOVE_DIR_HORIZ_M = 0.4;
+const MAX_ADAPTIVE_TELEPORT_M = 45;
+const RAD_TO_DEG = 180 / Math.PI;
 export async function generateTelemetryKeyPair(keyId) {
   assertNonEmptyKeyId(keyId);
   const cryptoApi = getSubtleCrypto();
@@ -181,6 +199,15 @@ export class TelemetryCollector {
   #optedIn;
   #recipientKey;
   #minDistanceM;
+  #footMinDistanceM;
+  #adaptiveSampling;
+  #adaptiveMinStepM;
+  #maxCrossTrackErrorM;
+  #minHeadingChangeDeg;
+  #minElevationDeltaM;
+  #footDwellIntervalMs;
+  #footDwellMaxSamples;
+  #footDwellRadiusM;
   #bucketDurationMs;
   #sampleTimeStepMs;
   #coordFactor;
@@ -192,6 +219,11 @@ export class TelemetryCollector {
   #nextSeq = 1;
   #lastRecorded = null;
   #lastCommittedSample = null;
+  #lastObservedTimestampMs = Number.NEGATIVE_INFINITY;
+  #skippedTrail = [];
+  #lastMoveDir = null;
+  #dwellAnchor = null;
+  #dwellCountInCluster = 0;
   #buffer = [];
   constructor(options = {}) {
     this.#optedIn = options.optedIn === true;
@@ -199,6 +231,40 @@ export class TelemetryCollector {
     this.#minDistanceM = Math.max(
       0,
       options.minDistanceM ?? DEFAULT_MIN_DISTANCE_M,
+    );
+    this.#footMinDistanceM = Math.max(
+      0,
+      options.footMinDistanceM ??
+        Math.min(this.#minDistanceM, DEFAULT_FOOT_MIN_DISTANCE_M),
+    );
+    this.#adaptiveSampling = options.adaptiveSampling !== false;
+    this.#adaptiveMinStepM = Math.max(
+      0,
+      options.adaptiveMinStepM ?? DEFAULT_ADAPTIVE_MIN_STEP_M,
+    );
+    this.#maxCrossTrackErrorM = Math.max(
+      0,
+      options.maxCrossTrackErrorM ?? DEFAULT_MAX_CROSS_TRACK_ERROR_M,
+    );
+    this.#minHeadingChangeDeg = Math.max(
+      0,
+      options.minHeadingChangeDeg ?? DEFAULT_MIN_HEADING_CHANGE_DEG,
+    );
+    this.#minElevationDeltaM = Math.max(
+      0,
+      options.minElevationDeltaM ?? DEFAULT_MIN_ELEVATION_DELTA_M,
+    );
+    this.#footDwellIntervalMs = Math.max(
+      0,
+      options.footDwellIntervalMs ?? DEFAULT_FOOT_DWELL_INTERVAL_MS,
+    );
+    this.#footDwellMaxSamples = Math.max(
+      0,
+      Math.floor(options.footDwellMaxSamples ?? DEFAULT_FOOT_DWELL_MAX_SAMPLES),
+    );
+    this.#footDwellRadiusM = Math.max(
+      0,
+      options.footDwellRadiusM ?? DEFAULT_FOOT_DWELL_RADIUS_M,
     );
     this.#bucketDurationMs = Math.max(
       1000,
@@ -210,7 +276,12 @@ export class TelemetryCollector {
     );
     const decimals = Math.max(
       0,
-      Math.min(4, Math.floor(options.coordPrecisionDecimals ?? 1)),
+      Math.min(
+        4,
+        Math.floor(
+          options.coordPrecisionDecimals ?? DEFAULT_COORD_PRECISION_DECIMALS,
+        ),
+      ),
     );
     this.#coordFactor = 10 ** decimals;
     this.#maxBufferSize = Math.max(
@@ -238,21 +309,26 @@ export class TelemetryCollector {
   }
   setValidBounds(bounds) {
     this.#validBounds = normalizeWorldBounds3D(bounds);
+    this.#resetContinuousAnchor();
+  }
+  #resetContinuousAnchor() {
     this.#lastRecorded = null;
     this.#lastCommittedSample = null;
+    this.#skippedTrail = [];
+    this.#lastMoveDir = null;
+    this.#dwellAnchor = null;
+    this.#dwellCountInCluster = 0;
   }
   #checkSampleWithinConfiguredBounds(sample) {
     if (this.#requireValidBounds && !this.#validBounds) {
-      this.#lastRecorded = null;
-      this.#lastCommittedSample = null;
+      this.#resetContinuousAnchor();
       return false;
     }
     if (
       this.#validBounds &&
       !isWithinWorldBounds3D(sample.x, sample.y, sample.z, this.#validBounds)
     ) {
-      this.#lastRecorded = null;
-      this.#lastCommittedSample = null;
+      this.#resetContinuousAnchor();
       return false;
     }
     return true;
@@ -264,35 +340,186 @@ export class TelemetryCollector {
     if (!this.#checkSampleWithinConfiguredBounds(sample)) {
       return false;
     }
-    if (this.#lastRecorded) {
-      const moved = Math.hypot(
-        sample.x - this.#lastRecorded.x,
-        sample.y - this.#lastRecorded.y,
-        sample.z - this.#lastRecorded.z,
+    const timestampMs =
+      Number.isFinite(this.#lastObservedTimestampMs) &&
+      sample.timestampMs < this.#lastObservedTimestampMs
+        ? this.#lastObservedTimestampMs
+        : sample.timestampMs;
+    this.#lastObservedTimestampMs = timestampMs;
+    const candidate = buildCandidateTelemetrySample(timestampMs, sample);
+    if (!this.#lastRecorded) {
+      this.#commitCandidate(candidate);
+      return true;
+    }
+    let recordedAny = false;
+    if (this.#adaptiveSampling && this.#tryCommitCrossTrackPivot(candidate)) {
+      recordedAny = true;
+    }
+    if (this.#shouldCommitCandidate(this.#lastRecorded, candidate)) {
+      this.#commitCandidate(candidate);
+      return true;
+    }
+    if (this.#adaptiveSampling) {
+      this.#appendSkippedCandidate(candidate);
+    }
+    return recordedAny;
+  }
+  #tryCommitCrossTrackPivot(candidate) {
+    const anchor = this.#lastRecorded;
+    if (
+      !anchor ||
+      this.#maxCrossTrackErrorM <= 0 ||
+      this.#skippedTrail.length === 0
+    ) {
+      return false;
+    }
+    const chordDist = distance3D(anchor, candidate);
+    if (chordDist > MAX_ADAPTIVE_TELEPORT_M) {
+      this.#skippedTrail = [];
+      return false;
+    }
+    const pivotHit = findMaxCrossTrackPivot(
+      anchor,
+      candidate,
+      this.#skippedTrail,
+    );
+    if (
+      !pivotHit ||
+      pivotHit.deviationM < this.#maxCrossTrackErrorM ||
+      distance3D(anchor, pivotHit.sample) < this.#adaptiveMinStepM
+    ) {
+      return false;
+    }
+    const remainingTrail = this.#skippedTrail.slice(pivotHit.index + 1);
+    this.#commitCandidate(pivotHit.sample);
+    this.#skippedTrail = remainingTrail;
+    return true;
+  }
+  #shouldCommitCandidate(prev, candidate) {
+    const dx = candidate.x - prev.x;
+    const dy = candidate.y - prev.y;
+    const dz = candidate.z - prev.z;
+    const horizDist = Math.hypot(dx, dz);
+    const moved3D = Math.hypot(horizDist, dy);
+    if (moved3D > MAX_ADAPTIVE_TELEPORT_M) {
+      return true;
+    }
+    const effectiveMaxDist =
+      this.#adaptiveSampling && candidate.motionHint === "foot"
+        ? this.#footMinDistanceM
+        : this.#minDistanceM;
+    if (moved3D >= effectiveMaxDist) {
+      return true;
+    }
+    if (!this.#adaptiveSampling) {
+      return false;
+    }
+    if (
+      prev.motionHint !== undefined &&
+      candidate.motionHint !== undefined &&
+      prev.motionHint !== candidate.motionHint
+    ) {
+      return true;
+    }
+    if (
+      this.#minElevationDeltaM > 0 &&
+      Math.abs(dy) >= this.#minElevationDeltaM &&
+      (horizDist >= MIN_ELEVATION_TRIGGER_HORIZ_M ||
+        moved3D >= MIN_ELEVATION_TRIGGER_3D_M)
+    ) {
+      return true;
+    }
+    if (
+      this.#minHeadingChangeDeg > 0 &&
+      horizDist >= MIN_HEADING_TRIGGER_HORIZ_M &&
+      this.#lastMoveDir !== null
+    ) {
+      const turnDeg = computeDirectionDeltaDeg(
+        this.#lastMoveDir,
+        dx / horizDist,
+        dz / horizDist,
       );
-      if (moved < this.#minDistanceM) {
-        return false;
+      if (turnDeg >= this.#minHeadingChangeDeg) {
+        return true;
       }
     }
+    return this.#isFootDwellCommitDue(prev, candidate);
+  }
+  #isFootDwellCommitDue(prev, candidate) {
+    if (
+      candidate.motionHint !== "foot" ||
+      this.#footDwellIntervalMs <= 0 ||
+      this.#footDwellMaxSamples <= 1 ||
+      this.#dwellAnchor === null ||
+      this.#dwellCountInCluster >= this.#footDwellMaxSamples
+    ) {
+      return false;
+    }
+    const distFromAnchor = Math.hypot(
+      candidate.x - this.#dwellAnchor.x,
+      candidate.z - this.#dwellAnchor.z,
+    );
+    return (
+      distFromAnchor <= this.#footDwellRadiusM &&
+      candidate.timestampMs - prev.timestampMs >= this.#footDwellIntervalMs
+    );
+  }
+  #commitCandidate(candidate) {
     if (this.#sessionId === null) {
       this.#sessionId = createRandomSessionId();
     }
-    const timestampMs =
-      this.#lastRecorded !== null &&
-      sample.timestampMs < this.#lastRecorded.timestampMs
-        ? this.#lastRecorded.timestampMs
-        : sample.timestampMs;
-    const entry = buildBufferedTelemetryEntry(
-      this.#nextSeq++,
-      timestampMs,
-      sample,
-    );
+    const prev = this.#lastRecorded;
+    if (prev) {
+      const dx = candidate.x - prev.x;
+      const dz = candidate.z - prev.z;
+      const horizDist = Math.hypot(dx, dz);
+      const moved3D = Math.hypot(horizDist, candidate.y - prev.y);
+      if (moved3D > MAX_ADAPTIVE_TELEPORT_M) {
+        this.#lastMoveDir = null;
+      } else if (horizDist >= MIN_MOVE_DIR_HORIZ_M) {
+        this.#lastMoveDir = { ux: dx / horizDist, uz: dz / horizDist };
+      }
+    }
+    this.#updateFootDwellState(candidate);
+    this.#skippedTrail = [];
+    const entry = {
+      seq: this.#nextSeq++,
+      ...candidate,
+    };
     if (this.#buffer.length >= this.#maxBufferSize) {
       this.#buffer.shift();
     }
     this.#buffer.push(entry);
     this.#lastRecorded = entry;
-    return true;
+  }
+  #updateFootDwellState(candidate) {
+    if (candidate.motionHint !== "foot") {
+      this.#dwellAnchor = null;
+      this.#dwellCountInCluster = 0;
+      return;
+    }
+    if (
+      this.#dwellAnchor !== null &&
+      Math.hypot(
+        candidate.x - this.#dwellAnchor.x,
+        candidate.z - this.#dwellAnchor.z,
+      ) <= this.#footDwellRadiusM
+    ) {
+      this.#dwellCountInCluster += 1;
+      return;
+    }
+    this.#dwellAnchor = { x: candidate.x, z: candidate.z };
+    this.#dwellCountInCluster = 1;
+  }
+  #appendSkippedCandidate(candidate) {
+    const tail = this.#skippedTrail[this.#skippedTrail.length - 1];
+    if (tail && distance3D(tail, candidate) < MIN_SKIPPED_TRAIL_STEP_M) {
+      return;
+    }
+    if (this.#skippedTrail.length >= MAX_SKIPPED_TRAIL_SIZE) {
+      this.#skippedTrail.shift();
+    }
+    this.#skippedTrail.push(candidate);
   }
   peekPendingBatches() {
     if (
@@ -432,9 +659,9 @@ export class TelemetryCollector {
   }
   clear() {
     this.#buffer = [];
-    this.#lastRecorded = null;
-    this.#lastCommittedSample = null;
     this.#sessionId = null;
+    this.#lastObservedTimestampMs = Number.NEGATIVE_INFINITY;
+    this.#resetContinuousAnchor();
   }
   #computeBucketStartMs(timestampMs) {
     return (
@@ -456,6 +683,7 @@ export class TelemetryCollector {
   }
   #toBatchSample(sample, offsetMs) {
     const motionHint = normalizeMotionHint(sample.motionHint);
+    const yawDeg = normalizeYawAngleDeg(sample.yawDeg);
     const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
     const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
     return {
@@ -463,9 +691,7 @@ export class TelemetryCollector {
       x: this.#roundCoord(sample.x),
       y: this.#roundCoord(sample.y),
       z: this.#roundCoord(sample.z),
-      ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
-        ? { yawDeg: Math.round(((sample.yawDeg % 360) + 360) % 360) % 360 }
-        : {}),
+      ...(yawDeg !== undefined ? { yawDeg } : {}),
       ...(pitchDeg !== undefined ? { pitchDeg } : {}),
       ...(rollDeg !== undefined ? { rollDeg } : {}),
       ...(sample.speedMps !== undefined &&
@@ -488,12 +714,11 @@ function hasFiniteSampleCoords(sample) {
     Number.isFinite(sample.z)
   );
 }
-function buildBufferedTelemetryEntry(seq, timestampMs, sample) {
+function buildCandidateTelemetrySample(timestampMs, sample) {
   const motionHint = normalizeMotionHint(sample.motionHint);
   const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
   const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
   return {
-    seq,
     timestampMs,
     x: sample.x,
     y: sample.y,
@@ -510,4 +735,50 @@ function buildBufferedTelemetryEntry(seq, timestampMs, sample) {
       : {}),
     ...(motionHint ? { motionHint } : {}),
   };
+}
+function distance3D(a, b) {
+  return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+}
+function pointToSegmentDistance3D(p, a, b) {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const abz = b.z - a.z;
+  const lenSq = abx * abx + aby * aby + abz * abz;
+  if (lenSq <= 1e-10) {
+    return distance3D(p, a);
+  }
+  const apx = p.x - a.x;
+  const apy = p.y - a.y;
+  const apz = p.z - a.z;
+  const t = Math.max(
+    0,
+    Math.min(1, (apx * abx + apy * aby + apz * abz) / lenSq),
+  );
+  return Math.hypot(
+    p.x - (a.x + abx * t),
+    p.y - (a.y + aby * t),
+    p.z - (a.z + abz * t),
+  );
+}
+function findMaxCrossTrackPivot(start, end, trail) {
+  let bestIdx = -1;
+  let bestDist = -1;
+  for (let i = 0; i < trail.length; i += 1) {
+    const pt = trail[i];
+    const dev = pointToSegmentDistance3D(pt, start, end);
+    if (dev > bestDist) {
+      bestDist = dev;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx < 0) return null;
+  return {
+    index: bestIdx,
+    sample: trail[bestIdx],
+    deviationM: bestDist,
+  };
+}
+function computeDirectionDeltaDeg(prevDir, ux, uz) {
+  const dot = Math.max(-1, Math.min(1, prevDir.ux * ux + prevDir.uz * uz));
+  return Math.acos(dot) * RAD_TO_DEG;
 }

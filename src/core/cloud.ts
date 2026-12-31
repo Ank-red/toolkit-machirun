@@ -17,7 +17,10 @@ import type {
   ResolvedFeatureRouteAnchor,
   ResolveEndpointOptions,
 } from "./cloudEndpoints.ts";
-import { CloudTelemetrySender } from "./cloudTelemetry.ts";
+import {
+  CloudTelemetrySender,
+  DEFAULT_FLUSH_THRESHOLD_COUNT,
+} from "./cloudTelemetry.ts";
 import type {
   CloudTelemetrySenderOptions,
   TelemetryFlushResult,
@@ -61,6 +64,7 @@ import type {
 
 export {
   CloudTelemetrySender,
+  DEFAULT_FLUSH_THRESHOLD_COUNT,
   extractNamedRouteEndpoints,
   resolveFeatureNearestRoadNodeId,
   resolveFeatureRouteAnchor,
