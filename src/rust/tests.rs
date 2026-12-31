@@ -54,6 +54,20 @@ fn encode_pose_datagram(x: f32, y: f32, z: f32, ry: f32) -> Vec<u8> {
     .unwrap()
 }
 
+async fn wait_for_condition<F>(timeout: Duration, mut predicate: F) -> bool
+where
+    F: FnMut() -> bool,
+{
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if predicate() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    predicate()
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct DecodedDnsRecord {
     name: String,
@@ -435,9 +449,12 @@ async fn auto_mode_allocates_distinct_dynamic_ports_even_when_legacy_port_is_occ
         .await
         .unwrap();
 
-    tokio::time::sleep(Duration::from_millis(60)).await;
-    assert_eq!(poses_a.lock().unwrap().len(), 1);
-    assert_eq!(poses_b.lock().unwrap().len(), 1);
+    assert!(
+        wait_for_condition(Duration::from_millis(1_000), || {
+            poses_a.lock().unwrap().len() == 1 && poses_b.lock().unwrap().len() == 1
+        })
+        .await
+    );
     assert!((poses_a.lock().unwrap()[0].x - 12.5).abs() < 1e-4);
 
     app_a.handle.stop().await;
@@ -565,7 +582,12 @@ async fn auto_mode_responds_to_back_to_back_vrchat_mdns_queries_without_cooldown
         .await
         .unwrap();
 
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert!(
+        wait_for_condition(Duration::from_millis(1_000), || {
+            received.lock().unwrap().len() == 1
+        })
+        .await
+    );
     let poses_snapshot = received.lock().unwrap().clone();
     assert_eq!(poses_snapshot.len(), 1);
     assert!((poses_snapshot[0].x - (-32.0)).abs() < 1e-4);
@@ -646,18 +668,25 @@ async fn manual_mode_relays_pose_filters_avatar_bundle_and_promotes_follower_on_
         .await
         .unwrap();
 
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert!(
+        wait_for_condition(Duration::from_millis(1_000), || {
+            leader_poses.lock().unwrap().len() == 1 && follower_poses.lock().unwrap().len() == 1
+        })
+        .await
+    );
     assert_eq!(leader_poses.lock().unwrap().len(), 1);
     assert_eq!(follower_poses.lock().unwrap().len(), 1);
 
     // Leader を停止すると Follower が Yield を受けて新 Leader に昇格する
     leader.handle.stop().await;
-    tokio::time::sleep(Duration::from_millis(250)).await;
     assert!(
-        follower_roles
-            .lock()
-            .unwrap()
-            .contains(&OscRelayRole::Leader)
+        wait_for_condition(Duration::from_millis(1_500), || {
+            follower_roles
+                .lock()
+                .unwrap()
+                .contains(&OscRelayRole::Leader)
+        })
+        .await
     );
 
     // 昇格後も同一ポートへの送信を受信できる
@@ -666,7 +695,12 @@ async fn manual_mode_relays_pose_filters_avatar_bundle_and_promotes_follower_on_
         .send_to(&second_pose, (Ipv4Addr::LOCALHOST, port))
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert!(
+        wait_for_condition(Duration::from_millis(1_000), || {
+            follower_poses.lock().unwrap().len() == 2
+        })
+        .await
+    );
     assert_eq!(follower_poses.lock().unwrap().len(), 2);
 
     follower.handle.stop().await;
@@ -794,7 +828,7 @@ async fn osc_runtime_manager_guards_sessions_persists_config_and_tracks_latest_p
     let port_b = probe_b.local_addr().unwrap().port();
     drop(probe_b);
 
-    let manager = OscRuntimeManager::new("test-beluga", Some(dir_str.clone()));
+    let manager = OscRuntimeManager::new("app-manager", Some(dir_str.clone()));
     assert_eq!(manager.role(), OscRelayRole::Stopped);
     assert!(manager.runtime_info().is_none());
 

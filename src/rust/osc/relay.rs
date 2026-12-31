@@ -247,31 +247,37 @@ async fn notify_yield_to_subscribers(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn dispatch_leader_datagram<F>(
-    socket: &UdpSocket,
+enum LeaderOutbound {
+    None,
+    Ack {
+        target: SocketAddr,
+        bytes: Vec<u8>,
+    },
+    Forward {
+        targets: Vec<SocketAddr>,
+        bytes: Vec<u8>,
+    },
+}
+
+fn prepare_leader_datagram<F>(
     leader_port: u16,
     src: SocketAddr,
     payload: &[u8],
     subscribers: &mut HashMap<SocketAddr, SubscriberEntry>,
-    shared: &SharedPoseState,
-    last_emitted: &mut Option<Instant>,
-    pending_trailing_pose: &mut Option<Pose>,
-    clock: &mut MonotonicWallClock,
-    emit_interval: Duration,
-    on_pose: &F,
-) where
+    ctx: &mut RelayLoopCtx<F>,
+) -> LeaderOutbound
+where
     F: Fn(OscPosePacket),
 {
     if !src.ip().is_loopback() {
-        return;
+        return LeaderOutbound::None;
     }
     let Some(decoded) = decode_incoming_datagram(payload) else {
-        return;
+        return LeaderOutbound::None;
     };
     match decoded {
         DecodedOscDatagram::Control(ctrl) => {
-            handle_leader_control(socket, leader_port, src, ctrl, subscribers);
+            handle_leader_control(leader_port, src, ctrl, subscribers)
         }
         DecodedOscDatagram::UserCamera {
             latest_pose: pose,
@@ -280,17 +286,20 @@ fn dispatch_leader_datagram<F>(
             if let Some(p) = pose {
                 record_and_emit_pose(
                     p,
-                    shared,
-                    last_emitted,
-                    pending_trailing_pose,
-                    clock,
-                    emit_interval,
-                    on_pose,
+                    &ctx.shared,
+                    &mut ctx.last_emitted,
+                    &mut ctx.pending_trailing_pose,
+                    &mut ctx.clock,
+                    ctx.emit_interval,
+                    &ctx.on_pose,
                 );
             }
-            let forward = sanitized_payload.as_deref().unwrap_or(payload);
-            for &sub_addr in subscribers.keys() {
-                let _ = socket.try_send_to(forward, sub_addr);
+            if subscribers.is_empty() {
+                LeaderOutbound::None
+            } else {
+                let targets = subscribers.keys().copied().collect();
+                let bytes = sanitized_payload.unwrap_or_else(|| payload.to_vec());
+                LeaderOutbound::Forward { targets, bytes }
             }
         }
     }
@@ -412,19 +421,25 @@ where
         recv = socket.recv_from(&mut ctx.buf) => {
             match classify_recv_outcome(recv, &mut ctx.consecutive_recv_errors) {
                 RecvCheck::Packet(len, src) => {
-                    dispatch_leader_datagram(
-                        socket,
+                    let payload = ctx.buf[..len].to_vec();
+                    let outbound = prepare_leader_datagram(
                         leader_port,
                         src,
-                        &ctx.buf[..len],
+                        &payload,
                         subscribers,
-                        &ctx.shared,
-                        &mut ctx.last_emitted,
-                        &mut ctx.pending_trailing_pose,
-                        &mut ctx.clock,
-                        ctx.emit_interval,
-                        &ctx.on_pose,
+                        ctx,
                     );
+                    match outbound {
+                        LeaderOutbound::None => {}
+                        LeaderOutbound::Ack { target, bytes } => {
+                            let _ = socket.send_to(&bytes, target).await;
+                        }
+                        LeaderOutbound::Forward { targets, bytes } => {
+                            for sub_addr in targets {
+                                let _ = socket.send_to(&bytes, sub_addr).await;
+                            }
+                        }
+                    }
                     LeaderTick::Continue
                 }
                 RecvCheck::Ignore => LeaderTick::Continue,
@@ -677,13 +692,12 @@ async fn promote_or_resubscribe(
     PromoteOutcome::Conflict
 }
 
-pub(crate) fn handle_leader_control(
-    leader_sock: &UdpSocket,
+fn handle_leader_control(
     leader_port: u16,
     src: SocketAddr,
     ctrl: RelayControl,
     subscribers: &mut HashMap<SocketAddr, SubscriberEntry>,
-) {
+) -> LeaderOutbound {
     let now = Instant::now();
     subscribers.retain(|_, sub| now.duration_since(sub.last_seen) <= SUBSCRIBER_TTL);
 
@@ -703,15 +717,19 @@ pub(crate) fn handle_leader_control(
                         last_seen: now,
                     },
                 );
-                if let Ok(ack) = encode_ack(nonce, leader_port) {
-                    let _ = leader_sock.try_send_to(&ack, src);
+                if let Ok(bytes) = encode_ack(nonce, leader_port) {
+                    return LeaderOutbound::Ack { target: src, bytes };
                 }
             }
+            LeaderOutbound::None
         }
         RelayControl::Unsub { nonce, app_id } => {
             subscribers
                 .retain(|addr, sub| !(*addr == src && sub.nonce == nonce && sub.app_id == app_id));
+            LeaderOutbound::None
         }
-        RelayControl::Ack { .. } | RelayControl::Yield { .. } | RelayControl::Other => {}
+        RelayControl::Ack { .. } | RelayControl::Yield { .. } | RelayControl::Other => {
+            LeaderOutbound::None
+        }
     }
 }

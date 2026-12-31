@@ -133,20 +133,21 @@ pub fn save_shared_osc_config(
     Ok(validated)
 }
 
+#[cfg(windows)]
+fn has_windows_reparse_attribute(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+}
+
+#[cfg(not(windows))]
+const fn has_windows_reparse_attribute(_meta: &fs::Metadata) -> bool {
+    false
+}
+
 /// メタデータがシンボリックリンクまたは Windows リパースポイント（ジャンクション等）かを判定する。
 pub(crate) fn is_symlink_or_reparse_point(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            return true;
-        }
-    }
-    false
+    meta.file_type().is_symlink() || has_windows_reparse_attribute(meta)
 }
 
 /// シンボリックリンク・リパースポイント・非通常ファイル・サイズ超過ファイルを拒否して文字列を読み取る。
