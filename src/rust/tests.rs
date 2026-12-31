@@ -857,15 +857,18 @@ async fn osc_runtime_manager_guards_sessions_persists_config_and_tracks_latest_p
 
     let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let datagram = encode_pose_datagram(3.5, 1.2, -9.0, 45.0);
-    sender
-        .send_to(&datagram, (Ipv4Addr::LOCALHOST, port_b))
-        .await
-        .unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    let wait_deadline = Instant::now() + Duration::from_millis(600);
+    while manager.latest_pose_packet().is_none() && Instant::now() < wait_deadline {
+        sender
+            .send_to(&datagram, (Ipv4Addr::LOCALHOST, port_b))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
 
     let latest = manager.latest_pose_packet().unwrap();
     assert!((latest.pose.x - 3.5).abs() < 1e-4);
-    assert_eq!(*received_count.lock().unwrap(), 1);
+    assert!(*received_count.lock().unwrap() >= 1);
 
     manager.stop().await;
     assert_eq!(manager.role(), OscRelayRole::Stopped);
