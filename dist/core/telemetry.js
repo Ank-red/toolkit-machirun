@@ -11,6 +11,7 @@ import {
   IV_BYTES,
   normalizeMotionHint,
   normalizeTiltAngleDeg,
+  normalizeUnitScore,
   normalizeWorldBounds3D,
   normalizeYawAngleDeg,
   SALT_BYTES,
@@ -684,14 +685,17 @@ export class TelemetryCollector {
   #toBatchSample(sample, offsetMs) {
     const motionHint = normalizeMotionHint(sample.motionHint);
     const yawDeg = normalizeYawAngleDeg(sample.yawDeg);
+    const rawYawDeg = normalizeYawAngleDeg(sample.rawYawDeg);
     const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
     const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
+    const vehicleScore = normalizeUnitScore(sample.vehicleScore);
     return {
       offsetMs,
       x: this.#roundCoord(sample.x),
       y: this.#roundCoord(sample.y),
       z: this.#roundCoord(sample.z),
       ...(yawDeg !== undefined ? { yawDeg } : {}),
+      ...(rawYawDeg !== undefined ? { rawYawDeg } : {}),
       ...(pitchDeg !== undefined ? { pitchDeg } : {}),
       ...(rollDeg !== undefined ? { rollDeg } : {}),
       ...(sample.speedMps !== undefined &&
@@ -700,6 +704,7 @@ export class TelemetryCollector {
         ? { speedMps: Math.round(sample.speedMps * 10) / 10 }
         : {}),
       ...(motionHint ? { motionHint } : {}),
+      ...(vehicleScore !== undefined ? { vehicleScore } : {}),
     };
   }
   #roundCoord(value) {
@@ -718,6 +723,7 @@ function buildCandidateTelemetrySample(timestampMs, sample) {
   const motionHint = normalizeMotionHint(sample.motionHint);
   const pitchDeg = normalizeTiltAngleDeg(sample.pitchDeg);
   const rollDeg = normalizeTiltAngleDeg(sample.rollDeg);
+  const vehicleScore = normalizeUnitScore(sample.vehicleScore);
   return {
     timestampMs,
     x: sample.x,
@@ -725,6 +731,9 @@ function buildCandidateTelemetrySample(timestampMs, sample) {
     z: sample.z,
     ...(sample.yawDeg !== undefined && Number.isFinite(sample.yawDeg)
       ? { yawDeg: sample.yawDeg }
+      : {}),
+    ...(sample.rawYawDeg !== undefined && Number.isFinite(sample.rawYawDeg)
+      ? { rawYawDeg: sample.rawYawDeg }
       : {}),
     ...(pitchDeg !== undefined ? { pitchDeg } : {}),
     ...(rollDeg !== undefined ? { rollDeg } : {}),
@@ -734,6 +743,7 @@ function buildCandidateTelemetrySample(timestampMs, sample) {
       ? { speedMps: sample.speedMps }
       : {}),
     ...(motionHint ? { motionHint } : {}),
+    ...(vehicleScore !== undefined ? { vehicleScore } : {}),
   };
 }
 function distance3D(a, b) {

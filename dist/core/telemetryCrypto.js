@@ -16,6 +16,12 @@ export function normalizeYawAngleDeg(value) {
   const rounded = Math.round(wrapped * 10) / 10;
   return rounded >= 360 || Object.is(rounded, -0) ? 0 : rounded;
 }
+export function normalizeUnitScore(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return;
+  const clamped = Math.max(0, Math.min(1, value));
+  const rounded = Math.round(clamped * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
 export function isWithinWorldBounds3D(x, y, z, bounds) {
   if (
     x < bounds.minX ||

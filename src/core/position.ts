@@ -21,7 +21,7 @@ import type {
 } from "./poseMotionDetector.ts";
 import { computeHeadingDeg } from "./routing.ts";
 // ─── ② 型インポート ─────────────────────────────────────────
-import { normalizeMotionHint } from "./telemetryCrypto.ts";
+import { normalizeMotionHint, normalizeUnitScore } from "./telemetryCrypto.ts";
 import type {
   PositionSample,
   PositionSnapshot,
@@ -367,6 +367,11 @@ export class PositionTracker {
       courseOverGroundDeg,
       motionHint,
     } = params;
+    const explicitRawYawDeg =
+      sample.rawYawDeg !== undefined && Number.isFinite(sample.rawYawDeg)
+        ? wrap360(sample.rawYawDeg)
+        : rawYawDeg;
+    const vehicleScore = normalizeUnitScore(sample.vehicleScore);
     const pitchDeg =
       sample.pitchDeg !== undefined && Number.isFinite(sample.pitchDeg)
         ? wrapAngle180(sample.pitchDeg)
@@ -386,13 +391,16 @@ export class PositionTracker {
       speedMps: Math.max(0, speedMps),
       source: sample.source,
       sampleCount: (prev?.sampleCount ?? 0) + 1,
-      ...(rawYawDeg !== undefined ? { rawYawDeg } : {}),
+      ...(explicitRawYawDeg !== undefined
+        ? { rawYawDeg: explicitRawYawDeg }
+        : {}),
       ...(this.#headingOffsetDeg !== undefined
         ? { headingOffsetDeg: this.#headingOffsetDeg }
         : {}),
       ...(courseOverGroundDeg !== undefined ? { courseOverGroundDeg } : {}),
       headingCalibrated: this.#headingOffsetDeg !== undefined,
       ...(motionHint ? { motionHint } : {}),
+      ...(vehicleScore !== undefined ? { vehicleScore } : {}),
     };
   }
 

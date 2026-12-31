@@ -14,10 +14,12 @@ export interface BufferedTelemetrySample {
   readonly y: number;
   readonly z: number;
   readonly yawDeg?: number;
+  readonly rawYawDeg?: number;
   readonly pitchDeg?: number;
   readonly rollDeg?: number;
   readonly speedMps?: number;
   readonly motionHint?: TelemetryMotionHint;
+  readonly vehicleScore?: number;
 }
 /** 角度を `-180..180` へ正規化し `0.1°` 単位へ丸める（非有限値は `undefined`） */
 export declare function normalizeTiltAngleDeg(
@@ -27,6 +29,8 @@ export declare function normalizeTiltAngleDeg(
 export declare function normalizeYawAngleDeg(
   value: unknown,
 ): number | undefined;
+/** `0.0..1.0` の連続スコアをクランプし `0.01` 単位へ丸める（非有限値は `undefined`） */
+export declare function normalizeUnitScore(value: unknown): number | undefined;
 /** 座標 `(x, y, z)` が有効な 3D 空間境界ボックス内にあるか検証する */
 export declare function isWithinWorldBounds3D(
   x: number,

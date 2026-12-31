@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { PositionTracker } from "../src/core/position.ts";
 import {
   decryptTelemetryBatch,
   DEFAULT_MAX_BUFFER_SIZE,
@@ -707,5 +708,40 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
     ).toBe(true);
 
     expect(collector.bufferedCount).toBe(6);
+  });
+
+  test("PositionTracker 経由の rawYawDeg と vehicleScore 要約フィールドを後方互換のまま E2EE 保持する", async () => {
+    const keyPair = await generateTelemetryKeyPair("k-summary");
+    const tracker = new PositionTracker();
+    const collector = new TelemetryCollector({
+      optedIn: true,
+      recipientKey: keyPair.publicKeyConfig,
+      minDistanceM: 3,
+    });
+
+    // 北向き走行（CoG=0°）に対しカメラ yaw=180° で較正させ、yawDeg(補正後) と rawYawDeg(生向き) の分離を検証
+    for (let i = 0; i <= 15; i += 1) {
+      const snap = tracker.pushSample({
+        timestampMs: 60_000 + i * 100,
+        x: 0,
+        y: 0,
+        z: i * 0.5,
+        yawDeg: 180.24,
+        pitchDeg: 0.5,
+        rollDeg: -0.2,
+        motionHint: "vehicle",
+        vehicleScore: 0.546,
+        source: "osc",
+      });
+      collector.recordSample(snap);
+    }
+
+    const envelope = await collector.flush();
+    expect(envelope).not.toBeNull();
+    const decoded = await decryptTelemetryBatch(envelope!, keyPair.privateKey);
+    const last = decoded.samples.at(-1)!;
+    expect(last.rawYawDeg).toBe(180.2);
+    expect(last.yawDeg).toBeCloseTo(0, 0);
+    expect(last.vehicleScore).toBe(0.55);
   });
 });

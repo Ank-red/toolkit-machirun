@@ -25,6 +25,10 @@ export interface PositionSample {
   readonly source: PositionSampleSource;
   /** 移動手段ヒント（車両または徒歩、省略可） */
   readonly motionHint?: TelemetryMotionHint;
+  /** 補正前の生カメラ／入力ヨー角（度、0〜360、省略可） */
+  readonly rawYawDeg?: number;
+  /** 30Hz 姿勢窓から算出された車両らしさスコア（0.0〜1.0、省略可） */
+  readonly vehicleScore?: number;
 }
 /** 位置追跡器の最新平滑化スナップショット */
 export interface PositionSnapshot {
@@ -58,6 +62,8 @@ export interface PositionSnapshot {
   readonly headingCalibrated?: boolean;
   /** 移動手段ヒント（車両または徒歩、省略可） */
   readonly motionHint?: TelemetryMotionHint;
+  /** 30Hz 姿勢窓から算出された車両らしさスコア（0.0〜1.0、省略可） */
+  readonly vehicleScore?: number;
 }
 /** テレメトリ受信側公開鍵設定（P-256 非圧縮 65 バイト Base64URL） */
 export interface TelemetryPublicKeyConfig {
@@ -86,6 +92,10 @@ export interface TelemetryBatchSample {
   readonly speedMps?: number;
   /** 移動手段ヒント（車両または徒歩、省略可） */
   readonly motionHint?: TelemetryMotionHint;
+  /** 補正前の生カメラ／入力ヨー角（度、0〜360、0.1° 丸め、省略可） */
+  readonly rawYawDeg?: number;
+  /** 30Hz 姿勢窓から算出された車両らしさスコア（0.0〜1.0、0.01 丸め、省略可） */
+  readonly vehicleScore?: number;
 }
 /** 暗号化前のテレメトリ送信バッチ（プレイヤー名・ワールド ID を含まない） */
 export interface TelemetryBatchPayload {
