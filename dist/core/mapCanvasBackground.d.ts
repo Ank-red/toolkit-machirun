@@ -23,6 +23,23 @@ export interface CanvasThemeColors {
   /** テキストラベル色 */
   readonly onSurfaceColor: string;
 }
+/**
+ * CSS カスタムプロパティや計算スタイルから取得した色文字列を HTML5 2D Canvas 互換の実色へ解決する
+ *
+ * `aquarim` 等の `light-dark(<light>, <dark>)` トークン文字列が未評価のまま渡された場合は `preferDark`
+ * に応じた側の色を展開し、未解決 `var(...)` や透明初期値は `fallback` へ安全に倒す。
+ */
+export declare function resolveCanvasCssColor(
+  rawColor: string | undefined,
+  fallback: string,
+  preferDark?: boolean,
+): string;
+/** `CanvasThemeColors` 全体を Canvas 2D 描画可能な色文字列へ正規化する */
+export declare function resolveCanvasThemeColors(
+  input: Partial<CanvasThemeColors>,
+  fallback?: CanvasThemeColors,
+  preferDark?: boolean,
+): CanvasThemeColors;
 /** Overzoom 切り抜き元矩形（画像ピクセル座標） */
 export interface OverzoomTileCropRect {
   /** 元画像上の切り抜き開始 X（px） */

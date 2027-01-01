@@ -4,7 +4,11 @@ import {
   MAP_CATEGORY_SPECS,
   resolveCategorySpec,
 } from "./layers.js";
-import { drawMapBackground, drawMapScaleBar } from "./mapCanvasBackground.js";
+import {
+  drawMapBackground,
+  drawMapScaleBar,
+  resolveCanvasThemeColors,
+} from "./mapCanvasBackground.js";
 import {
   computeViewportGeoBounds,
   getFeatureGeoBounds,
@@ -35,7 +39,8 @@ const TUNNEL_DASH_PATTERN = [8, 5];
 const TUNNEL_ALPHA_FACTOR = 0.58;
 const DEFAULT_RAILWAY_DASH_PATTERN = [8, 8];
 export function renderMapCanvasFrame(params) {
-  const { ctx, viewport, theme } = params;
+  const { ctx, viewport } = params;
+  const theme = resolveCanvasThemeColors(params.theme);
   ctx.fillStyle = theme.bgSurface;
   ctx.fillRect(0, 0, viewport.widthPx, viewport.heightPx);
   const viewportBounds = computeViewportGeoBounds(

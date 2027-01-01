@@ -45,6 +45,101 @@ export interface CanvasThemeColors {
   readonly onSurfaceColor: string;
 }
 
+const DEFAULT_CANVAS_THEME_FALLBACK: CanvasThemeColors = {
+  bgSurface: "#1d1b20",
+  outlineColor: "#49454f",
+  primaryColor: "#6750a4",
+  onSurfaceColor: "#e6e1e5",
+};
+
+function splitTopLevelLightDarkArgs(inner: string): [string, string] | null {
+  let depth = 0;
+  let commaIdx = -1;
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      if (depth === 0) return null;
+      depth -= 1;
+    } else if (ch === "," && depth === 0) {
+      if (commaIdx !== -1) return null;
+      commaIdx = i;
+    }
+  }
+  if (depth !== 0 || commaIdx === -1) return null;
+  const lightPart = inner.slice(0, commaIdx).trim();
+  const darkPart = inner.slice(commaIdx + 1).trim();
+  return lightPart && darkPart ? [lightPart, darkPart] : null;
+}
+
+/**
+ * CSS カスタムプロパティや計算スタイルから取得した色文字列を HTML5 2D Canvas 互換の実色へ解決する
+ *
+ * `aquarim` 等の `light-dark(<light>, <dark>)` トークン文字列が未評価のまま渡された場合は `preferDark`
+ * に応じた側の色を展開し、未解決 `var(...)` や透明初期値は `fallback` へ安全に倒す。
+ */
+export function resolveCanvasCssColor(
+  rawColor: string | undefined,
+  fallback: string,
+  preferDark: boolean = true,
+): string {
+  const trimmed = rawColor?.trim() ?? "";
+  if (
+    !trimmed ||
+    trimmed === "transparent" ||
+    trimmed === "rgba(0, 0, 0, 0)" ||
+    trimmed === "rgba(0,0,0,0)"
+  ) {
+    return fallback;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("light-dark(") && trimmed.endsWith(")")) {
+    const inner = trimmed.slice("light-dark(".length, -1);
+    const pair = splitTopLevelLightDarkArgs(inner);
+    if (!pair) return fallback;
+    return resolveCanvasCssColor(
+      preferDark ? pair[1] : pair[0],
+      fallback,
+      preferDark,
+    );
+  }
+  if (lower.includes("var(") || lower.includes("light-dark(")) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+/** `CanvasThemeColors` 全体を Canvas 2D 描画可能な色文字列へ正規化する */
+export function resolveCanvasThemeColors(
+  input: Partial<CanvasThemeColors>,
+  fallback: CanvasThemeColors = DEFAULT_CANVAS_THEME_FALLBACK,
+  preferDark: boolean = true,
+): CanvasThemeColors {
+  return {
+    bgSurface: resolveCanvasCssColor(
+      input.bgSurface,
+      fallback.bgSurface,
+      preferDark,
+    ),
+    outlineColor: resolveCanvasCssColor(
+      input.outlineColor,
+      fallback.outlineColor,
+      preferDark,
+    ),
+    primaryColor: resolveCanvasCssColor(
+      input.primaryColor,
+      fallback.primaryColor,
+      preferDark,
+    ),
+    onSurfaceColor: resolveCanvasCssColor(
+      input.onSurfaceColor,
+      fallback.onSurfaceColor,
+      preferDark,
+    ),
+  };
+}
+
 /** Overzoom 切り抜き元矩形（画像ピクセル座標） */
 export interface OverzoomTileCropRect {
   /** 元画像上の切り抜き開始 X（px） */

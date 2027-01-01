@@ -13,6 +13,10 @@
     validateMapAssetUrl,
   } from "../core/layers.ts";
   import {
+    resolveCanvasCssColor,
+    resolveCanvasThemeColors,
+  } from "../core/mapCanvasBackground.ts";
+  import {
     clampCenterToMaxBounds,
     computeEffectiveMinZoom,
     computeFitBoundsViewport,
@@ -74,6 +78,7 @@
 
   let containerEl = $state<HTMLDivElement | undefined>(undefined);
   let canvasEl = $state<HTMLCanvasElement | undefined>(undefined);
+  let themeProbeEl = $state<HTMLSpanElement | undefined>(undefined);
   let widthPx = $state(0);
   let heightPx = $state(0);
   let renderTick = $state(0);
@@ -223,24 +228,77 @@
     return bgImageEntry;
   }
 
+  function resolveDocumentPrefersDark(
+    canvasStyles: CSSStyleDeclaration,
+  ): boolean {
+    if (typeof document !== "undefined") {
+      for (const el of [document.documentElement, document.body]) {
+        if (!el) continue;
+        const explicit =
+          el.getAttribute("data-aq-theme") ?? el.getAttribute("data-theme");
+        if (explicit === "dark") return true;
+        if (explicit === "light") return false;
+        if (el.classList?.contains("dark")) return true;
+        if (el.classList?.contains("light")) return false;
+      }
+    }
+    const scheme = canvasStyles.colorScheme?.trim();
+    if (scheme === "dark") return true;
+    if (scheme === "light") return false;
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function"
+    ) {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches;
+    }
+    return true;
+  }
+
   function refreshThemeColors(): void {
     const canvas = canvasEl;
     if (!canvas || typeof getComputedStyle !== "function") return;
-    const styles = getComputedStyle(canvas);
-    cachedTheme = {
-      bgSurface:
-        styles.getPropertyValue("--surface-container-low").trim() ||
-        DEFAULT_THEME_COLORS.bgSurface,
-      outlineColor:
-        styles.getPropertyValue("--outline-variant").trim() ||
-        DEFAULT_THEME_COLORS.outlineColor,
-      primaryColor:
-        styles.getPropertyValue("--primary").trim() ||
-        DEFAULT_THEME_COLORS.primaryColor,
-      onSurfaceColor:
-        styles.getPropertyValue("--on-surface").trim() ||
-        DEFAULT_THEME_COLORS.onSurfaceColor,
+    const canvasStyles = getComputedStyle(canvas);
+    const preferDark = resolveDocumentPrefersDark(canvasStyles);
+    const probeStyles = themeProbeEl ? getComputedStyle(themeProbeEl) : null;
+    const readToken = (
+      probeValue: string | undefined,
+      cssVarName: string,
+      fallback: string,
+    ): string => {
+      const fromProbe = resolveCanvasCssColor(probeValue, "", preferDark);
+      if (fromProbe) return fromProbe;
+      return resolveCanvasCssColor(
+        canvasStyles.getPropertyValue(cssVarName),
+        fallback,
+        preferDark,
+      );
     };
+    cachedTheme = resolveCanvasThemeColors(
+      {
+        bgSurface: readToken(
+          probeStyles?.backgroundColor,
+          "--surface-container-low",
+          DEFAULT_THEME_COLORS.bgSurface,
+        ),
+        outlineColor: readToken(
+          probeStyles?.borderTopColor,
+          "--outline-variant",
+          DEFAULT_THEME_COLORS.outlineColor,
+        ),
+        primaryColor: readToken(
+          probeStyles?.outlineColor,
+          "--primary",
+          DEFAULT_THEME_COLORS.primaryColor,
+        ),
+        onSurfaceColor: readToken(
+          probeStyles?.color,
+          "--on-surface",
+          DEFAULT_THEME_COLORS.onSurfaceColor,
+        ),
+      },
+      DEFAULT_THEME_COLORS,
+      preferDark,
+    );
   }
 
   function draw(): void {
@@ -564,29 +622,43 @@
     refreshThemeColors();
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
+    const notifyThemeChanged = (): void => {
+      if (disposed) return;
+      refreshThemeColors();
+      renderTick += 1;
+      scheduleRender();
+    };
     let themeObserver: MutationObserver | null = null;
     if (
       typeof MutationObserver !== "undefined" &&
       typeof document !== "undefined" &&
       document.documentElement
     ) {
-      themeObserver = new MutationObserver(() => {
-        if (disposed) return;
-        refreshThemeColors();
-        renderTick += 1;
-        scheduleRender();
-      });
+      const themeAttrFilter = ["class", "data-theme", "data-aq-theme", "style"];
+      themeObserver = new MutationObserver(notifyThemeChanged);
       themeObserver.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ["class", "data-theme"],
+        attributeFilter: themeAttrFilter,
       });
       if (document.body) {
         themeObserver.observe(document.body, {
           attributes: true,
-          attributeFilter: ["class", "data-theme"],
+          attributeFilter: themeAttrFilter,
+        });
+      }
+      if (document.head) {
+        themeObserver.observe(document.head, {
+          childList: true,
+          subtree: true,
+          characterData: true,
         });
       }
     }
+    const colorSchemeMql =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    colorSchemeMql?.addEventListener?.("change", notifyThemeChanged);
     const fontReady =
       typeof document !== "undefined" ? document.fonts?.ready : undefined;
     if (fontReady !== undefined) {
@@ -600,6 +672,7 @@
       disposed = true;
       observer.disconnect();
       themeObserver?.disconnect();
+      colorSchemeMql?.removeEventListener?.("change", notifyThemeChanged);
       if (rafId !== 0) cancelAnimationFrame(rafId);
       tileCache.clear();
       bgImageEntry = null;
@@ -608,6 +681,8 @@
 </script>
 
 <div class="ank-map-canvas-host" bind:this={containerEl}>
+  <span bind:this={themeProbeEl} class="ank-map-theme-probe" aria-hidden="true"
+  ></span>
   <canvas
     bind:this={canvasEl}
     class="ank-map-canvas"
@@ -688,6 +763,19 @@
     min-block-size: var(--ank-map-min-height, 180px);
     overflow: hidden;
     touch-action: none;
+  }
+
+  .ank-map-theme-probe {
+    position: absolute;
+    visibility: hidden;
+    inline-size: 0;
+    block-size: 0;
+    overflow: hidden;
+    color: var(--on-surface, #e6e1e5);
+    background-color: var(--surface-container-low, #1d1b20);
+    border-block-start: 0 solid var(--outline-variant, #49454f);
+    outline: 0 solid var(--primary, #6750a4);
+    pointer-events: none;
   }
 
   .ank-map-canvas {

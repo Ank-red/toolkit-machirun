@@ -5,7 +5,7 @@
 ## 1. 戦区サマリー & レイヤー別モジュール一覧
 
 - 解析対象モジュール数: **57**
-- 総行数: **23,787** 行
+- 総行数: **23,887** 行
 - 800 行超ファイル数: **6**
 - doc 未記載の公開要素数: **0**
 
@@ -21,11 +21,11 @@
 | `src/core`       | `src/core/geo.ts`                   |  641 | 座標変換・Web Mercator タイル算出・地物当たり判定モジュール                                                                |
 | `src/core`       | `src/core/geoHitTest.ts`            |  416 | 地図地物のスクリーン空間当たり判定モジュール（`./geo.ts` から再エクスポート）                                              |
 | `src/core`       | `src/core/layers.ts`                |  814 | 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール                                                            |
-| `src/core`       | `src/core/mapCanvasBackground.ts`   |  627 | 地図背景（グリッド／画像／XYZ タイル）およびスケールバー描画モジュール                                                     |
+| `src/core`       | `src/core/mapCanvasBackground.ts`   |  722 | 地図背景（グリッド／画像／XYZ タイル）およびスケールバー描画モジュール                                                     |
 | `src/core`       | `src/core/mapCanvasBounds.ts`       |  367 | 地図キャンバスの空間カリング用地理境界（AABB）計算・キャッシュモジュール                                                   |
 | `src/core`       | `src/core/mapCanvasLabels.ts`       |  506 | 地図ラベルキュー・2D AABB 衝突回避モジュール（`mapCanvasRenderer.ts` 内部用）                                              |
 | `src/core`       | `src/core/mapCanvasOverlays.ts`     |  341 | 地図オーバーレイ（マルチモーダル経路・検索ハイライト・現在地マーカー）描画モジュール                                       |
-| `src/core`       | `src/core/mapCanvasRenderer.ts`     |  903 | HTML5 2D Canvas 地図描画ヘルパー（`MapCanvas.svelte` 内部用）                                                              |
+| `src/core`       | `src/core/mapCanvasRenderer.ts`     |  908 | HTML5 2D Canvas 地図描画ヘルパー（`MapCanvas.svelte` 内部用）                                                              |
 | `src/core`       | `src/core/mapCanvasRoadCache.ts`    |  390 | 道路レイヤーのセグメント分解・種別ソート結果キャッシュ（`mapCanvasRenderer.ts` 内部用）                                    |
 | `src/core`       | `src/core/minHeap.ts`               |   62 | 汎用バイナリ最小ヒープ（A* 経路探索のオープン集合高速化用）                                                                |
 | `src/core`       | `src/core/multiStopRoute.ts`        |  471 | 連続停留所ルートキャッシュ構築・動的マルチストップ合成モジュール                                                           |
@@ -303,6 +303,8 @@ flowchart LR
 | `function` | `export function resolveCategorySpec( category: MapLayerCategory \| (string & {}) \| undefined, ): CategoryVisualSpec`                                                                                                                                                                              | `src/core/layers.ts`                | レイヤーのカテゴリから描画仕様を解決する                                                                                              |
 | `function` | `export function searchMapFeatures( layers: readonly MapLayerSource[], options: SearchMapFeaturesOptions = {}, ): MapSearchResult[]`                                                                                                                                                                | `src/core/layers.ts`                | 表示・非表示を問わず全レイヤー横断で地図地物を検索する                                                                                |
 | `function` | `export function findNearestPlaceAtScreenPoint( pointPx: ScreenPoint, layers: readonly MapLayerSource[], viewport: MapViewport, options: FindNearestPlaceOptions = {}, ): MapFeatureHit \| null`                                                                                                    | `src/core/layers.ts`                | スクリーンクリック位置の最寄り施設を解決する（建物内部の非表示 POI 逆引き対応）                                                       |
+| `function` | `export function resolveCanvasCssColor( rawColor: string \| undefined, fallback: string, preferDark: boolean = true, ): string`                                                                                                                                                                     | `src/core/mapCanvasBackground.ts`   | CSS カスタムプロパティや計算スタイルから取得した色文字列を HTML5 2D Canvas 互換の実色へ解決する                                       |
+| `function` | `export function resolveCanvasThemeColors( input: Partial<CanvasThemeColors>, fallback: CanvasThemeColors = DEFAULT_CANVAS_THEME_FALLBACK, preferDark: boolean = true, ): CanvasThemeColors`                                                                                                        | `src/core/mapCanvasBackground.ts`   | `CanvasThemeColors` 全体を Canvas 2D 描画可能な色文字列へ正規化する                                                                   |
 | `function` | `export function getParentTileCoord( tile: TileCoord, parentZoom: number, ): TileCoord \| null`                                                                                                                                                                                                     | `src/core/mapCanvasBackground.ts`   | 対象タイル座標を包含する指定ズームの親タイル座標を算出する                                                                            |
 | `function` | `export function computeOverzoomTileCrop( target: TileCoord, parent: TileCoord, sourceWidthPx: number, sourceHeightPx: number = sourceWidthPx, ): OverzoomTileCropRect \| null`                                                                                                                     | `src/core/mapCanvasBackground.ts`   | 親タイル画像から子タイル領域を切り抜くための元画像矩形（`sx, sy, sw, sh`）を算出する                                                  |
 | `function` | `export function getBearingDeg(vp: MapViewport): number`                                                                                                                                                                                                                                            | `src/core/mapCanvasBackground.ts`   | ビューポートから正規化済みの回転角（度）を取り出す                                                                                    |
@@ -430,7 +432,7 @@ flowchart LR
 
 - `src/core/telemetry.ts`: **1116** 行
 - `src/rust/tests.rs`: **915** 行
-- `src/core/mapCanvasRenderer.ts`: **903** 行
+- `src/core/mapCanvasRenderer.ts`: **908** 行
 - `src/rust/osc/mdns.rs`: **829** 行
 - `src/core/cloudTelemetry.ts`: **818** 行
 - `src/core/layers.ts`: **814** 行

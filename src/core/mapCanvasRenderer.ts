@@ -13,7 +13,11 @@ import {
   MAP_CATEGORY_SPECS,
   resolveCategorySpec,
 } from "./layers.ts";
-import { drawMapBackground, drawMapScaleBar } from "./mapCanvasBackground.ts";
+import {
+  drawMapBackground,
+  drawMapScaleBar,
+  resolveCanvasThemeColors,
+} from "./mapCanvasBackground.ts";
 import type {
   CanvasImageCacheEntry,
   CanvasThemeColors,
@@ -108,7 +112,8 @@ export interface MapCanvasRenderParams {
 
 /** 地図フレーム全体を 2D Canvas へ描画する */
 export function renderMapCanvasFrame(params: MapCanvasRenderParams): void {
-  const { ctx, viewport, theme } = params;
+  const { ctx, viewport } = params;
+  const theme = resolveCanvasThemeColors(params.theme);
   ctx.fillStyle = theme.bgSurface;
   ctx.fillRect(0, 0, viewport.widthPx, viewport.heightPx);
 

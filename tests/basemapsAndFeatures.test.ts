@@ -11,6 +11,8 @@ import {
   computeOverzoomTileCrop,
   drawMapBackground,
   getParentTileCoord,
+  resolveCanvasCssColor,
+  resolveCanvasThemeColors,
 } from "../src/core/mapCanvasBackground.ts";
 import type { CanvasImageCacheEntry } from "../src/core/mapCanvasBackground.ts";
 import type { GeoBounds, MapViewport } from "../src/core/types.ts";
@@ -483,5 +485,64 @@ describe("mapCanvasBackground: Overzoom 切り抜き算出・フォールバッ�
       getTileImage: () => null,
     });
     expect(zeroRec.drawImageCalls).toHaveLength(0);
+  });
+
+  test("resolveCanvasCssColor と resolveCanvasThemeColors が light-dark() や透明初期値を Canvas 互換色へ解決する", () => {
+    expect(
+      resolveCanvasCssColor("light-dark(#1565c0, #90caf9)", "#6750a4", true),
+    ).toBe("#90caf9");
+    expect(
+      resolveCanvasCssColor("light-dark(#1565c0, #90caf9)", "#6750a4", false),
+    ).toBe("#1565c0");
+    expect(
+      resolveCanvasCssColor(
+        "light-dark(rgb(10, 20, 30), rgb(210, 220, 230))",
+        "#000000",
+        true,
+      ),
+    ).toBe("rgb(210, 220, 230)");
+    expect(resolveCanvasCssColor("rgba(0, 0, 0, 0)", "#1d1b20", true)).toBe(
+      "#1d1b20",
+    );
+    expect(resolveCanvasCssColor("transparent", "#1d1b20", false)).toBe(
+      "#1d1b20",
+    );
+    expect(resolveCanvasCssColor("var(--unresolved)", "#6750a4", true)).toBe(
+      "#6750a4",
+    );
+
+    const resolvedDark = resolveCanvasThemeColors(
+      {
+        bgSurface: "light-dark(#f8f9fa, #141218)",
+        outlineColor: "light-dark(#c4c7c5, #444746)",
+        primaryColor: "light-dark(#0b57d0, #a8c7fa)",
+        onSurfaceColor: "light-dark(#1f1f1f, #e3e3e3)",
+      },
+      undefined,
+      true,
+    );
+    expect(resolvedDark).toEqual({
+      bgSurface: "#141218",
+      outlineColor: "#444746",
+      primaryColor: "#a8c7fa",
+      onSurfaceColor: "#e3e3e3",
+    });
+
+    const resolvedLight = resolveCanvasThemeColors(
+      {
+        bgSurface: "light-dark(#f8f9fa, #141218)",
+        outlineColor: "light-dark(#c4c7c5, #444746)",
+        primaryColor: "light-dark(#0b57d0, #a8c7fa)",
+        onSurfaceColor: "light-dark(#1f1f1f, #e3e3e3)",
+      },
+      undefined,
+      false,
+    );
+    expect(resolvedLight).toEqual({
+      bgSurface: "#f8f9fa",
+      outlineColor: "#c4c7c5",
+      primaryColor: "#0b57d0",
+      onSurfaceColor: "#1f1f1f",
+    });
   });
 });

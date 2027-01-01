@@ -8,6 +8,86 @@ import { MAP_FONT_FAMILY } from "./mapCanvasLabels.js";
 const SCALE_BAR_CANDIDATES_M = [50, 100, 200, 500, 1000];
 const DEG_TO_RAD = Math.PI / 180;
 const MAX_IMAGE_LATITUDE_STRIPS = 32;
+const DEFAULT_CANVAS_THEME_FALLBACK = {
+  bgSurface: "#1d1b20",
+  outlineColor: "#49454f",
+  primaryColor: "#6750a4",
+  onSurfaceColor: "#e6e1e5",
+};
+function splitTopLevelLightDarkArgs(inner) {
+  let depth = 0;
+  let commaIdx = -1;
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      if (depth === 0) return null;
+      depth -= 1;
+    } else if (ch === "," && depth === 0) {
+      if (commaIdx !== -1) return null;
+      commaIdx = i;
+    }
+  }
+  if (depth !== 0 || commaIdx === -1) return null;
+  const lightPart = inner.slice(0, commaIdx).trim();
+  const darkPart = inner.slice(commaIdx + 1).trim();
+  return lightPart && darkPart ? [lightPart, darkPart] : null;
+}
+export function resolveCanvasCssColor(rawColor, fallback, preferDark = true) {
+  const trimmed = rawColor?.trim() ?? "";
+  if (
+    !trimmed ||
+    trimmed === "transparent" ||
+    trimmed === "rgba(0, 0, 0, 0)" ||
+    trimmed === "rgba(0,0,0,0)"
+  ) {
+    return fallback;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("light-dark(") && trimmed.endsWith(")")) {
+    const inner = trimmed.slice("light-dark(".length, -1);
+    const pair = splitTopLevelLightDarkArgs(inner);
+    if (!pair) return fallback;
+    return resolveCanvasCssColor(
+      preferDark ? pair[1] : pair[0],
+      fallback,
+      preferDark,
+    );
+  }
+  if (lower.includes("var(") || lower.includes("light-dark(")) {
+    return fallback;
+  }
+  return trimmed;
+}
+export function resolveCanvasThemeColors(
+  input,
+  fallback = DEFAULT_CANVAS_THEME_FALLBACK,
+  preferDark = true,
+) {
+  return {
+    bgSurface: resolveCanvasCssColor(
+      input.bgSurface,
+      fallback.bgSurface,
+      preferDark,
+    ),
+    outlineColor: resolveCanvasCssColor(
+      input.outlineColor,
+      fallback.outlineColor,
+      preferDark,
+    ),
+    primaryColor: resolveCanvasCssColor(
+      input.primaryColor,
+      fallback.primaryColor,
+      preferDark,
+    ),
+    onSurfaceColor: resolveCanvasCssColor(
+      input.onSurfaceColor,
+      fallback.onSurfaceColor,
+      preferDark,
+    ),
+  };
+}
 export function getParentTileCoord(tile, parentZoom) {
   const safeParentZ = Math.floor(parentZoom);
   if (
