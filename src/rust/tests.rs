@@ -500,9 +500,11 @@ async fn discover_vrchat_services_back_to_back(
         if len < 12 {
             continue;
         }
+        let qdcount = u16::from_be_bytes([buf[4], buf[5]]);
         let ancount = usize::from(u16::from_be_bytes([buf[6], buf[7]]));
+        let nscount = u16::from_be_bytes([buf[8], buf[9]]);
         let arcount = usize::from(u16::from_be_bytes([buf[10], buf[11]]));
-        if ancount != 1 || arcount < 2 {
+        if qdcount != 0 || nscount != 0 || ancount != 1 || arcount < 2 {
             continue;
         }
         let (_, answers, additionals) = parse_dns_records(&buf[..len]);
