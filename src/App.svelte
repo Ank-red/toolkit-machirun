@@ -204,7 +204,7 @@
   let startId = $state(ROUTE_NODES[0]?.id ?? "");
   let goalId = $state(ROUTE_NODES[ROUTE_NODES.length - 1]?.id ?? "");
   let routePlan = $state<RoutePlan | null>(null);
-  let position = $state<PositionSample>({
+  const position = $state<PositionSample>({
     timestampMs: Date.now(),
     x: -100,
     y: 0,

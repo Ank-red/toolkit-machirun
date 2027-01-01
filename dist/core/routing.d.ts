@@ -78,6 +78,7 @@ export interface FindRouteOptions {
   /** 公共交通レイヤー座標変換パラメータ（省略可） */
   readonly coordinateTransform?: WorldCoordinateTransform;
 }
+/** バイナリ最小ヒープを用いた時間最適 A* アルゴリズムで経路を探索し案内ステップを生成する */
 export declare function findRoute(
   graph: RoadGraph,
   start: string | WorldPoint,

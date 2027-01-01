@@ -4,9 +4,9 @@
 
   let {
     hit,
-    onClose = undefined,
-    onSetRouteStart = undefined,
-    onSetRouteGoal = undefined,
+    onClose,
+    onSetRouteStart,
+    onSetRouteGoal,
     showTechnicalMeta = false,
   }: MapFeatureSheetProps = $props();
 
@@ -46,7 +46,16 @@
         return `${Math.round(value * 100)}%`;
       }
     }
-    return typeof value === "object" ? JSON.stringify(value) : String(value);
+    if (value === null || value === undefined) return "";
+    if (typeof value === "string") return value;
+    if (
+      typeof value === "number" ||
+      typeof value === "boolean" ||
+      typeof value === "bigint"
+    ) {
+      return String(value);
+    }
+    return JSON.stringify(value) ?? "";
   }
 
   const title = $derived(

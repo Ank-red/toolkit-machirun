@@ -181,6 +181,7 @@ export interface EffectiveMinZoomOptions {
   readonly maxZoom?: number;
 }
 
+/** `maxBounds` とビューポート寸法から実効最小ズームレベルを算出する */
 export function computeEffectiveMinZoom(
   explicitMinZoom: number,
   maxBounds: GeoBounds | undefined,

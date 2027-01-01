@@ -35,9 +35,9 @@
     background = { kind: "none" },
     basemaps = [],
     activeBasemapId = $bindable(""),
-    onBasemapChange = undefined,
+    onBasemapChange,
     showBasemapSwitcher = true,
-    coordinateTransform = undefined,
+    coordinateTransform,
     center = $bindable(DEFAULT_CENTER),
     zoom = $bindable(14),
     bearingDeg = $bindable(0),
@@ -45,16 +45,16 @@
     followPosition = $bindable(false),
     minZoom = 1,
     maxZoom = 20,
-    maxBounds = undefined,
+    maxBounds,
     maxBoundsPaddingRatio = DEFAULT_MAX_BOUNDS_PADDING_RATIO,
     selectedFeature = null,
-    highlightedFeatures = undefined,
+    highlightedFeatures,
     allowHiddenPoiSelect = false,
     showNavigationControls = true,
     routePlan = null,
     position = null,
-    onSelectFeature = undefined,
-    onViewportChange = undefined,
+    onSelectFeature,
+    onViewportChange,
     ariaLabel = "インタラクティブ地図",
   } = $props();
   let containerEl = $state(undefined);
@@ -67,7 +67,7 @@
   let bgImageEntry = null;
   let cachedTheme = DEFAULT_THEME_COLORS;
   let rafId = 0;
-  let activePointers = new Map();
+  const activePointers = new Map();
   let dragStartPoint = null;
   let didDragMove = false;
   let lastPinchDist = 0;
@@ -516,8 +516,10 @@
         });
       }
     }
-    if (typeof document !== "undefined" && document.fonts?.ready) {
-      document.fonts.ready.then(() => {
+    const fontReady =
+      typeof document !== "undefined" ? document.fonts?.ready : undefined;
+    if (fontReady !== undefined) {
+      fontReady.then(() => {
         if (disposed) return;
         renderTick += 1;
         scheduleRender();

@@ -98,6 +98,7 @@ export interface FindTransitRouteParams {
   readonly coordinateTransform?: WorldCoordinateTransform;
 }
 
+/** 道路グラフ＋バス路線／停留所レイヤーから時間最適マルチモーダル経路を探索する */
 export function findTransitRoute(
   params: FindTransitRouteParams,
 ): TransitRouteBuildResult | null {

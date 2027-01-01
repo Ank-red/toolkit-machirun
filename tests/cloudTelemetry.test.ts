@@ -309,7 +309,7 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
     });
 
     const flushPromise = sender.flushWithStatus();
-    await new Promise((r) => setTimeout(r, 10));
+    await Bun.sleep(10);
     sender.setSuspendedByPeer(true);
     gate.release?.();
 
@@ -350,7 +350,7 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
         source: "osc",
       });
     }
-    await new Promise((r) => setTimeout(r, 20));
+    await Bun.sleep(20);
     expect(sent).toHaveLength(1);
     expect(sent[0]?.payload.samples).toHaveLength(3);
     expect(sender.bufferedCount).toBe(0);
@@ -365,7 +365,7 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
         z: 0,
         source: "osc",
       });
-      await new Promise((r) => setTimeout(r, 5));
+      await Bun.sleep(5);
     }
     expect(postAttempts).toBe(2);
     expect(sender.bufferedCount).toBe(5);

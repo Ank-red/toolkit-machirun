@@ -21,10 +21,10 @@
     currentPositionId = "__current_position__",
     routePlan,
     progress = null,
-    onFindRoute = undefined,
-    onClearRoute = undefined,
-    onSelectStep = undefined,
-    onChangeTravelMode = undefined,
+    onFindRoute,
+    onClearRoute,
+    onSelectStep,
+    onChangeTravelMode,
   }: MapRoutePanelProps = $props();
 
   const uid = $props.id();

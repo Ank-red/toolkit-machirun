@@ -35,6 +35,7 @@ export interface FindNearestPlaceOptions {
 type CategoryResolver = (
   category: MapLayerCategory | (string & {}) | undefined,
 ) => CategoryVisualSpec;
+/** 表示・非表示を問わず全レイヤー横断で地図地物をスコアリング検索する */
 export declare function searchMapFeaturesWithResolver(
   layers: readonly MapLayerSource[],
   resolveCategory: CategoryResolver,
@@ -61,6 +62,7 @@ export interface FindNearestPlaceWithResolverParams {
   readonly resolveCategory: CategoryResolver;
   readonly options?: FindNearestPlaceOptions;
 }
+/** スクリーンクリック位置の最寄り施設を解決する（建物ポリゴン→非表示 POI 逆引き対応） */
 export declare function findNearestPlaceAtScreenPointWithResolver(
   params: FindNearestPlaceWithResolverParams,
 ): MapFeatureHit | null;

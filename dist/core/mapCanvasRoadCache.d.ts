@@ -108,6 +108,7 @@ export interface ResolveVisibleRoadSegmentsParams {
   readonly selectedFeature: MapFeature | null;
   readonly selectedLayerId: string | null;
 }
+/** ビューポート範囲と交差する可視道路セグメントの描画項目一覧を解決する */
 export declare function resolveVisibleRoadSegments(
   params: ResolveVisibleRoadSegmentsParams,
 ): RoadSegmentDrawItem[];

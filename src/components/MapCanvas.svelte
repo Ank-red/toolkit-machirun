@@ -49,9 +49,9 @@
     background = { kind: "none" },
     basemaps = [],
     activeBasemapId = $bindable<string>(""),
-    onBasemapChange = undefined,
+    onBasemapChange,
     showBasemapSwitcher = true,
-    coordinateTransform = undefined,
+    coordinateTransform,
     center = $bindable<GeoPoint>(DEFAULT_CENTER),
     zoom = $bindable<number>(14),
     bearingDeg = $bindable<number>(0),
@@ -59,16 +59,16 @@
     followPosition = $bindable<boolean>(false),
     minZoom = 1,
     maxZoom = 20,
-    maxBounds = undefined,
+    maxBounds,
     maxBoundsPaddingRatio = DEFAULT_MAX_BOUNDS_PADDING_RATIO,
     selectedFeature = null,
-    highlightedFeatures = undefined,
+    highlightedFeatures,
     allowHiddenPoiSelect = false,
     showNavigationControls = true,
     routePlan = null,
     position = null,
-    onSelectFeature = undefined,
-    onViewportChange = undefined,
+    onSelectFeature,
+    onViewportChange,
     ariaLabel = "インタラクティブ地図",
   }: MapCanvasProps = $props();
 
@@ -84,7 +84,7 @@
   let cachedTheme: CanvasThemeColors = DEFAULT_THEME_COLORS;
   let rafId = 0;
 
-  let activePointers = new Map<number, { x: number; y: number }>();
+  const activePointers = new Map<number, { x: number; y: number }>();
   let dragStartPoint: { x: number; y: number } | null = null;
   let didDragMove = false;
   let lastPinchDist = 0;
@@ -587,8 +587,10 @@
         });
       }
     }
-    if (typeof document !== "undefined" && document.fonts?.ready) {
-      void document.fonts.ready.then(() => {
+    const fontReady =
+      typeof document !== "undefined" ? document.fonts?.ready : undefined;
+    if (fontReady !== undefined) {
+      void fontReady.then(() => {
         if (disposed) return;
         renderTick += 1;
         scheduleRender();

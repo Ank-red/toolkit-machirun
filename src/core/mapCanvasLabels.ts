@@ -420,6 +420,7 @@ export interface LineLabelParams {
   readonly labelQueue: CanvasLabelQueue;
 }
 
+/** 道路または路線ポリラインの中央位置へ名称ラベル候補を登録する */
 export function enqueueLineLabel(params: LineLabelParams): void {
   const { coords, vp, name, category, isSelected, theme, labelQueue } = params;
   const text = name?.trim();

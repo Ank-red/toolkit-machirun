@@ -41,6 +41,7 @@ export interface HighlightedFeaturesOverlayParams {
   readonly labelQueue: CanvasLabelQueue;
 }
 
+/** 検索ハイライトピンを親レイヤー非表示時でも前面へ描画する */
 export function drawHighlightedFeaturesOverlay(
   params: HighlightedFeaturesOverlayParams,
 ): void {
@@ -99,6 +100,7 @@ export interface RouteOverlayParams {
   readonly labelQueue: CanvasLabelQueue;
 }
 
+/** 経路計画（マルチモーダル区間または単一線）を描画する */
 export function drawRouteOverlay(params: RouteOverlayParams): void {
   const { ctx, vp, routePlan, transform, theme, labelQueue } = params;
   if (!routePlan || routePlan.points.length < 2) return;
@@ -148,6 +150,7 @@ export interface CurrentPositionOverlayParams {
   readonly primaryColor: string;
 }
 
+/** 現在地ドットと回転整合済みの方位矢印を描画する */
 export function drawCurrentPositionOverlay(
   params: CurrentPositionOverlayParams,
 ): void {

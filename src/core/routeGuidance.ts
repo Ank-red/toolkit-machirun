@@ -168,6 +168,7 @@ function findClosestPointAlongPlan(
   return { bestDist2D, bestPoint, bestAlong, bestSegIndex, cumulative };
 }
 
+/** 現在位置から経路計画上の進捗（残り距離・次案内距離・スナップ先 `edgeId`・逸脱判定）を評価する */
 export function evaluateRouteProgress(
   position: WorldPoint,
   plan: RoutePlan,

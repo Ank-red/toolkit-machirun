@@ -181,6 +181,7 @@ function evaluateFeatureSearchCandidate(params: {
   };
 }
 
+/** 表示・非表示を問わず全レイヤー横断で地図地物をスコアリング検索する */
 export function searchMapFeaturesWithResolver(
   layers: readonly MapLayerSource[],
   resolveCategory: CategoryResolver,
@@ -318,6 +319,7 @@ function searchHiddenPoiCandidates(params: {
   return { bestInside, bestNearby };
 }
 
+/** スクリーンクリック位置の最寄り施設を解決する（建物ポリゴン→非表示 POI 逆引き対応） */
 export function findNearestPlaceAtScreenPointWithResolver(
   params: FindNearestPlaceWithResolverParams,
 ): MapFeatureHit | null {

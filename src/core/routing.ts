@@ -283,6 +283,7 @@ function tryBuildTransitRoutePlan(
   return transitResult.plan;
 }
 
+/** バイナリ最小ヒープを用いた時間最適 A* アルゴリズムで経路を探索し案内ステップを生成する */
 export function findRoute(
   graph: RoadGraph,
   start: string | WorldPoint,

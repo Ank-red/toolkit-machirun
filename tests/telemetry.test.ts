@@ -446,7 +446,7 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
 
     const flushPromise = collector.flush();
     // 暗号化・送信完了待ち中に新サンプルが 2 件到着して先頭 2 件を追い出す
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await Bun.sleep(20);
     collector.recordSample({
       timestampMs: 30_000,
       x: 20,

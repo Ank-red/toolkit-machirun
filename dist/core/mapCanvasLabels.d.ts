@@ -160,4 +160,5 @@ export interface LineLabelParams {
   readonly theme: LineLabelStyle;
   readonly labelQueue: CanvasLabelQueue;
 }
+/** 道路または路線ポリラインの中央位置へ名称ラベル候補を登録する */
 export declare function enqueueLineLabel(params: LineLabelParams): void;

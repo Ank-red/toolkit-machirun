@@ -162,7 +162,7 @@ describe("第25次 Stage 3: [MCR-2] テレメトリ世代管理・lastSeq 整合
     });
 
     const flushPromise = sender.flushWithStatus();
-    await new Promise((r) => setTimeout(r, 10));
+    await Bun.sleep(10);
 
     // 送信中に OFF -> ON して新サンプルを記録
     sender.setEnabled(false);
@@ -447,9 +447,9 @@ describe("第25次 Stage 3: [MCR-4] ミニマップ参照ID変更検知と最新
     streamer.enqueue(2);
     streamer.enqueue(3);
     streamer.enqueue(4);
-    await new Promise((r) => setTimeout(r, 10));
+    await Bun.sleep(10);
     firstGate.release?.();
-    await new Promise((r) => setTimeout(r, 20));
+    await Bun.sleep(20);
     expect(sent).toEqual([1, 4]);
   });
 

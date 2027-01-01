@@ -396,7 +396,7 @@ export function createMiniMapStreamer<TPayload>(
 
     Promise.resolve()
       .then(() => options.send(payload))
-      .catch((err) => {
+      .catch((err: unknown) => {
         options.onError?.(err);
       })
       .finally(() => {

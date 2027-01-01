@@ -9,9 +9,9 @@
     searchQuery = $bindable(""),
     dataSourceOptions = [],
     activeDataSourceId = "",
-    onToggleLayer = undefined,
-    onBackgroundChange = undefined,
-    onDataSourceChange = undefined,
+    onToggleLayer,
+    onBackgroundChange,
+    onDataSourceChange,
     showAdvancedControls = false,
   }: MapLayerPanelProps = $props();
 
