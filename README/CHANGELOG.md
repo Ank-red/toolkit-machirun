@@ -1,5 +1,15 @@
 # 更新履歴
 
+## [1.5.2] - 2027-01-02
+
+### ✨ 追加
+
+- 連続停留所経路の合成で道路吸着条件の指定と残余区間の保持に対応 ([`78dd875`](https://github.com/Ank-red/toolkit-machirun/commit/78dd875))
+
+### 🐛 修正
+
+- MapCanvasのlight-dark()テーマ色解決と動的テーマ追従を修正 ([`99af3b1`](https://github.com/Ank-red/toolkit-machirun/commit/99af3b1))
+
 ## [1.5.0] - 2027-01-02
 
 ### 🛠️ 変更・改善
