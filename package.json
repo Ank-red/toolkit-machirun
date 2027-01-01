@@ -90,7 +90,7 @@
     "release": "ank-release"
   },
   "devDependencies": {
-    "@ankred/toolkit-dev": "^1.6.0",
+    "@ankred/toolkit-dev": "^1.6.1",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tsconfig/svelte": "^5.0.9",
     "@types/bun": "^1.5.0",
