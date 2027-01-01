@@ -1,6 +1,6 @@
 {
   "name": "@ankred/toolkit-machirun",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "private": false,
   "description": "ANKRED Machirun 共通地図・経路探索・位置追跡・E2EE テレメトリ基盤",
   "homepage": "https://github.com/Ank-red/toolkit-machirun",
