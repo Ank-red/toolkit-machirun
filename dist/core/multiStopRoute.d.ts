@@ -5,7 +5,13 @@
  * `RoutePlan` を返す。
  */
 import type { ResolvedStopWorldPoint } from "./stopMatching.js";
-import type { RoadGraph, RoutePlan, TravelMode, WorldPoint } from "./types.js";
+import type {
+  RoadGraph,
+  RoutePlan,
+  RouteSnapMode,
+  TravelMode,
+  WorldPoint,
+} from "./types.js";
 /** 解決済み停留所列に対する静的区間ルートキャッシュ */
 export interface SequentialStopsRoute {
   /** 対象停留所一覧 */
@@ -23,6 +29,16 @@ export interface BuildSequentialStopsRouteOptions {
   readonly mode?: TravelMode;
   /** スナップ許容鉛直差（メートル、省略可） */
   readonly maxElevationDiffM?: number;
+  /** 全停留所共通のスナップモード（`startSnapMode` / `goalSnapMode` 未指定時に適用） */
+  readonly snapMode?: RouteSnapMode;
+  /** 各区間の出発停留所側スナップモード（省略時は `snapMode`） */
+  readonly startSnapMode?: RouteSnapMode;
+  /** 各区間の到着停留所側スナップモード（省略時は `snapMode`） */
+  readonly goalSnapMode?: RouteSnapMode;
+  /** `"3d-strict"` 時の許容鉛直差（メートル、省略可） */
+  readonly strictElevationDiffM?: number;
+  /** 仮想分割スナップ時の最大水平距離（メートル、省略可） */
+  readonly maxSnapDistanceM?: number;
   /** 所要時間推定用の平均速度（メートル/秒、省略可） */
   readonly averageSpeedMps?: number;
 }
@@ -38,6 +54,26 @@ export interface ComposeActiveMultiStopRouteOptions {
   readonly mode?: TravelMode;
   /** スナップ許容鉛直差（メートル、省略可） */
   readonly maxElevationDiffM?: number;
+  /** 現在地（アプローチ始点）のスナップモード（省略時は従来互換） */
+  readonly startSnapMode?: RouteSnapMode;
+  /** 目標停留所（アプローチ終点）のスナップモード（省略時は従来互換） */
+  readonly goalSnapMode?: RouteSnapMode;
+  /** `"3d-strict"` 時の許容鉛直差（メートル、省略可） */
+  readonly strictElevationDiffM?: number;
+  /** 仮想分割スナップ時の最大水平距離（メートル、省略可） */
+  readonly maxSnapDistanceM?: number;
+  /** 現在地がトンネル走行中かどうかの継続ヒント（省略可） */
+  readonly currentInTunnelHint?: boolean;
+  /**
+   * 通常アプローチ探索が到達不能だった場合、現在地を `"2d-surface"` で地上道路へ
+   * フォールバックスナップして再試行する最大水平距離（メートル、省略時は再試行なし）
+   */
+  readonly surfaceFallbackMaxDistanceM?: number;
+  /**
+   * アプローチ区間の探索に失敗した場合でも、`targetStopIndex` 以降の有効な残余キャッシュ区間を 結合して返すかどうか（既定
+   * `false`）
+   */
+  readonly fallbackToRemainingLegs?: boolean;
   /** 所要時間推定用の平均速度（メートル/秒、省略可） */
   readonly averageSpeedMps?: number;
 }

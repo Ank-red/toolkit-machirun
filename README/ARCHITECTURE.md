@@ -5,7 +5,7 @@
 ## 1. 戦区サマリー & レイヤー別モジュール一覧
 
 - 解析対象モジュール数: **57**
-- 総行数: **23,666** 行
+- 総行数: **23,787** 行
 - 800 行超ファイル数: **6**
 - doc 未記載の公開要素数: **0**
 
@@ -28,7 +28,7 @@
 | `src/core`       | `src/core/mapCanvasRenderer.ts`     |  903 | HTML5 2D Canvas 地図描画ヘルパー（`MapCanvas.svelte` 内部用）                                                              |
 | `src/core`       | `src/core/mapCanvasRoadCache.ts`    |  390 | 道路レイヤーのセグメント分解・種別ソート結果キャッシュ（`mapCanvasRenderer.ts` 内部用）                                    |
 | `src/core`       | `src/core/minHeap.ts`               |   62 | 汎用バイナリ最小ヒープ（A* 経路探索のオープン集合高速化用）                                                                |
-| `src/core`       | `src/core/multiStopRoute.ts`        |  352 | 連続停留所ルートキャッシュ構築・動的マルチストップ合成モジュール                                                           |
+| `src/core`       | `src/core/multiStopRoute.ts`        |  471 | 連続停留所ルートキャッシュ構築・動的マルチストップ合成モジュール                                                           |
 | `src/core`       | `src/core/navigationMonitor.ts`     |  213 | ライブナビゲーションの逸脱監視（時間基準自動再探索判定）および表示フォーマット補助                                         |
 | `src/core`       | `src/core/poseMotionDetector.ts`    |  636 | 生 6DoF カメラポーズ（`/usercamera/Pose`）からの車両／徒歩リアルタイム推定器                                               |
 | `src/core`       | `src/core/position.ts`              |  732 | 位置追跡・平滑化・進行方向自動方位補正モジュール                                                                           |
@@ -64,7 +64,7 @@
 | `src/rust`       | `src/rust/osc/relay.rs`             |  736 | `OSCQuery` 直接受信ループおよび固定ポート Leader/Follower 共有リレー実行ループ。                                           |
 | `src/rust`       | `src/rust/storage.rs`               |  241 | ローカル共有ディレクトリ解決・シンボリックリンク／リパースポイント防御付きアトミック JSON I/O・共有 OSC 設定管理。         |
 | `src/rust`       | `src/rust/telemetry_coordinator.rs` |  390 | 複数アプリ同時起動時の匿名テレメトリ単一送信オーナー調停。                                                                 |
-| `src/rust`       | `src/rust/tests.rs`                 |  913 | `toolkit-machirun` Rust クレート（`OSCQuery`・mDNS・共有リレー・共有設定・テレメトリ単一オーナー調停）の単体・結合テスト。 |
+| `src/rust`       | `src/rust/tests.rs`                 |  915 | `toolkit-machirun` Rust クレート（`OSCQuery`・mDNS・共有リレー・共有設定・テレメトリ単一オーナー調停）の単体・結合テスト。 |
 | `src`            | `src/svelte.ts`                     |   43 | `@ankred/toolkit-machirun/svelte` サブパス公開エントリ                                                                     |
 | `src/vr-minimap` | `src/vr-minimap/index.ts`           |   56 | `@ankred/toolkit-machirun/vr-minimap` サブパス公開エントリ                                                                 |
 | `root`           | `vite.config.ts`                    |   40 | —                                                                                                                          |
@@ -429,7 +429,7 @@ flowchart LR
 ### 800 行超ファイル警告
 
 - `src/core/telemetry.ts`: **1116** 行
-- `src/rust/tests.rs`: **913** 行
+- `src/rust/tests.rs`: **915** 行
 - `src/core/mapCanvasRenderer.ts`: **903** 行
 - `src/rust/osc/mdns.rs`: **829** 行
 - `src/core/cloudTelemetry.ts`: **818** 行

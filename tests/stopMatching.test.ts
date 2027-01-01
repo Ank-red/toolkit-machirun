@@ -409,8 +409,121 @@ describe("stopMatching: 連続停留所ルートキャッシュ・動的合成",
     });
     expect(unreachableApproach).toBeNull();
 
+    // fallbackToRemainingLegs: true 指定時はアプローチ失敗でも targetStopIndex 以降の連続キャッシュ区間を保持する
+    const fallbackRemaining = composeActiveMultiStopRoute(roadGraph, cached, {
+      currentPosition: { x: 360, y: 0, z: 0 },
+      targetStopIndex: 0,
+      fallbackToRemainingLegs: true,
+    });
+    expect(fallbackRemaining).not.toBeNull();
+    expect(fallbackRemaining!.totalDistanceM).toBeCloseTo(100, 1);
+    expect(fallbackRemaining!.points[0]?.x).toBeCloseTo(10, 1);
+    expect(
+      fallbackRemaining!.points[fallbackRemaining!.points.length - 1]?.x,
+    ).toBeCloseTo(110, 1);
+
+    // 終着停留所（残余区間 0 件）でアプローチも到達不能な場合は fallbackToRemainingLegs: true でも null を返す
+    const fallbackAtLastStop = composeActiveMultiStopRoute(roadGraph, cached, {
+      currentPosition: { x: 60, y: 0, z: 0 },
+      targetStopIndex: 3,
+      fallbackToRemainingLegs: true,
+    });
+    expect(fallbackAtLastStop).toBeNull();
+
     // evaluateRouteProgress が合成後の各セグメント edgeId を正確に返す
     const prog = evaluateRouteProgress({ x: 60, y: 0, z: 0 }, active!);
     expect(prog.edgeId).toBe(cached.legs[0]!.edgeIds[0]!);
+  });
+
+  test("snapMode / startSnapMode / goalSnapMode / maxSnapDistanceM / surfaceFallbackMaxDistanceM を透過指定できる", () => {
+    const gradeGraph = buildRoadGraphFromGeoJson([
+      {
+        layerId: "road",
+        collection: {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [0, 0, 5],
+                  [100, 0, 5],
+                  [200, 0, 5],
+                ],
+              },
+              properties: { name: "高台地上道", structure: "surface" },
+            },
+            {
+              type: "Feature",
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [0, 0, -10],
+                  [200, 0, -10],
+                ],
+              },
+              properties: { name: "地下トンネル", structure: "tunnel" },
+            },
+          ],
+        },
+      },
+    ]);
+
+    // 停留所の y が道路標高(y=5)と大きく乖離していても snapMode: "2d-surface" で地上道区間キャッシュを構築できる
+    const stops = resolveStopSequenceWorldPoints(
+      [
+        { id: "s1", name: "高台発", location: { x: 10, y: -4, z: 2 } },
+        { id: "s2", name: "高台着", location: { x: 190, y: -4, z: 2 } },
+      ],
+      [],
+      SYNTHETIC_TRANSFORM,
+    );
+    const strictCached = buildSequentialStopsRoute(gradeGraph, stops, {
+      mode: "driving",
+      snapMode: "3d-strict",
+      strictElevationDiffM: 2,
+    });
+    expect(strictCached.legs[0]).toBeNull();
+
+    const surfaceCached = buildSequentialStopsRoute(gradeGraph, stops, {
+      mode: "driving",
+      snapMode: "2d-surface",
+      maxSnapDistanceM: 50,
+    });
+    expect(surfaceCached.legs[0]).not.toBeNull();
+    expect(surfaceCached.fullRoute?.points[0]?.y).toBeCloseTo(5, 1);
+
+    // 3d-strict + maxSnapDistanceM では標高差 20m の現在地からアプローチ失敗する
+    const strictApproach = composeActiveMultiStopRoute(
+      gradeGraph,
+      surfaceCached,
+      {
+        currentPosition: { x: 20, y: 25, z: 10 },
+        targetStopIndex: 1,
+        startSnapMode: "3d-strict",
+        goalSnapMode: "2d-surface",
+        strictElevationDiffM: 3,
+        maxSnapDistanceM: 50,
+      },
+    );
+    expect(strictApproach).toBeNull();
+
+    // surfaceFallbackMaxDistanceM 指定時は第1試行失敗後に 2d-surface で地上道へ救済スナップして結合する
+    const rescuedApproach = composeActiveMultiStopRoute(
+      gradeGraph,
+      surfaceCached,
+      {
+        currentPosition: { x: 20, y: 25, z: 10 },
+        targetStopIndex: 1,
+        startSnapMode: "3d-strict",
+        goalSnapMode: "2d-surface",
+        strictElevationDiffM: 3,
+        maxSnapDistanceM: 50,
+        surfaceFallbackMaxDistanceM: 80,
+      },
+    );
+    expect(rescuedApproach).not.toBeNull();
+    expect(rescuedApproach!.totalDistanceM).toBeCloseTo(170, 1);
   });
 });

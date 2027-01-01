@@ -1,4 +1,5 @@
 import { distance3D, ROUTING_EPSILON } from "./roadGraph.js";
+import { snapPositionToRoadGraph } from "./roadSnap.js";
 import {
   PLAN_SEGMENT_EDGE_IDS,
   PLAN_SEGMENT_IS_TUNNEL,
@@ -8,6 +9,7 @@ export function buildSequentialStopsRoute(roadGraph, stops, options = {}) {
   const mode = options.mode ?? "driving";
   const legs = [];
   const mergeSegments = [];
+  const legFindOptions = buildSequentialLegFindOptions(mode, options);
   for (let i = 0; i < stops.length - 1; i += 1) {
     const fromStop = stops[i];
     const toStop = stops[i + 1];
@@ -15,15 +17,12 @@ export function buildSequentialStopsRoute(roadGraph, stops, options = {}) {
       legs.push(null);
       continue;
     }
-    const legPlan = findRoute(roadGraph, fromStop.point, toStop.point, {
-      mode,
-      ...(options.maxElevationDiffM !== undefined
-        ? { maxElevationDiffM: options.maxElevationDiffM }
-        : {}),
-      ...(options.averageSpeedMps !== undefined
-        ? { averageSpeedMps: options.averageSpeedMps }
-        : {}),
-    });
+    const legPlan = findRoute(
+      roadGraph,
+      fromStop.point,
+      toStop.point,
+      legFindOptions,
+    );
     legs.push(legPlan);
     if (legPlan) {
       mergeSegments.push({
@@ -55,33 +54,23 @@ export function composeActiveMultiStopRoute(roadGraph, sequential, options) {
   const segments = [];
   if (options.currentPosition) {
     const targetStop = stops[targetIdx];
-    if (!targetStop.point) {
+    const approach = targetStop.point
+      ? resolveDynamicApproachPlan({
+          roadGraph,
+          currentPosition: options.currentPosition,
+          targetPoint: targetStop.point,
+          mode,
+          options,
+        })
+      : null;
+    if (approach) {
+      segments.push({
+        plan: approach,
+        arrivalStopName: targetStop.name,
+      });
+    } else if (!options.fallbackToRemainingLegs) {
       return null;
     }
-    const approach = findRoute(
-      roadGraph,
-      options.currentPosition,
-      targetStop.point,
-      {
-        mode,
-        ...(options.currentYawDeg !== undefined
-          ? { startYawDeg: options.currentYawDeg }
-          : {}),
-        ...(options.maxElevationDiffM !== undefined
-          ? { maxElevationDiffM: options.maxElevationDiffM }
-          : {}),
-        ...(options.averageSpeedMps !== undefined
-          ? { averageSpeedMps: options.averageSpeedMps }
-          : {}),
-      },
-    );
-    if (!approach) {
-      return null;
-    }
-    segments.push({
-      plan: approach,
-      arrivalStopName: targetStop.name,
-    });
   }
   for (let i = targetIdx; i < legs.length; i += 1) {
     const cached = legs[i];
@@ -95,6 +84,85 @@ export function composeActiveMultiStopRoute(roadGraph, sequential, options) {
     });
   }
   return segments.length > 0 ? mergeStopRouteSegments(segments, mode) : null;
+}
+function buildSequentialLegFindOptions(mode, options) {
+  const startSnapMode = options.startSnapMode ?? options.snapMode;
+  const goalSnapMode = options.goalSnapMode ?? options.snapMode;
+  return {
+    mode,
+    ...(options.maxElevationDiffM !== undefined
+      ? { maxElevationDiffM: options.maxElevationDiffM }
+      : {}),
+    ...(startSnapMode !== undefined ? { startSnapMode } : {}),
+    ...(goalSnapMode !== undefined ? { goalSnapMode } : {}),
+    ...(options.strictElevationDiffM !== undefined
+      ? { strictElevationDiffM: options.strictElevationDiffM }
+      : {}),
+    ...(options.maxSnapDistanceM !== undefined
+      ? { maxSnapDistanceM: options.maxSnapDistanceM }
+      : {}),
+    ...(options.averageSpeedMps !== undefined
+      ? { averageSpeedMps: options.averageSpeedMps }
+      : {}),
+  };
+}
+function buildApproachFindOptions(mode, options) {
+  return {
+    mode,
+    ...(options.currentYawDeg !== undefined
+      ? { startYawDeg: options.currentYawDeg }
+      : {}),
+    ...(options.maxElevationDiffM !== undefined
+      ? { maxElevationDiffM: options.maxElevationDiffM }
+      : {}),
+    ...(options.startSnapMode !== undefined
+      ? { startSnapMode: options.startSnapMode }
+      : {}),
+    ...(options.goalSnapMode !== undefined
+      ? { goalSnapMode: options.goalSnapMode }
+      : {}),
+    ...(options.strictElevationDiffM !== undefined
+      ? { strictElevationDiffM: options.strictElevationDiffM }
+      : {}),
+    ...(options.maxSnapDistanceM !== undefined
+      ? { maxSnapDistanceM: options.maxSnapDistanceM }
+      : {}),
+    ...(options.currentInTunnelHint !== undefined
+      ? { currentInTunnelHint: options.currentInTunnelHint }
+      : {}),
+    ...(options.averageSpeedMps !== undefined
+      ? { averageSpeedMps: options.averageSpeedMps }
+      : {}),
+  };
+}
+function resolveDynamicApproachPlan(params) {
+  const { roadGraph, currentPosition, targetPoint, mode, options } = params;
+  const baseFindOptions = buildApproachFindOptions(mode, options);
+  const direct = findRoute(
+    roadGraph,
+    currentPosition,
+    targetPoint,
+    baseFindOptions,
+  );
+  if (direct) return direct;
+  const fallbackDist = options.surfaceFallbackMaxDistanceM;
+  if (
+    typeof fallbackDist !== "number" ||
+    !Number.isFinite(fallbackDist) ||
+    fallbackDist <= 0
+  ) {
+    return null;
+  }
+  const surfaceSnap = snapPositionToRoadGraph(currentPosition, roadGraph, {
+    mode,
+    snapMode: "2d-surface",
+    maxDistanceM: fallbackDist,
+    ...(options.currentYawDeg !== undefined
+      ? { yawDeg: options.currentYawDeg }
+      : {}),
+  });
+  if (!surfaceSnap) return null;
+  return findRoute(roadGraph, surfaceSnap.point, targetPoint, baseFindOptions);
 }
 function appendPlanPointsToAccumulator(acc, plan) {
   const planSegEdges = plan.segmentEdgeIds ?? PLAN_SEGMENT_EDGE_IDS.get(plan);

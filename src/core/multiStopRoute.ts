@@ -8,11 +8,13 @@
 // ─── ① 外部・標準モジュール import ───────────────────────────
 
 import { distance3D, ROUTING_EPSILON } from "./roadGraph.ts";
+import { snapPositionToRoadGraph } from "./roadSnap.ts";
 import {
   PLAN_SEGMENT_EDGE_IDS,
   PLAN_SEGMENT_IS_TUNNEL,
 } from "./routeGuidance.ts";
 import { findRoute } from "./routing.ts";
+import type { FindRouteOptions } from "./routing.ts";
 // ─── ② 型インポート ─────────────────────────────────────────
 import type { ResolvedStopWorldPoint } from "./stopMatching.ts";
 import type {
@@ -20,6 +22,7 @@ import type {
   RouteGuidanceStep,
   RouteLeg,
   RoutePlan,
+  RouteSnapMode,
   TravelMode,
   WorldPoint,
 } from "./types.ts";
@@ -44,6 +47,16 @@ export interface BuildSequentialStopsRouteOptions {
   readonly mode?: TravelMode;
   /** スナップ許容鉛直差（メートル、省略可） */
   readonly maxElevationDiffM?: number;
+  /** 全停留所共通のスナップモード（`startSnapMode` / `goalSnapMode` 未指定時に適用） */
+  readonly snapMode?: RouteSnapMode;
+  /** 各区間の出発停留所側スナップモード（省略時は `snapMode`） */
+  readonly startSnapMode?: RouteSnapMode;
+  /** 各区間の到着停留所側スナップモード（省略時は `snapMode`） */
+  readonly goalSnapMode?: RouteSnapMode;
+  /** `"3d-strict"` 時の許容鉛直差（メートル、省略可） */
+  readonly strictElevationDiffM?: number;
+  /** 仮想分割スナップ時の最大水平距離（メートル、省略可） */
+  readonly maxSnapDistanceM?: number;
   /** 所要時間推定用の平均速度（メートル/秒、省略可） */
   readonly averageSpeedMps?: number;
 }
@@ -60,6 +73,26 @@ export interface ComposeActiveMultiStopRouteOptions {
   readonly mode?: TravelMode;
   /** スナップ許容鉛直差（メートル、省略可） */
   readonly maxElevationDiffM?: number;
+  /** 現在地（アプローチ始点）のスナップモード（省略時は従来互換） */
+  readonly startSnapMode?: RouteSnapMode;
+  /** 目標停留所（アプローチ終点）のスナップモード（省略時は従来互換） */
+  readonly goalSnapMode?: RouteSnapMode;
+  /** `"3d-strict"` 時の許容鉛直差（メートル、省略可） */
+  readonly strictElevationDiffM?: number;
+  /** 仮想分割スナップ時の最大水平距離（メートル、省略可） */
+  readonly maxSnapDistanceM?: number;
+  /** 現在地がトンネル走行中かどうかの継続ヒント（省略可） */
+  readonly currentInTunnelHint?: boolean;
+  /**
+   * 通常アプローチ探索が到達不能だった場合、現在地を `"2d-surface"` で地上道路へ
+   * フォールバックスナップして再試行する最大水平距離（メートル、省略時は再試行なし）
+   */
+  readonly surfaceFallbackMaxDistanceM?: number;
+  /**
+   * アプローチ区間の探索に失敗した場合でも、`targetStopIndex` 以降の有効な残余キャッシュ区間を 結合して返すかどうか（既定
+   * `false`）
+   */
+  readonly fallbackToRemainingLegs?: boolean;
   /** 所要時間推定用の平均速度（メートル/秒、省略可） */
   readonly averageSpeedMps?: number;
 }
@@ -89,6 +122,8 @@ export function buildSequentialStopsRoute(
   const legs: (RoutePlan | null)[] = [];
   const mergeSegments: MergeableRouteSegment[] = [];
 
+  const legFindOptions = buildSequentialLegFindOptions(mode, options);
+
   for (let i = 0; i < stops.length - 1; i += 1) {
     const fromStop = stops[i]!;
     const toStop = stops[i + 1]!;
@@ -96,15 +131,12 @@ export function buildSequentialStopsRoute(
       legs.push(null);
       continue;
     }
-    const legPlan = findRoute(roadGraph, fromStop.point, toStop.point, {
-      mode,
-      ...(options.maxElevationDiffM !== undefined
-        ? { maxElevationDiffM: options.maxElevationDiffM }
-        : {}),
-      ...(options.averageSpeedMps !== undefined
-        ? { averageSpeedMps: options.averageSpeedMps }
-        : {}),
-    });
+    const legPlan = findRoute(
+      roadGraph,
+      fromStop.point,
+      toStop.point,
+      legFindOptions,
+    );
     legs.push(legPlan);
     if (legPlan) {
       mergeSegments.push({
@@ -152,33 +184,23 @@ export function composeActiveMultiStopRoute(
 
   if (options.currentPosition) {
     const targetStop = stops[targetIdx]!;
-    if (!targetStop.point) {
+    const approach = targetStop.point
+      ? resolveDynamicApproachPlan({
+          roadGraph,
+          currentPosition: options.currentPosition,
+          targetPoint: targetStop.point,
+          mode,
+          options,
+        })
+      : null;
+    if (approach) {
+      segments.push({
+        plan: approach,
+        arrivalStopName: targetStop.name,
+      });
+    } else if (!options.fallbackToRemainingLegs) {
       return null;
     }
-    const approach = findRoute(
-      roadGraph,
-      options.currentPosition,
-      targetStop.point,
-      {
-        mode,
-        ...(options.currentYawDeg !== undefined
-          ? { startYawDeg: options.currentYawDeg }
-          : {}),
-        ...(options.maxElevationDiffM !== undefined
-          ? { maxElevationDiffM: options.maxElevationDiffM }
-          : {}),
-        ...(options.averageSpeedMps !== undefined
-          ? { averageSpeedMps: options.averageSpeedMps }
-          : {}),
-      },
-    );
-    if (!approach) {
-      return null;
-    }
-    segments.push({
-      plan: approach,
-      arrivalStopName: targetStop.name,
-    });
   }
 
   for (let i = targetIdx; i < legs.length; i += 1) {
@@ -198,6 +220,103 @@ export function composeActiveMultiStopRoute(
 }
 
 // ─── ⑥ 内部補助関数 ─────────────────────────────────────────
+
+function buildSequentialLegFindOptions(
+  mode: TravelMode,
+  options: BuildSequentialStopsRouteOptions,
+): FindRouteOptions {
+  const startSnapMode = options.startSnapMode ?? options.snapMode;
+  const goalSnapMode = options.goalSnapMode ?? options.snapMode;
+  return {
+    mode,
+    ...(options.maxElevationDiffM !== undefined
+      ? { maxElevationDiffM: options.maxElevationDiffM }
+      : {}),
+    ...(startSnapMode !== undefined ? { startSnapMode } : {}),
+    ...(goalSnapMode !== undefined ? { goalSnapMode } : {}),
+    ...(options.strictElevationDiffM !== undefined
+      ? { strictElevationDiffM: options.strictElevationDiffM }
+      : {}),
+    ...(options.maxSnapDistanceM !== undefined
+      ? { maxSnapDistanceM: options.maxSnapDistanceM }
+      : {}),
+    ...(options.averageSpeedMps !== undefined
+      ? { averageSpeedMps: options.averageSpeedMps }
+      : {}),
+  };
+}
+
+function buildApproachFindOptions(
+  mode: TravelMode,
+  options: ComposeActiveMultiStopRouteOptions,
+): FindRouteOptions {
+  return {
+    mode,
+    ...(options.currentYawDeg !== undefined
+      ? { startYawDeg: options.currentYawDeg }
+      : {}),
+    ...(options.maxElevationDiffM !== undefined
+      ? { maxElevationDiffM: options.maxElevationDiffM }
+      : {}),
+    ...(options.startSnapMode !== undefined
+      ? { startSnapMode: options.startSnapMode }
+      : {}),
+    ...(options.goalSnapMode !== undefined
+      ? { goalSnapMode: options.goalSnapMode }
+      : {}),
+    ...(options.strictElevationDiffM !== undefined
+      ? { strictElevationDiffM: options.strictElevationDiffM }
+      : {}),
+    ...(options.maxSnapDistanceM !== undefined
+      ? { maxSnapDistanceM: options.maxSnapDistanceM }
+      : {}),
+    ...(options.currentInTunnelHint !== undefined
+      ? { currentInTunnelHint: options.currentInTunnelHint }
+      : {}),
+    ...(options.averageSpeedMps !== undefined
+      ? { averageSpeedMps: options.averageSpeedMps }
+      : {}),
+  };
+}
+
+function resolveDynamicApproachPlan(params: {
+  readonly roadGraph: RoadGraph;
+  readonly currentPosition: WorldPoint;
+  readonly targetPoint: WorldPoint;
+  readonly mode: TravelMode;
+  readonly options: ComposeActiveMultiStopRouteOptions;
+}): RoutePlan | null {
+  const { roadGraph, currentPosition, targetPoint, mode, options } = params;
+  const baseFindOptions = buildApproachFindOptions(mode, options);
+  const direct = findRoute(
+    roadGraph,
+    currentPosition,
+    targetPoint,
+    baseFindOptions,
+  );
+  if (direct) return direct;
+
+  const fallbackDist = options.surfaceFallbackMaxDistanceM;
+  if (
+    typeof fallbackDist !== "number" ||
+    !Number.isFinite(fallbackDist) ||
+    fallbackDist <= 0
+  ) {
+    return null;
+  }
+
+  const surfaceSnap = snapPositionToRoadGraph(currentPosition, roadGraph, {
+    mode,
+    snapMode: "2d-surface",
+    maxDistanceM: fallbackDist,
+    ...(options.currentYawDeg !== undefined
+      ? { yawDeg: options.currentYawDeg }
+      : {}),
+  });
+  if (!surfaceSnap) return null;
+
+  return findRoute(roadGraph, surfaceSnap.point, targetPoint, baseFindOptions);
+}
 
 interface MergedRouteAccumulator {
   readonly points: WorldPoint[];
