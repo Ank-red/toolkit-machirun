@@ -5,8 +5,8 @@
 ## 1. 戦区サマリー & レイヤー別モジュール一覧
 
 - 解析対象モジュール数: **57**
-- 総行数: **23,576** 行
-- 800 行超ファイル数: **5**
+- 総行数: **23,666** 行
+- 800 行超ファイル数: **6**
 - doc 未記載の公開要素数: **0**
 
 | レイヤー         | ファイル                            | 行数 | 要約                                                                                                                       |
@@ -15,9 +15,9 @@
 | `src`            | `src/app.d.ts`                      |    3 | —                                                                                                                          |
 | `src/core`       | `src/core/assetUrl.ts`              |  179 | 地図アセット・マニフェスト相対 URL の安全検証・解決モジュール（`./layers.ts` から再エクスポート）                          |
 | `src/core`       | `src/core/basemaps.ts`              |  337 | 地図背景レイヤー定義（`MapBasemapEntry`）の検証・正規化・変換モジュール                                                    |
-| `src/core`       | `src/core/cloud.ts`                 |  780 | クラウド地図カタログ・バンドル取得モジュール                                                                               |
+| `src/core`       | `src/core/cloud.ts`                 |  784 | クラウド地図カタログ・バンドル取得モジュール                                                                               |
 | `src/core`       | `src/core/cloudEndpoints.ts`        |  503 | クラウド地図向け経路端点候補抽出・エッジ投影アンカー解決モジュール                                                         |
-| `src/core`       | `src/core/cloudTelemetry.ts`        |  746 | オプトイン式クラウドテレメトリ送信アダプタ（`./cloud.ts` から再エクスポート）                                              |
+| `src/core`       | `src/core/cloudTelemetry.ts`        |  818 | オプトイン式クラウドテレメトリ送信アダプタ（`./cloud.ts` から再エクスポート）                                              |
 | `src/core`       | `src/core/geo.ts`                   |  641 | 座標変換・Web Mercator タイル算出・地物当たり判定モジュール                                                                |
 | `src/core`       | `src/core/geoHitTest.ts`            |  416 | 地図地物のスクリーン空間当たり判定モジュール（`./geo.ts` から再エクスポート）                                              |
 | `src/core`       | `src/core/layers.ts`                |  814 | 地図レイヤー・マニフェスト正規化・安全な GeoJSON 検証モジュール                                                            |
@@ -41,7 +41,7 @@
 | `src/core`       | `src/core/search.ts`                |  683 | 地図地物の横断検索・建物ポリゴンからの非表示 POI 逆引きモジュール                                                          |
 | `src/core`       | `src/core/stopMatching.ts`          |  546 | 停留所名正規化・複数標柱照合モジュール                                                                                     |
 | `src/core`       | `src/core/svelteComponentProps.ts`  |  147 | 公開 Svelte コンポーネント Props の単一正本型定義モジュール                                                                |
-| `src/core`       | `src/core/telemetry.ts`             | 1105 | オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール                                                              |
+| `src/core`       | `src/core/telemetry.ts`             | 1116 | オプトイン式・WebCrypto E2EE テレメトリ収集／暗号化モジュール                                                              |
 | `src/core`       | `src/core/telemetryCrypto.ts`       |  250 | テレメトリ検証・丸め・WebCrypto 変換補助モジュール（`telemetry.ts` 内部用）                                                |
 | `src/core`       | `src/core/telemetryTypes.ts`        |  192 | テレメトリ・位置サンプル共通型定義（`types.ts` から再エクスポート）                                                        |
 | `src/core`       | `src/core/transitGraphData.ts`      |  473 | 公共交通（`transit`）データ抽出・路線停留所紐付け・案内生成ヘルパー                                                        |
@@ -52,7 +52,7 @@
 | `src/core`       | `src/core/vrMiniMap.ts`             |  661 | VR ミニマップ用自動ズームビューポート算出・オフスクリーン描画モジュール                                                    |
 | `src/core`       | `src/core/vrMiniMapRender.ts`       |  335 | VR ミニマップ用レイヤー絞り込み・オフスクリーン Canvas 描画モジュール                                                      |
 | `src/core`       | `src/core/vrMiniMapSync.ts`         |  478 | VR ミニマップ再描画制御・Raw RGBA パック・最新 1 件合流送信スケジューラ                                                    |
-| `src`            | `src/index.ts`                      |  293 | `@ankred/toolkit-machirun` ルート公開エントリ                                                                              |
+| `src`            | `src/index.ts`                      |  296 | `@ankred/toolkit-machirun` ルート公開エントリ                                                                              |
 | `src`            | `src/main.ts`                       |    9 | —                                                                                                                          |
 | `src/routing`    | `src/routing/index.ts`              |   53 | `@ankred/toolkit-machirun/routing` サブパス公開エントリ                                                                    |
 | `src/rust`       | `src/rust/lib.rs`                   |   34 | ANKRED Machirun デスクトップ向けローカル OSC 受信（`OSCQuery` 動的ポート・共有リレー）・                                   |
@@ -428,10 +428,11 @@ flowchart LR
 
 ### 800 行超ファイル警告
 
-- `src/core/telemetry.ts`: **1105** 行
+- `src/core/telemetry.ts`: **1116** 行
 - `src/rust/tests.rs`: **913** 行
 - `src/core/mapCanvasRenderer.ts`: **903** 行
 - `src/rust/osc/mdns.rs`: **829** 行
+- `src/core/cloudTelemetry.ts`: **818** 行
 - `src/core/layers.ts`: **814** 行
 
 ### doc 未記載の公開要素

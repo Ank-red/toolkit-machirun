@@ -1,15 +1,19 @@
 import { validateMapAssetUrl } from "./layers.js";
 import { encryptTelemetryBatch, TelemetryCollector } from "./telemetry.js";
-const DEFAULT_FLUSH_INTERVAL_MS = 60000;
+export const DEFAULT_FLUSH_INTERVAL_MS = 300000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
-export const DEFAULT_FLUSH_THRESHOLD_COUNT = 500;
-const THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS = 1e4;
+export const DEFAULT_FLUSH_THRESHOLD_COUNT = 1500;
+export const DEFAULT_PUBLIC_KEY_CACHE_TTL_MS = 21600000;
+const THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS = 60000;
+const MAX_RETRY_AFTER_COOLDOWN_MS = 900000;
+const MAX_KEEPALIVE_BODY_BYTES = 60000;
 
 export class CloudTelemetrySender {
   #endpointUrl;
   #publicKeyUrl;
   #flushIntervalMs;
   #flushThresholdCount;
+  #publicKeyCacheTtlMs;
   #autoFlush;
   #requireEncryption;
   #collector;
@@ -24,6 +28,7 @@ export class CloudTelemetrySender {
   #disposed = false;
   #generation = 0;
   #thresholdFlushCooldownUntilMs = 0;
+  #cachedPubKey = null;
   #activeFlushPromise = null;
   #activeAbort = null;
   #timer = null;
@@ -47,6 +52,12 @@ export class CloudTelemetrySender {
     this.#flushThresholdCount =
       Number.isFinite(rawThreshold) && rawThreshold > 0
         ? Math.floor(rawThreshold)
+        : 0;
+    const rawCacheTtl =
+      options.publicKeyCacheTtlMs ?? DEFAULT_PUBLIC_KEY_CACHE_TTL_MS;
+    this.#publicKeyCacheTtlMs =
+      Number.isFinite(rawCacheTtl) && rawCacheTtl > 0
+        ? Math.floor(rawCacheTtl)
         : 0;
     this.#autoFlush = options.autoFlush !== false;
     this.#requireEncryption = options.requireEncryption !== false;
@@ -83,6 +94,7 @@ export class CloudTelemetrySender {
     }
     this.#generation += 1;
     this.#enabled = false;
+    this.#cachedPubKey = null;
     this.#activeAbort?.abort();
     this.#activeAbort = null;
     this.#activeFlushPromise = null;
@@ -136,7 +148,7 @@ export class CloudTelemetrySender {
             res.status === "invalid-config"
           ) {
             this.#thresholdFlushCooldownUntilMs =
-              Date.now() + THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS;
+              Date.now() + resolveFailureCooldownMs(res.error);
           }
         });
       }
@@ -194,12 +206,22 @@ export class CloudTelemetrySender {
     return task;
   }
   async #resolveFlushRecipientKey(safePubKeyUrl, signal, isStale) {
+    const nowMs = Date.now();
+    if (
+      this.#publicKeyCacheTtlMs > 0 &&
+      this.#cachedPubKey !== null &&
+      this.#cachedPubKey.url === safePubKeyUrl &&
+      nowMs < this.#cachedPubKey.expiresAtMs
+    ) {
+      return { state: "ready", recipientKey: this.#cachedPubKey.recipientKey };
+    }
     const keyResponse = await this.#fetchPubKeyFn(safePubKeyUrl, signal);
     if (isStale()) return { state: "stale" };
     if (!keyResponse) {
       throw new Error("テレメトリ公開鍵レスポンスを取得できませんでした。");
     }
     if (keyResponse.enabled === false) {
+      this.#cachedPubKey = null;
       return { state: "server-disabled" };
     }
     const recipientKey = extractValidRecipientKey(keyResponse.recipientKey);
@@ -214,6 +236,13 @@ export class CloudTelemetrySender {
       throw new Error(
         "テレメトリ暗号化用の公開鍵を取得できないため、平文送信を行わずバッファに保持しました。",
       );
+    }
+    if (recipientKey && this.#publicKeyCacheTtlMs > 0) {
+      this.#cachedPubKey = {
+        url: safePubKeyUrl,
+        recipientKey,
+        expiresAtMs: Date.now() + this.#publicKeyCacheTtlMs,
+      };
     }
     return { state: "ready", recipientKey };
   }
@@ -305,10 +334,13 @@ export class CloudTelemetrySender {
   }
   async #deliverSerializedBatch(params) {
     const { safeEndpoint, bodyJson, signal, keepalive, isStale } = params;
+    const canUseKeepalive =
+      keepalive &&
+      new TextEncoder().encode(bodyJson).byteLength <= MAX_KEEPALIVE_BODY_BYTES;
     try {
       await this.#postBatchFn(safeEndpoint, bodyJson, {
         signal,
-        ...(keepalive ? { keepalive: true } : {}),
+        ...(canUseKeepalive ? { keepalive: true } : {}),
       });
     } catch (postErr) {
       if (isStale()) return "stale";
@@ -328,6 +360,7 @@ export class CloudTelemetrySender {
     this.#generation += 1;
     this.#enabled = false;
     this.#disposed = true;
+    this.#cachedPubKey = null;
     this.#activeAbort?.abort();
     this.#activeAbort = null;
     this.#activeFlushPromise = null;
@@ -414,11 +447,35 @@ function extractValidRecipientKey(raw) {
 
 class TelemetryHttpError extends Error {
   status;
-  constructor(message, status) {
+  retryAfterMs;
+  constructor(message, status, retryAfterMs) {
     super(message);
     this.name = "TelemetryHttpError";
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
+}
+function parseRetryAfterHeaderMs(rawHeader) {
+  if (!rawHeader) return;
+  const trimmed = rawHeader.trim();
+  if (!/^\d+$/.test(trimmed)) return;
+  const sec = Number(trimmed);
+  if (!Number.isFinite(sec) || sec <= 0) return;
+  return Math.min(MAX_RETRY_AFTER_COOLDOWN_MS, sec * 1000);
+}
+function resolveFailureCooldownMs(err) {
+  if (
+    err &&
+    typeof err === "object" &&
+    "retryAfterMs" in err &&
+    typeof err.retryAfterMs === "number"
+  ) {
+    const retryAfterMs = err.retryAfterMs;
+    if (Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
+      return Math.max(THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS, retryAfterMs);
+    }
+  }
+  return THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS;
 }
 function isPermanentClientRejection(err) {
   if (
@@ -475,6 +532,7 @@ async function defaultFetchPublicKey(url, parentSignal) {
       throw new TelemetryHttpError(
         `テレメトリ公開鍵の取得に失敗しました (${response.status})`,
         response.status,
+        parseRetryAfterHeaderMs(response.headers.get("retry-after")),
       );
     }
     const data = await response.json();
@@ -515,6 +573,7 @@ async function defaultPostBatch(url, bodyJson, options) {
       throw new TelemetryHttpError(
         `テレメトリ送信に失敗しました (${response.status})`,
         response.status,
+        parseRetryAfterHeaderMs(response.headers.get("retry-after")),
       );
     }
   } finally {

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { CloudTelemetrySender } from "../src/core/cloud.ts";
+import {
+  CloudTelemetrySender,
+  DEFAULT_FLUSH_INTERVAL_MS,
+  DEFAULT_FLUSH_THRESHOLD_COUNT,
+  DEFAULT_PUBLIC_KEY_CACHE_TTL_MS,
+} from "../src/core/cloud.ts";
+import { generateTelemetryKeyPair } from "../src/core/telemetry.ts";
 import type { PlainTelemetryBatchV1 } from "../src/core/types.ts";
 
 const ENDPOINT_URL = "https://telemetry.example.test/v1/telemetry";
@@ -96,6 +102,9 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
       endpointUrl: ENDPOINT_URL,
       publicKeyUrl: PUBKEY_URL,
       requireEncryption: false,
+      collectorOptions: {
+        bucketDurationMs: 60_000,
+      },
       fetchPubKeyFn: async () => ({ enabled: true, recipientKey: null }),
       postBatchFn: async (_url, bodyJson) => {
         attempt += 1;
@@ -369,6 +378,83 @@ describe("cloudTelemetry: 非破壊送信・バケット分割リトライ・タ
     }
     expect(postAttempts).toBe(2);
     expect(sender.bufferedCount).toBe(5);
+    sender.dispose();
+  });
+
+  test("公開鍵の 6 時間インメモリキャッシュと 60KB 超時の keepalive 自動抑止が機能する", async () => {
+    expect(DEFAULT_FLUSH_INTERVAL_MS).toBe(300_000);
+    expect(DEFAULT_FLUSH_THRESHOLD_COUNT).toBe(1_500);
+    expect(DEFAULT_PUBLIC_KEY_CACHE_TTL_MS).toBe(21_600_000);
+
+    const keyPair = await generateTelemetryKeyPair("k-cache-1");
+    let pubKeyFetchCount = 0;
+    const receivedKeepalives: Array<boolean | undefined> = [];
+
+    const sender = new CloudTelemetrySender({
+      endpointUrl: ENDPOINT_URL,
+      publicKeyUrl: PUBKEY_URL,
+      autoFlush: false,
+      collectorOptions: {
+        minDistanceM: 1,
+      },
+      fetchPubKeyFn: async () => {
+        pubKeyFetchCount += 1;
+        return { enabled: true, recipientKey: keyPair.publicKeyConfig };
+      },
+      postBatchFn: async (_url, _bodyJson, opts) => {
+        receivedKeepalives.push(opts?.keepalive);
+      },
+    });
+
+    sender.setEnabled(true);
+    sender.recordSample({
+      timestampMs: 1_000,
+      x: 0,
+      y: 0,
+      z: 0,
+      source: "osc",
+    });
+    expect((await sender.flushWithStatus({ keepalive: true })).status).toBe(
+      "sent",
+    );
+    expect(pubKeyFetchCount).toBe(1);
+    expect(receivedKeepalives[0]).toBe(true);
+
+    // 2 回目の大量バッチ（> 60KB）では公開鍵がメモリキャッシュから再利用され、keepalive が自動解除される
+    for (let i = 1; i <= 1_000; i += 1) {
+      sender.recordSample({
+        timestampMs: 2_000 + i * 100,
+        x: i * 2.5,
+        y: 1.23,
+        z: -i * 1.5,
+        yawDeg: 123.4,
+        rawYawDeg: 120.1,
+        pitchDeg: 1.2,
+        rollDeg: -0.8,
+        speedMps: 8.5,
+        motionHint: "vehicle",
+        vehicleScore: 0.92,
+        source: "osc",
+      });
+    }
+    expect((await sender.flushWithStatus({ keepalive: true })).status).toBe(
+      "sent",
+    );
+    expect(pubKeyFetchCount).toBe(1);
+    expect(receivedKeepalives[1]).toBeUndefined();
+
+    // オプトアウト -> 再オプトインで公開鍵キャッシュがクリアされる
+    sender.setEnabled(false);
+    sender.setEnabled(true);
+    sender.recordSample({
+      timestampMs: 500_000,
+      x: 10,
+      y: 0,
+      z: 10,
+      source: "osc",
+    });
+    expect((await sender.flushWithStatus()).status).toBe("sent");
+    expect(pubKeyFetchCount).toBe(2);
     sender.dispose();
   });
 });

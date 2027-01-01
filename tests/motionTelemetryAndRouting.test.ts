@@ -212,7 +212,7 @@ describe("第25次 Stage 3: [MCR-2] テレメトリ世代管理・lastSeq 整合
       source: "osc",
     });
     sender.recordSample({
-      timestampMs: 120_000,
+      timestampMs: 360_000,
       x: 50,
       y: 0,
       z: 0,

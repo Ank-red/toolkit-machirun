@@ -16,7 +16,9 @@ import type {
 } from "./cloudEndpoints.js";
 import {
   CloudTelemetrySender,
+  DEFAULT_FLUSH_INTERVAL_MS,
   DEFAULT_FLUSH_THRESHOLD_COUNT,
+  DEFAULT_PUBLIC_KEY_CACHE_TTL_MS,
 } from "./cloudTelemetry.js";
 import type {
   CloudTelemetrySenderOptions,
@@ -36,7 +38,9 @@ import type {
 } from "./types.js";
 export {
   CloudTelemetrySender,
+  DEFAULT_FLUSH_INTERVAL_MS,
   DEFAULT_FLUSH_THRESHOLD_COUNT,
+  DEFAULT_PUBLIC_KEY_CACHE_TTL_MS,
   extractNamedRouteEndpoints,
   resolveFeatureNearestRoadNodeId,
   resolveFeatureRouteAnchor,

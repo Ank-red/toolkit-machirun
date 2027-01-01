@@ -22,14 +22,22 @@ import type {
 
 // ─── ③ 定数 ─────────────────────────────────────────────────
 
-const DEFAULT_FLUSH_INTERVAL_MS = 60_000;
+/** 既定の定期フラッシュ間隔（ミリ秒 = 5 分） */
+export const DEFAULT_FLUSH_INTERVAL_MS = 300_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 
 /** 定期タイマーを待たず早期フラッシュを発火する既定未送信件数閾値 */
-export const DEFAULT_FLUSH_THRESHOLD_COUNT = 500;
+export const DEFAULT_FLUSH_THRESHOLD_COUNT = 1_500;
 
-/** 早期フラッシュ失敗時に連続リトライ嵐を抑止するクールダウン間隔（ミリ秒） */
-const THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS = 10_000;
+/** 公開鍵レスポンスの既定インメモリキャッシュ有効期間（ミリ秒 = 6 時間） */
+export const DEFAULT_PUBLIC_KEY_CACHE_TTL_MS = 21_600_000;
+
+/** 早期フラッシュ失敗時に連続リトライ嵐を抑止する既定クールダウン間隔（ミリ秒 = 60 秒） */
+const THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS = 60_000;
+const MAX_RETRY_AFTER_COOLDOWN_MS = 900_000;
+
+/** Chromium の `fetch(..., { keepalive: true })` 64 KiB 上限エラーを回避する本文上限バイト数 */
+const MAX_KEEPALIVE_BODY_BYTES = 60_000;
 
 // ─── ④ 型・インターフェース定義 ─────────────────────────────
 
@@ -72,10 +80,12 @@ export interface CloudTelemetrySenderOptions {
   readonly endpointUrl?: string;
   /** 公開鍵取得 HTTPS URL（外部注入、`fetchPubKeyFn` 未指定時は必須） */
   readonly publicKeyUrl?: string;
-  /** 定期フラッシュ間隔（ミリ秒、既定 `60_000`） */
+  /** 定期フラッシュ間隔（ミリ秒、既定 `300_000`） */
   readonly flushIntervalMs?: number;
-  /** 定期タイマーを待たず早期自動送信を発火する未送信件数閾値（既定 `500`、`0` で無効） */
+  /** 定期タイマーを待たず早期自動送信を発火する未送信件数閾値（既定 `1_500`、`0` で無効） */
   readonly flushThresholdCount?: number;
+  /** 受信側公開鍵のインメモリキャッシュ有効期間（ミリ秒、既定 `21_600_000`、`0` で無効） */
+  readonly publicKeyCacheTtlMs?: number;
   /** 有効時に内部定期タイマーを自動起動するか（既定 `true`） */
   readonly autoFlush?: boolean;
   /** 公開鍵未取得時に平文 `plain-v1` フォールバックを禁止する Fail-Closed 制御（既定 `true`） */
@@ -115,6 +125,7 @@ export class CloudTelemetrySender {
   readonly #publicKeyUrl: string | undefined;
   readonly #flushIntervalMs: number;
   readonly #flushThresholdCount: number;
+  readonly #publicKeyCacheTtlMs: number;
   readonly #autoFlush: boolean;
   readonly #requireEncryption: boolean;
   readonly #collector: TelemetryCollector;
@@ -137,6 +148,11 @@ export class CloudTelemetrySender {
   #disposed = false;
   #generation = 0;
   #thresholdFlushCooldownUntilMs = 0;
+  #cachedPubKey: {
+    readonly url: string;
+    readonly recipientKey: TelemetryPublicKeyConfig;
+    readonly expiresAtMs: number;
+  } | null = null;
   #activeFlushPromise: Promise<TelemetryFlushResult> | null = null;
   #activeAbort: AbortController | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
@@ -161,6 +177,12 @@ export class CloudTelemetrySender {
     this.#flushThresholdCount =
       Number.isFinite(rawThreshold) && rawThreshold > 0
         ? Math.floor(rawThreshold)
+        : 0;
+    const rawCacheTtl =
+      options.publicKeyCacheTtlMs ?? DEFAULT_PUBLIC_KEY_CACHE_TTL_MS;
+    this.#publicKeyCacheTtlMs =
+      Number.isFinite(rawCacheTtl) && rawCacheTtl > 0
+        ? Math.floor(rawCacheTtl)
         : 0;
     this.#autoFlush = options.autoFlush !== false;
     this.#requireEncryption = options.requireEncryption !== false;
@@ -205,6 +227,7 @@ export class CloudTelemetrySender {
     }
     this.#generation += 1;
     this.#enabled = false;
+    this.#cachedPubKey = null;
     this.#activeAbort?.abort();
     this.#activeAbort = null;
     this.#activeFlushPromise = null;
@@ -269,7 +292,7 @@ export class CloudTelemetrySender {
             res.status === "invalid-config"
           ) {
             this.#thresholdFlushCooldownUntilMs =
-              Date.now() + THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS;
+              Date.now() + resolveFailureCooldownMs(res.error);
           }
         });
       }
@@ -355,12 +378,22 @@ export class CloudTelemetrySender {
         readonly recipientKey: TelemetryPublicKeyConfig | null;
       }
   > {
+    const nowMs = Date.now();
+    if (
+      this.#publicKeyCacheTtlMs > 0 &&
+      this.#cachedPubKey !== null &&
+      this.#cachedPubKey.url === safePubKeyUrl &&
+      nowMs < this.#cachedPubKey.expiresAtMs
+    ) {
+      return { state: "ready", recipientKey: this.#cachedPubKey.recipientKey };
+    }
     const keyResponse = await this.#fetchPubKeyFn(safePubKeyUrl, signal);
     if (isStale()) return { state: "stale" };
     if (!keyResponse) {
       throw new Error("テレメトリ公開鍵レスポンスを取得できませんでした。");
     }
     if (keyResponse.enabled === false) {
+      this.#cachedPubKey = null;
       return { state: "server-disabled" };
     }
     const recipientKey = extractValidRecipientKey(keyResponse.recipientKey);
@@ -375,6 +408,13 @@ export class CloudTelemetrySender {
       throw new Error(
         "テレメトリ暗号化用の公開鍵を取得できないため、平文送信を行わずバッファに保持しました。",
       );
+    }
+    if (recipientKey && this.#publicKeyCacheTtlMs > 0) {
+      this.#cachedPubKey = {
+        url: safePubKeyUrl,
+        recipientKey,
+        expiresAtMs: Date.now() + this.#publicKeyCacheTtlMs,
+      };
     }
     return { state: "ready", recipientKey };
   }
@@ -482,10 +522,13 @@ export class CloudTelemetrySender {
     readonly isStale: () => boolean;
   }): Promise<"sent" | "rejected" | "stale"> {
     const { safeEndpoint, bodyJson, signal, keepalive, isStale } = params;
+    const canUseKeepalive =
+      keepalive &&
+      new TextEncoder().encode(bodyJson).byteLength <= MAX_KEEPALIVE_BODY_BYTES;
     try {
       await this.#postBatchFn(safeEndpoint, bodyJson, {
         signal,
-        ...(keepalive ? { keepalive: true } : {}),
+        ...(canUseKeepalive ? { keepalive: true } : {}),
       });
     } catch (postErr) {
       if (isStale()) return "stale";
@@ -510,6 +553,7 @@ export class CloudTelemetrySender {
     this.#generation += 1;
     this.#enabled = false;
     this.#disposed = true;
+    this.#cachedPubKey = null;
     this.#activeAbort?.abort();
     this.#activeAbort = null;
     this.#activeFlushPromise = null;
@@ -616,12 +660,38 @@ function extractValidRecipientKey(
 
 class TelemetryHttpError extends Error {
   readonly status: number;
+  readonly retryAfterMs: number | undefined;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, retryAfterMs?: number) {
     super(message);
     this.name = "TelemetryHttpError";
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
+}
+
+function parseRetryAfterHeaderMs(rawHeader: string | null): number | undefined {
+  if (!rawHeader) return undefined;
+  const trimmed = rawHeader.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const sec = Number(trimmed);
+  if (!Number.isFinite(sec) || sec <= 0) return undefined;
+  return Math.min(MAX_RETRY_AFTER_COOLDOWN_MS, sec * 1_000);
+}
+
+function resolveFailureCooldownMs(err: unknown): number {
+  if (
+    err &&
+    typeof err === "object" &&
+    "retryAfterMs" in err &&
+    typeof (err as { retryAfterMs?: unknown }).retryAfterMs === "number"
+  ) {
+    const retryAfterMs = (err as { retryAfterMs: number }).retryAfterMs;
+    if (Number.isFinite(retryAfterMs) && retryAfterMs > 0) {
+      return Math.max(THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS, retryAfterMs);
+    }
+  }
+  return THRESHOLD_FLUSH_FAILURE_COOLDOWN_MS;
 }
 
 function isPermanentClientRejection(err: unknown): boolean {
@@ -689,6 +759,7 @@ async function defaultFetchPublicKey(
       throw new TelemetryHttpError(
         `テレメトリ公開鍵の取得に失敗しました (${response.status})`,
         response.status,
+        parseRetryAfterHeaderMs(response.headers.get("retry-after")),
       );
     }
     const data = (await response.json()) as unknown;
@@ -737,6 +808,7 @@ async function defaultPostBatch(
       throw new TelemetryHttpError(
         `テレメトリ送信に失敗しました (${response.status})`,
         response.status,
+        parseRetryAfterHeaderMs(response.headers.get("retry-after")),
       );
     }
   } finally {

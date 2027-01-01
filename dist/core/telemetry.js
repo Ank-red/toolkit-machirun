@@ -22,7 +22,7 @@ import {
 export { TELEMETRY_HKDF_INFO };
 export const TELEMETRY_ALGORITHM = "ECDH-P256-HKDF-SHA256-AES-256-GCM";
 export const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
-export const DEFAULT_BUCKET_DURATION_MS = 60000;
+export const DEFAULT_BUCKET_DURATION_MS = 300000;
 export const DEFAULT_SAMPLE_TIME_STEP_MS = 100;
 export const DEFAULT_MIN_DISTANCE_M = 3.5;
 export const DEFAULT_FOOT_MIN_DISTANCE_M = 2;
@@ -34,7 +34,8 @@ export const DEFAULT_FOOT_DWELL_INTERVAL_MS = 3000;
 export const DEFAULT_FOOT_DWELL_MAX_SAMPLES = 3;
 export const DEFAULT_FOOT_DWELL_RADIUS_M = 2.5;
 export const DEFAULT_COORD_PRECISION_DECIMALS = 2;
-export const DEFAULT_MAX_BUFFER_SIZE = 2000;
+export const DEFAULT_MAX_BUFFER_SIZE = 60000;
+export const DEFAULT_MAX_SAMPLES_PER_BATCH = 1500;
 const MAX_SKIPPED_TRAIL_SIZE = 32;
 const MIN_SKIPPED_TRAIL_STEP_M = 0.15;
 const MIN_HEADING_TRIGGER_HORIZ_M = 0.8;
@@ -213,6 +214,7 @@ export class TelemetryCollector {
   #sampleTimeStepMs;
   #coordFactor;
   #maxBufferSize;
+  #maxSamplesPerBatch;
   #requireValidBounds;
   #onFlush;
   #validBounds;
@@ -288,6 +290,10 @@ export class TelemetryCollector {
     this.#maxBufferSize = Math.max(
       1,
       Math.floor(options.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE),
+    );
+    this.#maxSamplesPerBatch = Math.max(
+      1,
+      Math.floor(options.maxSamplesPerBatch ?? DEFAULT_MAX_SAMPLES_PER_BATCH),
     );
     this.#validBounds = normalizeWorldBounds3D(options.validBounds);
     this.#requireValidBounds = options.requireValidBounds === true;
@@ -538,6 +544,7 @@ export class TelemetryCollector {
       let endIdx = startIdx + 1;
       while (
         endIdx < this.#buffer.length &&
+        endIdx - startIdx < this.#maxSamplesPerBatch &&
         this.#computeBucketStartMs(this.#buffer[endIdx].timestampMs) ===
           bucketStartMs
       ) {

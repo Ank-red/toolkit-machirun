@@ -21,8 +21,8 @@ export { TELEMETRY_HKDF_INFO };
 export declare const TELEMETRY_ALGORITHM: "ECDH-P256-HKDF-SHA256-AES-256-GCM";
 /** AES-GCM AAD プレフィックス */
 export declare const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
-/** 既定の時刻丸めバケット幅（ミリ秒 = 60 秒） */
-export declare const DEFAULT_BUCKET_DURATION_MS = 60000;
+/** 既定の時刻丸めバケット幅（ミリ秒 = 5 分） */
+export declare const DEFAULT_BUCKET_DURATION_MS = 300000;
 /** 既定のオフセット丸め粒度（ミリ秒 = 0.1 秒） */
 export declare const DEFAULT_SAMPLE_TIME_STEP_MS = 100;
 /** 既定の車両・直線時の最大移動距離間引き（メートル） */
@@ -45,8 +45,10 @@ export declare const DEFAULT_FOOT_DWELL_MAX_SAMPLES = 3;
 export declare const DEFAULT_FOOT_DWELL_RADIUS_M = 2.5;
 /** 既定の座標丸め小数桁数（`2` = 0.01m / 1cm 単位） */
 export declare const DEFAULT_COORD_PRECISION_DECIMALS = 2;
-/** 既定のメモリバッファ最大件数 */
-export declare const DEFAULT_MAX_BUFFER_SIZE = 2000;
+/** 既定のメモリバッファ最大件数（長時間オフライン走行保護） */
+export declare const DEFAULT_MAX_BUFFER_SIZE = 60000;
+/** 1 送信バッチあたりの既定最大実サンプル件数（HTTP 413 毒バッチ破棄防止） */
+export declare const DEFAULT_MAX_SAMPLES_PER_BATCH = 1500;
 /** `generateTelemetryKeyPair` の返り値 */
 export interface GeneratedTelemetryKeyPair {
   /** クライアントへ配布する公開鍵設定 */
@@ -87,14 +89,16 @@ export interface TelemetryCollectorOptions {
   readonly footDwellMaxSamples?: number;
   /** 徒歩滞留クラスタとみなす水平半径（メートル、既定 `2.5`） */
   readonly footDwellRadiusM?: number;
-  /** 時刻バケット幅（ミリ秒、既定 `60_000`） */
+  /** 時刻バケット幅（ミリ秒、既定 `300_000`） */
   readonly bucketDurationMs?: number;
   /** バケット内オフセットの丸め粒度（ミリ秒、既定 `100`） */
   readonly sampleTimeStepMs?: number;
   /** 座標の丸め小数桁数（既定 `2` = 0.01m 単位） */
   readonly coordPrecisionDecimals?: number;
-  /** メモリバッファ上限件数（既定 `2_000`） */
+  /** メモリバッファ上限件数（既定 `60_000`） */
   readonly maxBufferSize?: number;
+  /** 1 バッチあたりの最大実サンプル件数（既定 `1_500`） */
+  readonly maxSamplesPerBatch?: number;
   /** 記録を許可する 3D ワールド空間境界（省略時は制限なし、`worldId` は保持しない） */
   readonly validBounds?: WorldBounds3D | null;
   /** `true` のとき `validBounds` 未設定中は記録を Fail-Closed で抑止する（既定 `false`） */

@@ -52,8 +52,8 @@ export const TELEMETRY_ALGORITHM = "ECDH-P256-HKDF-SHA256-AES-256-GCM" as const;
 /** AES-GCM AAD プレフィックス */
 export const TELEMETRY_AAD_PREFIX = "ankred-telemetry:v1:";
 
-/** 既定の時刻丸めバケット幅（ミリ秒 = 60 秒） */
-export const DEFAULT_BUCKET_DURATION_MS = 60_000;
+/** 既定の時刻丸めバケット幅（ミリ秒 = 5 分） */
+export const DEFAULT_BUCKET_DURATION_MS = 300_000;
 
 /** 既定のオフセット丸め粒度（ミリ秒 = 0.1 秒） */
 export const DEFAULT_SAMPLE_TIME_STEP_MS = 100;
@@ -88,8 +88,11 @@ export const DEFAULT_FOOT_DWELL_RADIUS_M = 2.5;
 /** 既定の座標丸め小数桁数（`2` = 0.01m / 1cm 単位） */
 export const DEFAULT_COORD_PRECISION_DECIMALS = 2;
 
-/** 既定のメモリバッファ最大件数 */
-export const DEFAULT_MAX_BUFFER_SIZE = 2_000;
+/** 既定のメモリバッファ最大件数（長時間オフライン走行保護） */
+export const DEFAULT_MAX_BUFFER_SIZE = 60_000;
+
+/** 1 送信バッチあたりの既定最大実サンプル件数（HTTP 413 毒バッチ破棄防止） */
+export const DEFAULT_MAX_SAMPLES_PER_BATCH = 1_500;
 
 const MAX_SKIPPED_TRAIL_SIZE = 32;
 const MIN_SKIPPED_TRAIL_STEP_M = 0.15;
@@ -144,14 +147,16 @@ export interface TelemetryCollectorOptions {
   readonly footDwellMaxSamples?: number;
   /** 徒歩滞留クラスタとみなす水平半径（メートル、既定 `2.5`） */
   readonly footDwellRadiusM?: number;
-  /** 時刻バケット幅（ミリ秒、既定 `60_000`） */
+  /** 時刻バケット幅（ミリ秒、既定 `300_000`） */
   readonly bucketDurationMs?: number;
   /** バケット内オフセットの丸め粒度（ミリ秒、既定 `100`） */
   readonly sampleTimeStepMs?: number;
   /** 座標の丸め小数桁数（既定 `2` = 0.01m 単位） */
   readonly coordPrecisionDecimals?: number;
-  /** メモリバッファ上限件数（既定 `2_000`） */
+  /** メモリバッファ上限件数（既定 `60_000`） */
   readonly maxBufferSize?: number;
+  /** 1 バッチあたりの最大実サンプル件数（既定 `1_500`） */
+  readonly maxSamplesPerBatch?: number;
   /** 記録を許可する 3D ワールド空間境界（省略時は制限なし、`worldId` は保持しない） */
   readonly validBounds?: WorldBounds3D | null;
   /** `true` のとき `validBounds` 未設定中は記録を Fail-Closed で抑止する（既定 `false`） */
@@ -389,6 +394,7 @@ export class TelemetryCollector {
   readonly #sampleTimeStepMs: number;
   readonly #coordFactor: number;
   readonly #maxBufferSize: number;
+  readonly #maxSamplesPerBatch: number;
   readonly #requireValidBounds: boolean;
   readonly #onFlush: TelemetryCollectorOptions["onFlush"];
 
@@ -467,6 +473,10 @@ export class TelemetryCollector {
     this.#maxBufferSize = Math.max(
       1,
       Math.floor(options.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE),
+    );
+    this.#maxSamplesPerBatch = Math.max(
+      1,
+      Math.floor(options.maxSamplesPerBatch ?? DEFAULT_MAX_SAMPLES_PER_BATCH),
     );
     this.#validBounds = normalizeWorldBounds3D(options.validBounds);
     this.#requireValidBounds = options.requireValidBounds === true;
@@ -774,6 +784,7 @@ export class TelemetryCollector {
       let endIdx = startIdx + 1;
       while (
         endIdx < this.#buffer.length &&
+        endIdx - startIdx < this.#maxSamplesPerBatch &&
         this.#computeBucketStartMs(this.#buffer[endIdx]!.timestampMs) ===
           bucketStartMs
       ) {

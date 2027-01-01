@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { PositionTracker } from "../src/core/position.ts";
 import {
   decryptTelemetryBatch,
+  DEFAULT_BUCKET_DURATION_MS,
   DEFAULT_MAX_BUFFER_SIZE,
+  DEFAULT_MAX_SAMPLES_PER_BATCH,
   encryptTelemetryBatch,
   generateTelemetryKeyPair,
   TELEMETRY_ALGORITHM,
@@ -169,8 +171,10 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
     expect(await collector.flush()).toBeNull();
   });
 
-  test("既定バッファ上限は 2000 件で、時刻逆行時は直前サンプル時刻へ単調非減少クランプする", () => {
-    expect(DEFAULT_MAX_BUFFER_SIZE).toBe(2_000);
+  test("既定バッファ上限は 60000 件・5 分バケット・1500 件分割で、時刻逆行時は直前サンプル時刻へ単調非減少クランプする", () => {
+    expect(DEFAULT_MAX_BUFFER_SIZE).toBe(60_000);
+    expect(DEFAULT_BUCKET_DURATION_MS).toBe(300_000);
+    expect(DEFAULT_MAX_SAMPLES_PER_BATCH).toBe(1_500);
     const collector = new TelemetryCollector({
       optedIn: true,
       minDistanceM: 5,
@@ -526,7 +530,7 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
   test("既定設定で 100ms 粒度・0.01m 座標丸め・0.1° ヨー角丸めを行う", () => {
     const collector = new TelemetryCollector({ optedIn: true });
     collector.recordSample({
-      timestampMs: 60_250,
+      timestampMs: 300_250,
       x: 1.236,
       y: 2.344,
       z: -3.456,
@@ -534,7 +538,7 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
       source: "osc",
     });
     collector.recordSample({
-      timestampMs: 60_490,
+      timestampMs: 300_490,
       x: 5.004,
       y: 2.344,
       z: -3.456,
@@ -543,10 +547,39 @@ describe("telemetry: TelemetryCollector Fail-Closed 契約", () => {
     });
 
     const batch = collector.peekPendingBatches()[0]?.payload;
+    expect(batch?.bucketStartMs).toBe(300_000);
     expect(batch?.samples).toEqual([
       { offsetMs: 200, x: 1.24, y: 2.34, z: -3.46, yawDeg: 180.3 },
       { offsetMs: 400, x: 5, y: 2.34, z: -3.46, yawDeg: 359.8 },
     ]);
+  });
+
+  test("同一バケット内で maxSamplesPerBatch を超える大量サンプルを連続アンカー付きでサブバッチ分割する", () => {
+    const collector = new TelemetryCollector({
+      optedIn: true,
+      minDistanceM: 5,
+      maxSamplesPerBatch: 3,
+    });
+    for (let i = 0; i < 7; i += 1) {
+      expect(
+        collector.recordSample({
+          timestampMs: 1_000 + i * 1_000,
+          x: i * 10,
+          y: 0,
+          z: 0,
+          source: "osc",
+        }),
+      ).toBe(true);
+    }
+    const batches = collector.peekPendingBatches();
+    expect(batches).toHaveLength(3);
+    expect(batches.map((b) => b.consumedCount)).toEqual([3, 3, 1]);
+    // 1 バッチ目: 実サンプル 3 点、2 バッチ目: 前バッチ末尾アンカー + 実 3 点 = 4 点、3 バッチ目: アンカー + 実 1 点 = 2 点
+    expect(batches[0]?.payload.samples.map((s) => s.x)).toEqual([0, 10, 20]);
+    expect(batches[1]?.payload.samples.map((s) => s.x)).toEqual([
+      20, 30, 40, 50,
+    ]);
+    expect(batches[2]?.payload.samples.map((s) => s.x)).toEqual([50, 60]);
   });
 
   test("適応型サンプリングは直線を間引きつつ交差点の角頂点を 3D 弦横ズレで確定記録する", () => {

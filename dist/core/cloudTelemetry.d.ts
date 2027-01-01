@@ -10,8 +10,12 @@ import type {
   PositionSample,
   WorldBounds3D,
 } from "./types.js";
+/** 既定の定期フラッシュ間隔（ミリ秒 = 5 分） */
+export declare const DEFAULT_FLUSH_INTERVAL_MS = 300000;
 /** 定期タイマーを待たず早期フラッシュを発火する既定未送信件数閾値 */
-export declare const DEFAULT_FLUSH_THRESHOLD_COUNT = 500;
+export declare const DEFAULT_FLUSH_THRESHOLD_COUNT = 1500;
+/** 公開鍵レスポンスの既定インメモリキャッシュ有効期間（ミリ秒 = 6 時間） */
+export declare const DEFAULT_PUBLIC_KEY_CACHE_TTL_MS = 21600000;
 /** テレメトリ送信実行結果のステータス */
 export type TelemetryFlushStatus =
   | "sent"
@@ -48,10 +52,12 @@ export interface CloudTelemetrySenderOptions {
   readonly endpointUrl?: string;
   /** 公開鍵取得 HTTPS URL（外部注入、`fetchPubKeyFn` 未指定時は必須） */
   readonly publicKeyUrl?: string;
-  /** 定期フラッシュ間隔（ミリ秒、既定 `60_000`） */
+  /** 定期フラッシュ間隔（ミリ秒、既定 `300_000`） */
   readonly flushIntervalMs?: number;
-  /** 定期タイマーを待たず早期自動送信を発火する未送信件数閾値（既定 `500`、`0` で無効） */
+  /** 定期タイマーを待たず早期自動送信を発火する未送信件数閾値（既定 `1_500`、`0` で無効） */
   readonly flushThresholdCount?: number;
+  /** 受信側公開鍵のインメモリキャッシュ有効期間（ミリ秒、既定 `21_600_000`、`0` で無効） */
+  readonly publicKeyCacheTtlMs?: number;
   /** 有効時に内部定期タイマーを自動起動するか（既定 `true`） */
   readonly autoFlush?: boolean;
   /** 公開鍵未取得時に平文 `plain-v1` フォールバックを禁止する Fail-Closed 制御（既定 `true`） */
